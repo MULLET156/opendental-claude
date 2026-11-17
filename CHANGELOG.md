@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.16.0 — 2026-11-29
+
+- **Write to the Chart's Treatment Notes box** (Open Dental 25.2.14 or newer; the patient note's `Treatment` field). Needs "Allow chart changes".
+  - `od_get_treatment_note`: read it.
+  - `od_add_to_treatment_note`: add a line at the end, keeping everything already there (optionally starting with today's date).
+  - `od_replace_treatment_note`: rewrite or clear it. Claude must pass the text it read; if the box changed in between, nothing is saved. The old text comes back so it can be put back.
+  - Every write is read back from Open Dental; a write that didn't stick is reported as not made.
+- The Voice Charting key (`voice` preset) may read and write patient notes (`GET`/`PUT /patientnotes/*`). The demo gateway has an empty Treatment Notes box for each fake patient.
+
 ## 0.15.0 — 2026-11-29
 
 - **The Windows gateway updates itself** (Ryan: installing each new version by hand was too much work). Setup's startup task now runs the updater (`gateway\runner.js`, the same one as on TrueNAS), which runs the gateway and the lab sync and, once a day at 3 am, installs a newer **regular release** from GitHub: checked against the release's SHA256SUMS and your settings, then confirmed by `/health` within a minute, or rolled back and never retried. New `settings.txt` lines: `AUTO_UPDATE` (yes/no, default yes) and `UPDATE_HOUR` (0–23, default 3), saved in `data\.env`.

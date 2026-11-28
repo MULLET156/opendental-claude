@@ -159,6 +159,9 @@ function validateConfig(raw, { requireApps = true } = {}) {
       rules.push({ methods: new Set(methods), patterns: paths.map(compilePattern), source: { methods, paths } });
     }
 
+    const patientNames = a.patientNames === undefined ? "full" : a.patientNames;
+    if (!["full", "initials"].includes(patientNames)) throw new ConfigError(`${where}.patientNames must be "full" or "initials".`);
+
     const reports = a.reports === undefined ? [] : a.reports;
     if (!Array.isArray(reports)) throw new ConfigError(`${where}.reports must be a list of report names or ["*"].`);
 
@@ -170,6 +173,7 @@ function validateConfig(raw, { requireApps = true } = {}) {
       reports: new Set(reports),
       rawSql: !!a.rawSql,
       redact: Array.isArray(a.redact) ? a.redact.map(String) : [],
+      patientNames,
       rateLimitPerMinute: Number(a.rateLimitPerMinute || 120),
       maxRows: a.maxRows ? Number(a.maxRows) : null,
       maxBodyBytes: a.maxBodyBytes ? Number(a.maxBodyBytes) : null,

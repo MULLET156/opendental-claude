@@ -46,10 +46,35 @@ class HttpError extends Error {
   }
 }
 
+// "patientNames": "initials" (Ryan, 2026-11-27): a patient is shown only as last name and
+// first initial, and everything else that identifies them is left out before it leaves the gateway.
+const IDENTIFYING = new Set([
+  "PatNum", "Guarantor", "SuperFamily", "Birthdate", "SSN", "ChartNumber", "MedicaidID", "Preferred", "MiddleI",
+  "Address", "Address2", "City", "State", "Zip", "Country", "HmPhone", "WkPhone", "WirelessPhone", "Email",
+  "ICEName", "ICEPhone", "EmployerNum", "ResponsParty", "PatientName", "PatName", "GuarantorName",
+]);
+function initialsOnly(x, depth = 0) {
+  if (depth > 50) return x;
+  if (Array.isArray(x)) return x.map((v) => initialsOnly(v, depth + 1));
+  if (!x || typeof x !== "object") return x;
+  const out = {};
+  for (const [k, v] of Object.entries(x)) {
+    if (IDENTIFYING.has(k)) continue;
+    if (k === "FName") out.FInitial = typeof v === "string" && v.trim() ? v.trim()[0].toUpperCase() + "." : "";
+    else out[k] = initialsOnly(v, depth + 1);
+  }
+  return out;
+}
+
 function createGateway({ config, od, version = "dev", fake = false, stage, now = () => Date.now() }) {
   const gatewayStage = stage || config.stage || "live";
   const buckets = new Map(); // app name -> { tokens, updated }
-  const redactors = new Map(config.apps.map((a) => [a.name, makeRedactor(a.redact)]));
+  const redactors = new Map(
+    config.apps.map((a) => {
+      const r = makeRedactor(a.redact);
+      return [a.name, a.patientNames === "initials" ? (x) => initialsOnly(r(x)) : r];
+    })
+  );
 
   // ---------------------------------------------------------------- audit
   function audit(entry) {
@@ -208,6 +233,7 @@ function createGateway({ config, od, version = "dev", fake = false, stage, now =
           allow: app.rules.map((r) => r.source),
           reports: [...app.reports],
           rawSql: app.rawSql,
+          patientNames: app.patientNames,
           rateLimitPerMinute: app.rateLimitPerMinute,
           maxBodyBytes: app.maxBodyBytes || config.maxBodyBytes,
           openDental: { mode: od.isCloud ? "cloud" : "local", requestSpacingMs: od.minIntervalMs },
@@ -216,7 +242,14 @@ function createGateway({ config, od, version = "dev", fake = false, stage, now =
     }
 
     if (p === "/v1/reports" && method === "GET") {
-      return { status: 200, body: { reports: describeReports().filter((r) => allowsReport(app, r.name)) } };
+      let reports = describeReports().filter((r) => allowsReport(app, r.name));
+      if (app.patientNames === "initials") {
+        reports = reports.map((r) => ({
+          ...r,
+          ...(r.columns ? { columns: r.columns.filter((c) => !IDENTIFYING.has(c)).map((c) => (c === "FName" ? "FInitial" : c)) } : {}),
+        }));
+      }
+      return { status: 200, body: { reports, ...(app.patientNames === "initials" ? { patientNames: "initials" } : {}) } };
     }
 
     const rm = p.match(/^\/v1\/reports\/([a-z0-9_]+)$/);
@@ -366,4 +399,4 @@ function createGateway({ config, od, version = "dev", fake = false, stage, now =
   return handle;
 }
 
-module.exports = { createGateway, HttpError };
+module.exports = { createGateway, HttpError, _initialsOnly: initialsOnly };

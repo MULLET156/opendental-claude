@@ -1,0 +1,23 @@
+# TrueNAS SCALE: Apps -> Discover Apps -> (⋮) Install via YAML, paste this, and change the
+# folder on the "volumes" line to the dataset you made for the gateway.
+# Before the DNS move: a free Cloudflare "quick tunnel" (no account, no domain). Its address
+# (https://….trycloudflare.com) is in the cloudflared logs and changes on every restart.
+# After the DNS move, use compose.yaml instead (docs/truenas.md, step 4).
+services:
+  opendental-gateway:
+    image: ghcr.io/mullet156/opendental-claude:latest
+    restart: unless-stopped
+    network_mode: host # listens on 127.0.0.1:8787 of the NAS only
+    user: "568:568"
+    environment:
+      TZ: America/Los_Angeles
+      AUTO_UPDATE: "on"
+      UPDATE_HOUR: "3"
+    volumes:
+      - /mnt/POOL/apps/opendental-gateway:/config
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    network_mode: host
+    command: tunnel --no-autoupdate --url http://127.0.0.1:8787

@@ -454,21 +454,13 @@ test("Practice Numbers (issue #14): its key runs exactly its reports, writes not
   await assert.rejects(od.request("POST", "/commlogs", { body: {} }), (e) => e.status === 403);
 });
 
-test("patientNames: initials (Ryan, 2026-11-27): last name and first initial only, nothing else that identifies a patient", async () => {
-  const p = PRESETS.numbers;
-  assert.equal(p.patientNames, "initials");
-  const od = client("numbers");
-  // Every row the Numbers key can get: no PatNum, birthdate, phone, address or full first name.
-  const banned = ["PatNum", "Guarantor", "Birthdate", "SSN", "FName", "Preferred", "Address", "HmPhone", "WirelessPhone", "Email"];
-  for (const name of ["production_by_month", "production_by_day", "new_patients"]) {
-    const { rows } = await od.runReport(name, { from: "2026-01-01", to: "2026-12-31" });
-    for (const r of rows) for (const k of banned) assert.ok(!(k in r), `${name} leaks ${k}`);
-  }
-  const list = await fetch(`${demo.url}/v1/reports`, { headers: { Authorization: "Bearer " + TEST_KEYS.numbers } }).then((r) => r.json());
-  assert.equal(list.patientNames, "initials");
-  assert.deepEqual(list.reports.find((r) => r.name === "ar_aging").columns.slice(0, 2), ["LName", "FInitial"]);
-  const provs = await od.request("GET", "/providers");
-  for (const r of provs) for (const k of ["Address", "HmPhone", "Birthdate", "SSN", "FName"]) assert.ok(!(k in r));
+test("patientNames: Practice Numbers gets full names by default (Ryan, 2026-11-27: hosted in the office); initials stays an option", () => {
+  assert.equal(PRESETS.numbers.patientNames, undefined);
+  const { validateConfig } = require("../gateway/config");
+  const base = { apps: [{ name: "n", keyHash: "sha256:" + "a".repeat(64), reports: ["ar_aging"] }] };
+  assert.equal(validateConfig(base).apps[0].patientNames, "full");
+  assert.equal(validateConfig({ apps: [{ ...base.apps[0], patientNames: "initials" }] }).apps[0].patientNames, "initials");
+  assert.throws(() => validateConfig({ apps: [{ ...base.apps[0], patientNames: "none" }] }), /full" or "initials/);
 });
 
 test("initialsOnly shortens names and drops identifiers wherever they are", () => {

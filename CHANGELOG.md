@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.1 — 2026-11-27
+
+- **The office apps and the gateway run inside the office, on TrueNAS** (Ryan, 2026-11-27, replacing 0.14.0's plan): patients in full, nothing leaves the office. docs/truenas.md now sets up the gateway in the **live stage** with every module's key, listening only on the NAS (`127.0.0.1:8787`). No tunnel ever points at the gateway.
+- **Outside use** (later, after the DNS move): a Cloudflare Tunnel to the **Dashboard only**, behind a **Cloudflare Access** sign-in (emailed code to approved addresses). The guide covers both.
+- The temporary quick-tunnel YAML from 0.14.0 is removed: it would put real data on the internet with no sign-in. `compose.yaml` is the gateway alone.
+- The `numbers` key gets full names again. `"patientNames": "initials"` stays as an option for any key.
+
 ## 0.14.0 — 2026-11-27
 
 - **The design-stage gateway on TrueNAS shares the office Open Dental with Practice Numbers only, patients as last name and first initial** (Ryan, 2026-11-27, issue #6). New per-app setting **`"patientNames": "initials"`**: the gateway turns `FName` into `FInitial` (like `D.`) and leaves out PatNum, Guarantor, birthdate, SSN, phones, address, email and the like from every answer (reports, Open Dental API and queries), before it leaves the office. `GET /v1/reports` lists the trimmed columns.

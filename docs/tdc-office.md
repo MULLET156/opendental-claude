@@ -4,12 +4,12 @@ This is how the TDC Office modules (Daysheet, Treatment Finder, Voice Charting, 
 
 ```
  building (laptop)        module ──► demo gateway ──► fake office              /health "stage":"design", "fake":true
- design stage (Hostinger) module ──► Cloudflare Tunnel ──► gateway on TrueNAS ──► office Open Dental "stage":"design", "fake":false
-                          (Practice Numbers key only; patients as last name + first initial)
+ design stage (Hostinger) module ──► demo gateway, fake data                          "stage":"design", "fake":true
+ live stage (TrueNAS)     module ──► gateway on TrueNAS (127.0.0.1) ──► office Open Dental   "stage":"live",   "fake":false
  live stage (office)      module ──► office gateway ──► real Open Dental        "stage":"live",   "fake":false
 ```
 
-The same module code runs everywhere. Only its settings change (`TDC_STAGE`, `GATEWAY_URL`, `GATEWAY_KEY`). A module checks that the gateway's `/health` `"stage"` matches `TDC_STAGE` (`checkStage()`, at startup and every 5 minutes) and stops serving patient pages if it doesn't. The design-stage gateway runs on the office TrueNAS box ([truenas.md](truenas.md)). A gateway's stage is set in its config (`"stage": "design"`, or `STAGE=design` in the Windows setup's `settings.txt`); unset means live.
+The same module code runs everywhere. Only its settings change (`TDC_STAGE`, `GATEWAY_URL`, `GATEWAY_KEY`). A module checks that the gateway's `/health` `"stage"` matches `TDC_STAGE` (`checkStage()`, at startup and every 5 minutes) and stops serving patient pages if it doesn't. The office apps and the live gateway run on the office TrueNAS box, inside the office ([truenas.md](truenas.md), Ryan 2026-11-27); outside use goes only through the Dashboard behind a Cloudflare Access sign-in. A gateway's stage is set in its config (`"stage": "design"`, or `STAGE=design` in the Windows setup's `settings.txt`); unset means live.
 
 ## The demo gateway (fake data)
 
@@ -40,7 +40,7 @@ You need Node.js 20 or newer (`node -v` in a terminal to check). Get it from [no
 
 To fix "today" to a date: `npm run dev -- --today 2026-11-16`. For another port: `--port 8788`.
 
-The demo gateway runs on your own computer only (the Hostinger copy was removed on 2026-11-25). Modules on Hostinger get their data from the office gateway through the Cloudflare Tunnel ([truenas.md](truenas.md)).
+The demo gateway runs on your own computer only (the Hostinger copy was removed on 2026-11-25). Real data stays in the office: the modules get it from the gateway on TrueNAS ([truenas.md](truenas.md)).
 
 ## For module agents
 
@@ -48,8 +48,8 @@ The demo gateway runs on your own computer only (the Hostinger copy was removed 
 
 ```
 TDC_STAGE=design
-GATEWAY_URL=http://127.0.0.1:8787        # npm run dev here; on Hostinger, the office gateway's tunnel address
-GATEWAY_KEY=odg_test_daysheet_key_0001  # npm run dev test key; on Hostinger, the key from module-keys.txt
+GATEWAY_URL=http://127.0.0.1:8787        # npm run dev here, and the gateway on TrueNAS in the office
+GATEWAY_KEY=odg_test_daysheet_key_0001  # npm run dev test key; on TrueNAS, the key from module-keys.txt
 ```
 
 ### Get the shared code
@@ -114,7 +114,7 @@ Run with `POST /v1/reports/<name>` and a JSON body `{"params": {...}}` (or `GET`
 
 ### Practice Numbers reports
 
-These come from the **office Open Dental** through the design-stage gateway on TrueNAS ([truenas.md](truenas.md)), not from fake data. That gateway has only the `numbers` key, and patients appear as **LName and FInitial** (first initial, like `D.`): PatNum, first names, birthdates, phones, addresses and emails are removed by the gateway (`"patientNames": "initials"`, Ryan 2026-11-27). The column lists below are before that trimming; `GET /v1/reports` shows them after. The fake demo gateway answers only `production_by_provider`, `production_by_day`, `production_by_month`, `scheduled_production` and `new_patients`, and says so (501) for the rest. All take `from` and `to` (`yyyy-MM-dd`) unless noted.
+These come from the **office Open Dental** through the gateway on TrueNAS ([truenas.md](truenas.md)); there is no fake data for most of them. A key with `"patientNames": "initials"` gets patients as LName and FInitial only (no PatNum, birthdate or contact details); `GET /v1/reports` shows the columns a key gets. The fake demo gateway answers only `production_by_provider`, `production_by_day`, `production_by_month`, `scheduled_production` and `new_patients`, and says so (501) for the rest. All take `from` and `to` (`yyyy-MM-dd`) unless noted.
 
 | Report | Other parameters | Each row |
 |---|---|---|

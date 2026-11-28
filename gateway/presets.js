@@ -36,8 +36,7 @@ const PRESETS = {
     maxBodyBytes: 256 * 1024,
   },
   numbers: {
-    description: "Practice Numbers: production, collections and A/R reports only. Patients show as last name and first initial.",
-    patientNames: "initials",
+    description: "Practice Numbers: production, collections and A/R reports only.",
     allow: [{ methods: ["GET"], paths: ["/providers"] }],
     reports: [
       "production_by_provider",

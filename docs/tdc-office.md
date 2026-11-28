@@ -4,7 +4,8 @@ This is how the TDC Office modules (Daysheet, Treatment Finder, Voice Charting, 
 
 ```
  building (laptop)        module ──► demo gateway ──► fake office              /health "stage":"design", "fake":true
- design stage (Hostinger) module ──► Cloudflare Tunnel ──► gateway on TrueNAS ──► OD demo database  "stage":"design", "fake":false
+ design stage (Hostinger) module ──► Cloudflare Tunnel ──► gateway on TrueNAS ──► office Open Dental "stage":"design", "fake":false
+                          (Practice Numbers key only; patients as last name + first initial)
  live stage (office)      module ──► office gateway ──► real Open Dental        "stage":"live",   "fake":false
 ```
 
@@ -39,35 +40,7 @@ You need Node.js 20 or newer (`node -v` in a terminal to check). Get it from [no
 
 To fix "today" to a date: `npm run dev -- --today 2026-11-16`. For another port: `--port 8788`.
 
-### Put it on Hostinger
-
-The demo runs as its own Hostinger **Node.js app**, deployed from this repo's `main` branch. `npm start` runs the demo, never the real gateway, so deploying this repo anywhere can't touch real Open Dental.
-
-1. **Make one key per module** on your computer, in a terminal in this folder:
-
-   ```
-   node gateway/cli.js new-key daysheet
-   node gateway/cli.js new-key finder
-   node gateway/cli.js new-key voice
-   ```
-
-   Each prints a key starting `odg_`. You only need the key itself here (ignore the config part, which is for the real gateway). Don't put these keys in GitHub, email or chat.
-2. In hPanel, create a **Node.js app** from the GitHub repository `MULLET156/opendental-claude`, branch `main`, on its own subdomain, for example `gateway-dev.<your domain>`.
-   - Node.js version: **20** or newer. Start command: `npm start`. No build command is needed (there's nothing to install).
-3. In the app's **environment variables**, add:
-
-   | Name | Value |
-   |---|---|
-   | `DEMO_KEY_DAYSHEET` | the daysheet key from step 1 |
-   | `DEMO_KEY_FINDER` | the finder key |
-   | `DEMO_KEY_VOICE` | the voice key |
-   | `TZ` | `America/Los_Angeles` (so "today" is the office's day) |
-
-   Never add `OD_DEVELOPER_KEY` or `OD_CUSTOMER_KEY` there. The demo refuses to start if they're set.
-4. Deploy, then open `https://gateway-dev.<your domain>/health`. It should show `"fake":true`.
-5. Give each module's Hostinger app its settings: `TDC_STAGE=design`, `GATEWAY_URL=https://gateway-dev.<your domain>`, and `GATEWAY_KEY=` that module's key.
-
-From then on, merging to `main` redeploys the demo.
+The demo gateway runs on your own computer only (the Hostinger copy was removed on 2026-11-25). Modules on Hostinger get their data from the office gateway through the Cloudflare Tunnel ([truenas.md](truenas.md)).
 
 ## For module agents
 
@@ -75,8 +48,8 @@ From then on, merging to `main` redeploys the demo.
 
 ```
 TDC_STAGE=design
-GATEWAY_URL=http://127.0.0.1:8787        # npm run dev here; on Hostinger, the demo gateway's https address
-GATEWAY_KEY=odg_test_daysheet_key_0001  # npm run dev test key; on Hostinger, the private key Ryan set
+GATEWAY_URL=http://127.0.0.1:8787        # npm run dev here; on Hostinger, the office gateway's tunnel address
+GATEWAY_KEY=odg_test_daysheet_key_0001  # npm run dev test key; on Hostinger, the key from module-keys.txt
 ```
 
 ### Get the shared code
@@ -141,7 +114,7 @@ Run with `POST /v1/reports/<name>` and a JSON body `{"params": {...}}` (or `GET`
 
 ### Practice Numbers reports
 
-These come from **Open Dental's demo database** through the design-stage gateway on TrueNAS ([truenas.md](truenas.md)), not from fake data. The fake demo gateway answers only `production_by_provider`, `production_by_day`, `production_by_month`, `scheduled_production` and `new_patients`, and says so (501) for the rest. All take `from` and `to` (`yyyy-MM-dd`) unless noted.
+These come from the **office Open Dental** through the design-stage gateway on TrueNAS ([truenas.md](truenas.md)), not from fake data. That gateway has only the `numbers` key, and patients appear as **LName and FInitial** (first initial, like `D.`): PatNum, first names, birthdates, phones, addresses and emails are removed by the gateway (`"patientNames": "initials"`, Ryan 2026-11-27). The column lists below are before that trimming; `GET /v1/reports` shows them after. The fake demo gateway answers only `production_by_provider`, `production_by_day`, `production_by_month`, `scheduled_production` and `new_patients`, and says so (501) for the rest. All take `from` and `to` (`yyyy-MM-dd`) unless noted.
 
 | Report | Other parameters | Each row |
 |---|---|---|

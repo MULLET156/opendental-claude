@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0 — 2026-11-27
+
+- **The design-stage gateway on TrueNAS shares the office Open Dental with Practice Numbers only, patients as last name and first initial** (Ryan, 2026-11-27, issue #6). New per-app setting **`"patientNames": "initials"`**: the gateway turns `FName` into `FInitial` (like `D.`) and leaves out PatNum, Guarantor, birthdate, SSN, phones, address, email and the like from every answer (reports, Open Dental API and queries), before it leaves the office. `GET /v1/reports` lists the trimmed columns.
+- The **`numbers`** preset uses it. The TrueNAS guide makes only the numbers key (`init --stage design --modules numbers`).
+- **Before the DNS move:** `gateway/truenas/compose-quick-tunnel.yaml` runs a free Cloudflare quick tunnel (a temporary `trycloudflare.com` address, no account or domain). docs/truenas.md explains it.
+- The demo gateway's Hostinger site was removed (issue #16): CLAUDE.md and docs/tdc-office.md no longer point to it. `npm run dev` stays for laptops and tests.
+
 ## 0.13.0 — 2026-11-17
 
 - **Practice Numbers reports come from Open Dental's demo database, not fake data** (issue #14, Ryan's choice). The module builds against the design-stage gateway on TrueNAS; the fake demo answers those reports with a 501 that says so.

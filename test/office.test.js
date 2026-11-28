@@ -453,3 +453,26 @@ test("Practice Numbers (issue #14): its key runs exactly its reports, writes not
   await assert.rejects(od.runReport("ar_aging_totals", {}), (e) => e.status === 501 && /demo database/.test(e.message));
   await assert.rejects(od.request("POST", "/commlogs", { body: {} }), (e) => e.status === 403);
 });
+
+test("patientNames: initials (Ryan, 2026-11-27): last name and first initial only, nothing else that identifies a patient", async () => {
+  const p = PRESETS.numbers;
+  assert.equal(p.patientNames, "initials");
+  const od = client("numbers");
+  // Every row the Numbers key can get: no PatNum, birthdate, phone, address or full first name.
+  const banned = ["PatNum", "Guarantor", "Birthdate", "SSN", "FName", "Preferred", "Address", "HmPhone", "WirelessPhone", "Email"];
+  for (const name of ["production_by_month", "production_by_day", "new_patients"]) {
+    const { rows } = await od.runReport(name, { from: "2026-01-01", to: "2026-12-31" });
+    for (const r of rows) for (const k of banned) assert.ok(!(k in r), `${name} leaks ${k}`);
+  }
+  const list = await fetch(`${demo.url}/v1/reports`, { headers: { Authorization: "Bearer " + TEST_KEYS.numbers } }).then((r) => r.json());
+  assert.equal(list.patientNames, "initials");
+  assert.deepEqual(list.reports.find((r) => r.name === "ar_aging").columns.slice(0, 2), ["LName", "FInitial"]);
+  const provs = await od.request("GET", "/providers");
+  for (const r of provs) for (const k of ["Address", "HmPhone", "Birthdate", "SSN", "FName"]) assert.ok(!(k in r));
+});
+
+test("initialsOnly shortens names and drops identifiers wherever they are", () => {
+  const { _initialsOnly } = require("../gateway/app");
+  const out = _initialsOnly([{ PatNum: 12, LName: "Applewood", FName: "dana", Birthdate: "1980-01-01", HmPhone: "555-0100", Bal_0_30: 10, nested: { Guarantor: 12, FName: "", Email: "x@example.com", ClaimNum: 4 } }]);
+  assert.deepEqual(out, [{ LName: "Applewood", FInitial: "D.", Bal_0_30: 10, nested: { FInitial: "", ClaimNum: 4 } }]);
+});

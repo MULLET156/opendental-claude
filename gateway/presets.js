@@ -36,7 +36,8 @@ const PRESETS = {
     maxBodyBytes: 256 * 1024,
   },
   numbers: {
-    description: "Practice Numbers: production, collections and A/R reports only.",
+    description: "Practice Numbers: production, collections and A/R reports only. Patients show as last name and first initial.",
+    patientNames: "initials",
     allow: [{ methods: ["GET"], paths: ["/providers"] }],
     reports: [
       "production_by_provider",
@@ -72,7 +73,14 @@ PRESETS.dev = {
 function presetApp(name, preset, keyHash) {
   const p = PRESETS[preset];
   if (!p) throw new Error(`Unknown preset "${preset}". Use one of: ${Object.keys(PRESETS).join(", ")}`);
-  return { name, keyHash, allow: p.allow, reports: p.reports, ...(p.maxBodyBytes ? { maxBodyBytes: p.maxBodyBytes } : {}) };
+  return {
+    name,
+    keyHash,
+    allow: p.allow,
+    reports: p.reports,
+    ...(p.maxBodyBytes ? { maxBodyBytes: p.maxBodyBytes } : {}),
+    ...(p.patientNames ? { patientNames: p.patientNames } : {}),
+  };
 }
 
 module.exports = { PRESETS, presetApp };

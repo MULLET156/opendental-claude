@@ -218,6 +218,8 @@ function Write-EnvFile([string]$file, [hashtable]$map) {
   )
   if ($map['OD_API_PLAN']) { $lines += "OD_API_PLAN=$($map['OD_API_PLAN'])" }
   if ($map['LAB_SYNC_SECRET']) { $lines += "LAB_SYNC_SECRET=$($map['LAB_SYNC_SECRET'])" }
+  if ($map['AUTO_UPDATE']) { $lines += "AUTO_UPDATE=$($map['AUTO_UPDATE'])" }
+  if ($map['UPDATE_HOUR']) { $lines += "UPDATE_HOUR=$($map['UPDATE_HOUR'])" }
   if (-not (Test-Path $file)) { New-Item -ItemType File -Path $file | Out-Null }
   # Only administrators and the system (which runs the gateway) can read it.
   & icacls.exe $file /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" | Out-Null
@@ -226,7 +228,7 @@ function Write-EnvFile([string]$file, [hashtable]$map) {
 
 # ---------------------------------------------------------------- settings.txt
 
-$SettingNames = @("DEVELOPER_KEY", "CUSTOMER_KEY", "OPEN_DENTAL_ADDRESS", "API_PLAN", "LAB_SYNC", "LAB_TRACKER_ADDRESS", "IN_HOUSE_LABS", "SYNC_START_DATE", "PATIENT_FORMAT", "SEND_PATIENT_NUMBER", "SHARED_SECRET", "SEND_TEST", "STAGE")
+$SettingNames = @("DEVELOPER_KEY", "CUSTOMER_KEY", "OPEN_DENTAL_ADDRESS", "API_PLAN", "LAB_SYNC", "LAB_TRACKER_ADDRESS", "IN_HOUSE_LABS", "SYNC_START_DATE", "PATIENT_FORMAT", "SEND_PATIENT_NUMBER", "SHARED_SECRET", "SEND_TEST", "STAGE", "AUTO_UPDATE", "UPDATE_HOUR")
 
 # Reads NAME=value lines (comments start with #). Returns only the values filled in.
 function Read-Settings([string]$file) {
@@ -647,6 +649,20 @@ try {
   # ------------------------------------------------------------ 5. startup task
 
   Step "5/5  Running in the background"
+  # Automatic updates: the startup task runs the updater (gateway\runner.js), which runs the
+  # gateway and installs each new regular release from GitHub at UPDATE_HOUR (3 am).
+  $envNow = Read-EnvFile $EnvFile
+  $au = $st['AUTO_UPDATE']
+  if (Is-No $au) { $envNow['AUTO_UPDATE'] = 'off' }
+  elseif ((Is-Yes $au) -or -not $envNow['AUTO_UPDATE']) { $envNow['AUTO_UPDATE'] = 'on' }
+  $uh = [string]$st['UPDATE_HOUR']
+  if ($uh -match '^\s*([01]?\d|2[0-3])\s*$') { $envNow['UPDATE_HOUR'] = [string][int]$Matches[1] }
+  elseif ($uh) { Warn "UPDATE_HOUR in settings.txt must be 0 to 23; keeping $(if ($envNow['UPDATE_HOUR']) { $envNow['UPDATE_HOUR'] } else { '3' })." }
+  if (-not $envNow['UPDATE_HOUR']) { $envNow['UPDATE_HOUR'] = '3' }
+  Write-EnvFile $EnvFile $envNow
+  if ($envNow['AUTO_UPDATE'] -eq 'off') { Good "Automatic updates: off (AUTO_UPDATE=no in settings.txt)" }
+  else { Good "Automatic updates: on, checked daily at $($envNow['UPDATE_HOUR']):00 (regular releases only)" }
+
   $check = Run-Node @($CliJs, "check", $Config)
   if (-not $w.runnable) {
     Warn "Nothing for the gateway to do yet: the lab sync is off and no apps are set up."
@@ -654,11 +670,11 @@ try {
   } elseif ($check.code -ne 0) {
     Warn $check.err
   } else {
-    $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c node\node.exe app\gateway\server.js data\gateway.config.json >> data\logs\gateway.log 2>&1" -WorkingDirectory $InstallDir
+    $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c node\node.exe app\gateway\runner.js data >> data\logs\gateway.log 2>&1" -WorkingDirectory $InstallDir
     $trigger = New-ScheduledTaskTrigger -AtStartup
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
-    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description "Open Dental Gateway (lab tracker sync and app API). Installed by setup.ps1." -Force | Out-Null
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description "Open Dental Gateway (lab tracker sync and app API), kept up to date from GitHub. Installed by setup.ps1." -Force | Out-Null
     Start-ScheduledTask -TaskName $TaskName
     Start-Sleep -Seconds 4
     $state = (Get-ScheduledTask -TaskName $TaskName).State

@@ -13,7 +13,10 @@
  * /health within a minute of starting; otherwise the runner goes back to the
  * version that was working and won't try that version again.
  *
- * Settings (environment):
+ * Used by the Docker image (TrueNAS) and by the Windows gateway (its startup task runs
+ * `node\node.exe app\gateway\runner.js data`).
+ *
+ * Settings (environment, or the config folder's .env):
  *   AUTO_UPDATE   on (default) or off
  *   UPDATE_HOUR   0-23, default 3 (3 am)
  *   UPDATE_REPO   default MULLET156/opendental-claude
@@ -148,7 +151,13 @@ function createRunner({ configDir, env = process.env, fetchImpl = globalThis.fet
     const { dir, version } = activeDir();
     say(`starting gateway v${version}${dir === BAKED ? "" : " (downloaded)"}`);
     const started = Date.now();
-    const c = spawn(nodeBin, [path.join(dir, "gateway", "server.js"), configFile], { env, stdio: quiet ? "ignore" : "inherit" });
+    // GATEWAY_PARENT_PID: the gateway stops by itself if the runner goes away, so a leftover
+    // gateway can never hold the port (and get a good version marked bad).
+    const c = spawn(nodeBin, [path.join(dir, "gateway", "server.js"), configFile], {
+      env: { ...env, GATEWAY_PARENT_PID: String(process.pid) },
+      stdio: quiet ? "ignore" : "inherit",
+      windowsHide: true,
+    });
     child = { proc: c, version, started };
     c.on("exit", (code, signal) => {
       if (stopping || !child || child.proc !== c) return;
@@ -247,6 +256,7 @@ function createRunner({ configDir, env = process.env, fetchImpl = globalThis.fet
 
 if (require.main === module) {
   const configDir = path.resolve(process.argv[2] || "/config");
+  require("./config").loadEnvFile(path.join(configDir, ".env"));
   const r = createRunner({ configDir });
   r.start();
   if (String(process.env.AUTO_UPDATE || "on").toLowerCase() !== "off") {

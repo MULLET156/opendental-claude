@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0 — 2026-11-29
+
+- **The Windows gateway updates itself** (Ryan: installing each new version by hand was too much work). Setup's startup task now runs the updater (`gateway\runner.js`, the same one as on TrueNAS), which runs the gateway and the lab sync and, once a day at 3 am, installs a newer **regular release** from GitHub: checked against the release's SHA256SUMS and your settings, then confirmed by `/health` within a minute, or rolled back and never retried. New `settings.txt` lines: `AUTO_UPDATE` (yes/no, default yes) and `UPDATE_HOUR` (0–23, default 3), saved in `data\.env`.
+- The runner reads `AUTO_UPDATE` and `UPDATE_HOUR` from the config folder's `.env` too, and the gateway stops by itself if the runner that started it goes away, so a leftover gateway can never hold the port.
+- docs/install-gateway-windows.md: "Replace the gateway already on the server", the one-time move to the self-updating gateway.
+
 ## 0.14.1 — 2026-11-27
 
 - **The office apps and the gateway run inside the office, on TrueNAS** (Ryan, 2026-11-27, replacing 0.14.0's plan): patients in full, nothing leaves the office. docs/truenas.md now sets up the gateway in the **live stage** with every module's key, listening only on the NAS (`127.0.0.1:8787`). No tunnel ever points at the gateway.

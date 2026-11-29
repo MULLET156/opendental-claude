@@ -226,3 +226,38 @@ test("runner: AUTO_UPDATE=off never checks", async (t) => {
   gh.state.publish("98.0.0", releaseTar("98.0.0"));
   assert.equal(await runner.checkForUpdate(), "off");
 });
+
+test("the gateway stops by itself when the runner that started it is gone", async () => {
+  const { watchParent } = require("../gateway/server");
+  const { spawn } = require("node:child_process");
+  const p = spawn(process.execPath, ["-e", ""]);
+  await new Promise((r) => p.on("exit", r));
+  let stopped = false;
+  watchParent(p.pid, () => (stopped = true), 50);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(stopped);
+  let alive = false;
+  const t = watchParent(process.pid, () => (alive = true), 50);
+  await new Promise((r) => setTimeout(r, 200));
+  clearInterval(t);
+  assert.equal(alive, false);
+  assert.equal(watchParent(undefined), null);
+});
+
+test("runner reads AUTO_UPDATE from the config folder's .env (the Windows gateway keeps it there)", async (t) => {
+  const { spawn } = require("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "odg-runner-env-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, ".env"), "AUTO_UPDATE=off\r\n");
+  fs.writeFileSync(path.join(dir, "gateway.config.json"), JSON.stringify({ apps: [] }));
+  const env = { ...process.env };
+  delete env.AUTO_UPDATE;
+  const p = spawn(process.execPath, [path.join(__dirname, "..", "gateway", "runner.js"), dir], { env });
+  let out = "";
+  p.stdout.on("data", (d) => (out += d));
+  p.stderr.on("data", (d) => (out += d));
+  t.after(() => p.kill());
+  const until = Date.now() + 15000;
+  while (!/automatic updates are off/.test(out) && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+  assert.match(out, /automatic updates are off/);
+});

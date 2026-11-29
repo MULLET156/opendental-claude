@@ -24,10 +24,19 @@ OPEN_DENTAL_ADDRESS=http://127.0.0.1:30223/api/v1
 # read-all, standard or enterprise
 API_PLAN=
 
-# TDC Office stage: design while this gateway serves Open Dental's DEMO database
-# to the office web apps' prototype (through the tunnel); live for real use.
-# Blank keeps the saved stage (live the first time).
+# TDC Office stage: live for real use (the office apps). design only for a test
+# gateway on a demo database. Blank keeps the saved stage (live the first time).
 STAGE=
+
+# --- Updates -------------------------------------------------------------------
+
+# Install new versions from GitHub by itself: yes or no. Blank keeps the saved
+# choice (yes the first time). Only regular releases, never test builds; if a new
+# version doesn't start properly it goes back to the one that worked.
+AUTO_UPDATE=
+
+# Hour of the day to check, 0-23 (3 = 3 am). Blank keeps the saved hour.
+UPDATE_HOUR=
 
 # --- Lab tracker sync (optional) ---------------------------------------------
 

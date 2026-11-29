@@ -41,13 +41,28 @@ What Setup does:
 - Installs into `C:\OpenDentalGateway`: the gateway in `app`, its own copy of Node.js in `node` (downloaded from nodejs.org and checked against the published checksums; nothing else on the computer changes), and your settings and logs in `data`.
 - Saves the keys in `data\.env`, readable only by administrators.
 - Creates the **Open Dental Gateway** task in Task Scheduler (runs at startup as SYSTEM, restarts if it stops).
+- **Keeps it up to date by itself** (from 0.15.0): once a day at 3 am it checks GitHub for a newer **regular release** (never test builds), downloads it into `data\code\<version>`, checks it against the release's published checksums and your settings, switches over, and makes sure it answers within a minute. If anything fails, it goes back to the version that worked and never tries that one again. The log says what happened. To turn it off, set `AUTO_UPDATE=no` in `settings.txt` and run Setup again; `UPDATE_HOUR` changes the hour.
 
 Later:
 
 - **Change settings:** edit `C:\OpenDentalGateway\settings.txt` (Setup keeps a copy there, without the keys) and double-click `C:\OpenDentalGateway\Setup.cmd`. Blank key lines mean "keep the saved keys".
-- **Update:** download the newer zip, extract it and run its `Setup.cmd`. With a filled-in `settings.txt` it reuses your answers; otherwise answer **Y** to "Keep all current settings".
+- **Update:** nothing to do from 0.15.0 on. To replace an older gateway (or update by hand), see [Replace the gateway already on the server](#replace-the-gateway-already-on-the-server).
 - **Logs:** `C:\OpenDentalGateway\data\logs\gateway.log`, plus `audit-<date>.jsonl` (counts only, no patient data).
 - **Remove:** in an admin PowerShell, `powershell -ExecutionPolicy Bypass -File C:\OpenDentalGateway\app\gateway\windows\setup.ps1 -Uninstall`.
+
+### Replace the gateway already on the server
+
+Do this once, to move an older gateway (0.14.x or earlier) to one that updates itself. It takes about 5 minutes; the lab sync pauses only while Setup runs.
+
+1. On the Open Dental server, download `opendental-gateway-windows-<version>.zip` from the [latest release](https://github.com/MULLET156/opendental-claude/releases/latest).
+2. Right-click it → **Extract All**.
+3. In the extracted folder, double-click **Setup.cmd** and click **Yes** when Windows asks.
+4. Answer **Y** to "Keep all current settings". Setup stops the old gateway, replaces it, and keeps your keys, lab sync settings and logs (they're in `C:\OpenDentalGateway\data`).
+5. At the end it should say **Automatic updates: on** and **The gateway is running**.
+
+Check it: open **http://127.0.0.1:8787/health** in a browser on the server. It shows the new `"version"`. The log (`C:\OpenDentalGateway\data\logs\gateway.log`) shows `[runner …] starting gateway v…`, then the lab sync starting.
+
+You can delete the downloaded zip and extracted folder afterwards.
 
 If something goes wrong, Setup says what and stops without changing anything in Open Dental; fix it and run Setup again. The [troubleshooting table](#troubleshooting) explains the common messages.
 
@@ -228,7 +243,7 @@ node gateway\cli.js check
 Start-ScheduledTask -TaskName "Open Dental Gateway"
 ```
 
-Your `.env`, `gateway.config.json` and `logs` are not touched by updates.
+Your `.env`, `gateway.config.json` and `logs` are not touched by updates. (A manual install doesn't update itself. To have it do that, run the task with `node gateway\runner.js .` instead of `node gateway\server.js gateway.config.json`, from the folder with `gateway.config.json` and `.env`.)
 
 ## Troubleshooting
 

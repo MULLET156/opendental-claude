@@ -20,7 +20,27 @@ const { createGateway } = require("./app");
 const { startLabSync } = require("./lab-sync");
 const { version } = require("../package.json");
 
+/** Started by the runner: stop when it's gone (checked every 5 seconds). */
+function watchParent(pid, exit = () => process.exit(0), everyMs = 5000) {
+  const n = Number(pid);
+  if (!Number.isInteger(n) || n <= 0) return null;
+  const t = setInterval(() => {
+    try {
+      process.kill(n, 0);
+    } catch (e) {
+      if (e.code === "ESRCH") {
+        console.log("The runner that started this gateway has stopped; stopping too.");
+        clearInterval(t);
+        exit();
+      }
+    }
+  }, everyMs);
+  t.unref();
+  return t;
+}
+
 function main() {
+  watchParent(process.env.GATEWAY_PARENT_PID);
   const configPath = path.resolve(process.argv[2] || process.env.GATEWAY_CONFIG || "gateway.config.json");
   loadEnvFile(path.join(path.dirname(configPath), ".env"));
 
@@ -90,4 +110,6 @@ function main() {
   process.on("SIGTERM", stop);
 }
 
-main();
+if (require.main === module) main();
+
+module.exports = { watchParent };

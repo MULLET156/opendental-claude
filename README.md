@@ -1,4 +1,6 @@
-# Open Dental × Claude
+# TDC Connector for Open Dental
+
+_Open Dental × Claude, built at Toledo Dental Care (repository `opendental-claude`)._
 
 Connect [Open Dental](https://www.opendental.com/) to Claude, and to the apps you build, through Open Dental's official API.
 

@@ -112,6 +112,8 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p));
 
 // ------------------------------------------------------------------ build
 
+const CONNECTOR_CORE = ["odclient.js", "reports.js", "tools.js", "clinical-tools.js", "lab-tools.js", "mcp-stdio.js", "update-check.js"];
+
 function buildExtension() {
   const manifest = JSON.parse(read("extension/manifest.json"));
   const pkg = JSON.parse(read("package.json"));
@@ -121,7 +123,10 @@ function buildExtension() {
   const entries = [
     { name: "manifest.json", data: read("extension/manifest.json") },
     { name: "server/index.js", data: read("extension/server/index.js") },
-    ...["odclient.js", "reports.js", "tools.js", "clinical-tools.js", "lab-tools.js", "mcp-stdio.js", "update-check.js"].map((f) => ({ name: `server/core/${f}`, data: read(`core/${f}`) })),
+    { name: "server/main.js", data: read("extension/server/main.js") },
+    { name: "server/self-update.js", data: read("extension/server/self-update.js") },
+    { name: "server/tar.js", data: read("gateway/tar.js") },
+    ...CONNECTOR_CORE.map((f) => ({ name: `server/core/${f}`, data: read(`core/${f}`) })),
     { name: "README.md", data: read("extension/README.md") },
     { name: "LICENSE", data: read("LICENSE") },
   ];
@@ -200,6 +205,19 @@ function buildGatewayTar() {
   return { data: zlib.gzipSync(tar(entries), { level: 9 }), names: entries.map((e) => e.name) };
 }
 
+/** The connector's files the self-updater downloads: opendental-connector-<version>.tar.gz. */
+function buildConnectorTar() {
+  const { tar } = require("../gateway/tar");
+  const version = JSON.parse(read("package.json")).version;
+  const entries = [
+    { name: "version.json", data: Buffer.from(JSON.stringify({ version }) + "\n") },
+    { name: "server/main.js", data: read("extension/server/main.js") },
+    ...CONNECTOR_CORE.map((f) => ({ name: `server/core/${f}`, data: read(`core/${f}`) })),
+  ];
+  return { data: zlib.gzipSync(tar(entries), { level: 9 }), names: entries.map((e) => e.name) };
+}
+const connectorTarName = () => `opendental-connector-${JSON.parse(read("package.json")).version}.tar.gz`;
+
 const gatewayTarName = () => `opendental-gateway-${JSON.parse(read("package.json")).version}.tar.gz`;
 
 if (require.main === module) {
@@ -220,11 +238,16 @@ if (require.main === module) {
   for (const old of fs.readdirSync(DIST)) if (/^opendental-gateway-\d.*\.tar\.gz$/.test(old)) fs.rmSync(path.join(DIST, old));
   fs.writeFileSync(path.join(DIST, tgzName), tgz);
   console.log(`dist/${tgzName}  ${(tgz.length / 1024).toFixed(1)} KB`);
+  const ctgz = buildConnectorTar().data;
+  const ctgzName = connectorTarName();
+  for (const old of fs.readdirSync(DIST)) if (/^opendental-connector-.*\.tar\.gz$/.test(old)) fs.rmSync(path.join(DIST, old));
+  fs.writeFileSync(path.join(DIST, ctgzName), ctgz);
+  console.log(`dist/${ctgzName}  ${(ctgz.length / 1024).toFixed(1)} KB`);
   // Checksums of every download (the gateway's self-updater checks its download against this).
   const crypto = require("node:crypto");
-  const assets = ["opendental.mcpb", "opendental.plugin", winName, tgzName];
+  const assets = ["opendental.mcpb", "opendental.plugin", winName, tgzName, ctgzName];
   fs.writeFileSync(path.join(DIST, "SHA256SUMS"), assets.map((n) => `${crypto.createHash("sha256").update(fs.readFileSync(path.join(DIST, n))).digest("hex")}  ${n}`).join("\n") + "\n");
   console.log("dist/SHA256SUMS");
 }
 
-module.exports = { zip, crc32, buildExtension, buildPlugin, buildGatewayWindows, gatewayZipName, buildGatewayTar, gatewayTarName };
+module.exports = { zip, crc32, buildExtension, buildPlugin, buildGatewayWindows, gatewayZipName, buildGatewayTar, gatewayTarName, buildConnectorTar, connectorTarName };

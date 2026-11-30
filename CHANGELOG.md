@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.24.0 — 2026-11-30
+
+- **The Claude connector keeps itself up to date** (Ryan, 2026-11-30): install `opendental.mcpb` once more, and after that new versions arrive by themselves. When Claude desktop starts the connector (and once a day), it checks GitHub's latest regular release, downloads the new `opendental-connector-<version>.tar.gz`, checks it against the release's `SHA256SUMS`, test-starts it, and uses it the next time Claude desktop starts. A version that won't load or fails to start twice is dropped and the one before is used; it never goes below the version installed from the file. Only GitHub is contacted, with nothing about the office. New setting **Keep this connector up to date** (on); with it off, the old "tell me about new versions" note works as before. "Check my Open Dental connection" shows the running and installed version, what's downloaded and waiting, and the last check, and checks again right then when the last check is over an hour old.
+- The extension is now a small launcher (`server/index.js`, `self-update.js`, `tar.js`) plus the connector itself (`server/main.js` and `core/`), which is what updates replace. Releases add `opendental-connector-<version>.tar.gz`.
+- README: the connector is for chatting with Claude on a computer and isn't part of the TDC Office install (the suite uses the gateway). The update note no longer says to double-click the file.
+
 ## 0.23.1 — 2026-11-30
 
 - **`daysheet` adds `ProvHyg`**: the hygienist's provider number (0 when there's none), next to `ProvNum`, so the Daysheet can colour hygienists from Settings → Providers (asked on #20; TDC-Office-Plan #87). `ProvNum` and `ProvHyg` are always numbers.

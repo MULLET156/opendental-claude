@@ -51,7 +51,7 @@ jobs:
           TAG: ${{ steps.tag.outputs.tag }}
           TEST: ${{ steps.tag.outputs.test }}
         run: |
-          FILES="dist/opendental.mcpb dist/opendental.plugin $(ls dist/opendental-gateway-windows-*.zip) $(ls dist/opendental-gateway-*.tar.gz) dist/SHA256SUMS"
+          FILES="dist/opendental.mcpb dist/opendental.plugin $(ls dist/opendental-gateway-windows-*.zip) $(ls dist/opendental-gateway-*.tar.gz) $(ls dist/opendental-connector-*.tar.gz) dist/SHA256SUMS"
           if [ "$TEST" = "true" ]; then
             printf 'Test build from branch `%s` (commit %s), for trying changes before they are merged. Not a regular release.\n\nSee CHANGELOG.md on that branch for what changed.\n' "$GITHUB_REF_NAME" "${GITHUB_SHA:0:7}" > notes.md
             gh release create "$TAG" $FILES --target "$GITHUB_SHA" --title "$TAG (test build)" --notes-file notes.md --prerelease --latest=false

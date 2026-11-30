@@ -11,7 +11,7 @@ const { buildExtension } = require("../scripts/build");
 /** Start a connector over stdio, send messages, collect replies to requests. */
 function session(entry, env, msgs) {
   return new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, [entry], { env: { ...process.env, OD_CHECK_UPDATES: "false", ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    const p = spawn(process.execPath, [entry], { env: { ...process.env, OD_CHECK_UPDATES: "false", OD_AUTO_UPDATE: "false", ...env }, stdio: ["pipe", "pipe", "pipe"] });
     const want = msgs.filter((m) => m.id !== undefined).length;
     const got = [];
     let buf = "";

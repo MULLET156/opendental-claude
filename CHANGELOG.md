@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.1 — 2026-11-29
+
+- `cli.js init` no longer tells you to put module keys in "Hostinger apps"; they go in each module's settings (the apps run in the office now).
+- The gateway on the office TrueNAS box is running and reaching Open Dental (Ryan, 2026-11-29).
+
 ## 0.15.0 — 2026-11-29
 
 - **The Windows gateway updates itself** (Ryan: installing each new version by hand was too much work). Setup's startup task now runs the updater (`gateway\runner.js`, the same one as on TrueNAS), which runs the gateway and the lab sync and, once a day at 3 am, installs a newer **regular release** from GitHub: checked against the release's SHA256SUMS and your settings, then confirmed by `/health` within a minute, or rolled back and never retried. New `settings.txt` lines: `AUTO_UPDATE` (yes/no, default yes) and `UPDATE_HOUR` (0–23, default 3), saved in `data\.env`.

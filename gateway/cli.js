@@ -164,7 +164,7 @@ switch (cmd) {
     fs.writeFileSync(
       keysFile,
       [
-        "TDC Office module keys for this gateway. Put each one in that module's Hostinger app as GATEWAY_KEY,",
+        "TDC Office module keys for this gateway. Put each one in that module's settings as GATEWAY_KEY,",
         "then DELETE THIS FILE. They can't be shown again (the gateway keeps only their hashes).",
         "",
         ...modules.map((m) => `${m.padEnd(9)} ${keys[m]}`),
@@ -179,7 +179,7 @@ switch (cmd) {
     console.log(`Set up ${dir} (stage: ${stage}):
   gateway.config.json  a key and the narrowest permissions for: ${modules.join(", ")}
   .env                 fill in the Open Dental API address and keys
-  module-keys.txt      the module keys: copy each into its Hostinger app, then delete this file`);
+  module-keys.txt      the module keys: copy each into its module's settings, then delete this file`);
     break;
   }
   default:

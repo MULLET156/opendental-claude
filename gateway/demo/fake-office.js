@@ -118,9 +118,9 @@ function buildOffice({ today = localToday(), seed = 7 } = {}) {
     today,
     fake: true,
     provider: [
-      { ProvNum: 1, Abbr: "DDS1", FName: "Avery", LName: "Demo", Suffix: "DDS", IsSecondary: 0, IsHidden: 0 },
-      { ProvNum: 2, Abbr: "HYG1", FName: "Blake", LName: "Sample", Suffix: "RDH", IsSecondary: 1, IsHidden: 0 },
-      { ProvNum: 3, Abbr: "HYG2", FName: "Casey", LName: "Example", Suffix: "RDH", IsSecondary: 1, IsHidden: 0 },
+      { ProvNum: 1, Abbr: "DDS1", FName: "Avery", LName: "Demo", Suffix: "DDS", IsSecondary: 0, IsHidden: 0, HourlyProdGoalAmt: 650, ItemOrder: 0 },
+      { ProvNum: 2, Abbr: "HYG1", FName: "Blake", LName: "Sample", Suffix: "RDH", IsSecondary: 1, IsHidden: 0, HourlyProdGoalAmt: 175, ItemOrder: 1 },
+      { ProvNum: 3, Abbr: "HYG2", FName: "Casey", LName: "Example", Suffix: "RDH", IsSecondary: 1, IsHidden: 0, HourlyProdGoalAmt: 160, ItemOrder: 2 },
     ],
     operatory: [
       { OperatoryNum: 1, OpName: "Op 1", Abbrev: "Op1", ItemOrder: 0, ProvDentist: 1, ProvHygienist: 0, IsHygiene: 0, ClinicNum: 0, IsHidden: 0 },
@@ -370,6 +370,16 @@ function buildOffice({ today = localToday(), seed = 7 } = {}) {
   for (let d = 0; scheduleDays.length < 15; d++) {
     const day = addDays(today, d);
     if (d === 0 || (weekday(day) !== 0 && weekday(day) !== 6)) scheduleDays.push(day);
+  }
+  // Provider schedules (Open Dental's schedule table, SchedType 1): the dentist 8-5 with lunch,
+  // HYG1 8-5, HYG2 7-3:30 and off on Fridays.
+  o.schedule = [];
+  for (const day of scheduleDays) {
+    const add = (ProvNum, StartTime, StopTime) => o.schedule.push({ ScheduleNum: o.schedule.length + 1, SchedDate: day, SchedType: 1, ProvNum, StartTime, StopTime, Status: 0 });
+    add(1, "08:00:00", "12:00:00");
+    add(1, "13:00:00", "17:00:00");
+    add(2, "08:00:00", "17:00:00");
+    if (weekday(day) !== 5) add(3, "07:00:00", "15:30:00");
   }
   let cursor = 0;
   const nextPatient = () => active[cursor++ % active.length];

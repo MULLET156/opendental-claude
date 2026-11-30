@@ -14,7 +14,7 @@ const PRESETS = {
   daysheet: {
     description: "Dental Daysheet: read today's schedule, x-rays, unscheduled treatment and lab cases.",
     allow: [{ methods: ["GET"], paths: [...READ_PATIENT, "/appointments", "/appointments/*", "/providers", "/operatories", "/definitions", "/procedurelogs", "/labcases", "/labcases/*", "/laboratories"] }],
-    reports: ["daysheet", "xray_history", "unscheduled_treatment", "insurance_remaining", "lab_cases_open", "patient_treatment_plan", "operatories"],
+    reports: ["daysheet", "daysheet_goals", "xray_history", "unscheduled_treatment", "insurance_remaining", "lab_cases_open", "patient_treatment_plan", "operatories"],
   },
   finder: {
     description: "Treatment Finder: read-only patient filters and lists.",

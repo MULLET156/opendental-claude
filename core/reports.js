@@ -624,7 +624,7 @@ LEFT JOIN carrier ca ON ca.CarrierNum = ip.CarrierNum`;
     description:
       "ESTIMATE of each patient's primary dental plan for the current benefit year: annual maximum, insurance used so far (paid plus pending estimates) and remaining. Based on what's recorded in Open Dental, not a live check with the insurer.",
     params: { patients: { type: "ids" }, carrier: { type: "id" }, min_remaining: { type: "money" }, limit: { type: "int", default: 2000 } },
-    columns: ["PatNum", "LName", "FName", "Carrier", "Remaining", "IsEstimate", "AsOf"],
+    columns: ["PatNum", "LName", "FName", "Carrier", "BenefitYearStart", "AnnualMax", "Used", "Remaining", "IsEstimate", "AsOf"],
     sql: (p) => `SELECT t.PatNum, t.LName, t.FName, t.Carrier, t.GroupName, t.BenefitYearStart, t.AnnualMax,
   (SELECT ROUND(IFNULL(SUM(CASE WHEN cp.Status = 0 THEN cp.InsPayEst ELSE cp.InsPayAmt END), 0), 2) FROM claimproc cp
     WHERE cp.PatNum = t.PatNum AND cp.InsSubNum = t.InsSubNum AND cp.Status IN (0, 1, 3, 4, 9)
@@ -670,9 +670,10 @@ ORDER BY t.LName, t.FName, t.PatNum LIMIT ${cap(p.limit)}`,
     description:
       "One day's appointments (scheduled and complete; broken too with include_broken=true) with patient, provider, hygienist, operatory, confirmation, length and procedures.",
     params: { date: { type: "date", required: true }, provider: { type: "id" }, op: { type: "id" }, include_broken: { type: enumType("true", "false"), default: "false" } },
-    columns: ["AptNum", "AptDateTime", "Time", "Minutes", "Status", "PatNum", "LName", "FName", "Preferred", "Provider", "Hygienist", "OpName", "IsHygiene", "IsNewPatient", "Confirmed", "Procedures"],
+    columns: ["AptNum", "AptDateTime", "Time", "Minutes", "Status", "PatNum", "LName", "FName", "Preferred", "Age", "ProvNum", "Provider", "Hygienist", "OpNum", "OpName", "OpOrder", "IsHygiene", "IsNewPatient", "Confirmed", "Procedures", "ProcDescript", "ScheduledFee"],
     sql: (p) => `SELECT a.AptNum, a.AptDateTime, LENGTH(a.Pattern) * 5 AS Minutes, a.AptStatus, a.PatNum, p.LName, p.FName, p.Preferred,
-  a.ProvNum, pr.Abbr AS Provider, a.ProvHyg, ph.Abbr AS Hygienist, a.Op AS OpNum, o.OpName, a.IsHygiene, a.IsNewPatient,
+  IF(p.Birthdate < '1880-01-01', NULL, TIMESTAMPDIFF(YEAR, p.Birthdate, DATE(a.AptDateTime))) AS Age,
+  a.ProvNum, pr.Abbr AS Provider, a.ProvHyg, ph.Abbr AS Hygienist, a.Op AS OpNum, o.OpName, o.ItemOrder AS OpOrder, a.ProcDescript, a.IsHygiene, a.IsNewPatient,
   IFNULL(dc.ItemName, '') AS Confirmed,
   (SELECT GROUP_CONCAT(CONCAT(pc.ProcCode, IF(pl.ToothNum <> '', CONCAT(' #', pl.ToothNum), ''), IF(pl.Surf <> '', CONCAT(' ', pl.Surf), '')) ORDER BY pl.ProcNum SEPARATOR ', ')
     FROM procedurelog pl JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum WHERE pl.AptNum = a.AptNum AND pl.ProcStatus IN (1, 2)) AS Procedures,
@@ -696,8 +697,43 @@ ORDER BY a.AptDateTime, o.ItemOrder, a.AptNum`,
         IsHygiene: truthy(r.IsHygiene),
         IsNewPatient: truthy(r.IsNewPatient),
         Procedures: r.Procedures || "",
+        ProcDescript: r.ProcDescript || "",
+        Age: r.Age === null || r.Age === undefined || r.Age === "" ? null : Number(r.Age),
+        OpOrder: r.OpOrder === null || r.OpOrder === undefined ? null : Number(r.OpOrder),
         ScheduledFee: Number(r.ScheduledFee || 0),
       })),
+  },
+
+  daysheet_goals: {
+    category: "schedule",
+    description:
+      "One day's production goal per provider who is scheduled or has scheduled work that day: hourly goal (Open Dental's provider setting) x scheduled hours (provider schedule), and the production already on that day's scheduled and complete appointments.",
+    params: { date: { type: "date", required: true } },
+    columns: ["ProvNum", "Provider", "IsHygienist", "HourlyGoal", "Hours", "Goal", "ScheduledProduction"],
+    sql: (p) => `SELECT pv.ProvNum, pv.Abbr AS Provider, pv.IsSecondary AS IsHygienist, pv.HourlyProdGoalAmt AS HourlyGoal,
+  IFNULL(s.Secs, 0) AS Secs, IFNULL(w.Prod, 0) AS ScheduledProduction
+FROM provider pv
+LEFT JOIN (SELECT sc.ProvNum, SUM(TIME_TO_SEC(TIMEDIFF(sc.StopTime, sc.StartTime))) AS Secs FROM schedule sc
+  WHERE sc.SchedDate = ${p.date} AND sc.SchedType = 1 AND sc.ProvNum > 0 AND sc.StopTime > sc.StartTime GROUP BY sc.ProvNum) s ON s.ProvNum = pv.ProvNum
+LEFT JOIN (SELECT pl.ProvNum, ROUND(SUM(${PROD}), 2) AS Prod FROM appointment a
+  JOIN procedurelog pl ON pl.AptNum = a.AptNum AND pl.ProcStatus IN (1, 2)
+  WHERE a.AptDateTime >= ${p.date} AND a.AptDateTime < DATE_ADD(${p.date}, INTERVAL 1 DAY) AND a.AptStatus IN (1, 2) GROUP BY pl.ProvNum) w ON w.ProvNum = pv.ProvNum
+WHERE s.ProvNum IS NOT NULL OR w.ProvNum IS NOT NULL
+ORDER BY pv.IsSecondary, pv.ItemOrder, pv.ProvNum`,
+    post: (rows) =>
+      rows.map((r) => {
+        const hourly = round2(Number(r.HourlyGoal || 0));
+        const hours = round2(Number(r.Secs || 0) / 3600);
+        return {
+          ProvNum: Number(r.ProvNum),
+          Provider: r.Provider,
+          IsHygienist: truthy(r.IsHygienist),
+          HourlyGoal: hourly,
+          Hours: hours,
+          Goal: round2(hourly * hours),
+          ScheduledProduction: round2(Number(r.ScheduledProduction || 0)),
+        };
+      }),
   },
 
   unsigned_notes: {

@@ -132,7 +132,11 @@ function validateConfig(raw, { requireApps = true } = {}) {
     if (e instanceof SyncError) throw new ConfigError(e.message);
     throw e;
   }
-  if (requireApps && !apps.length && !cfg.labSync) throw new ConfigError('No apps configured. Add one with: node gateway/cli.js new-key "<app name>"');
+  // "moduleKeys": "auto": the module apps are made from the Dashboard's switches
+  // (/modules/enabled.json, CONTRACT §10), so none may exist yet.
+  if (raw.moduleKeys !== undefined && raw.moduleKeys !== "auto") throw new ConfigError('moduleKeys must be "auto" (or left out).');
+  cfg.moduleKeys = raw.moduleKeys === "auto" ? "auto" : null;
+  if (requireApps && !apps.length && !cfg.labSync && !cfg.moduleKeys) throw new ConfigError('No apps configured. Add one with: node gateway/cli.js new-key "<app name>"');
   const names = new Set();
   const hashes = new Set();
   for (const [i, a] of apps.entries()) {

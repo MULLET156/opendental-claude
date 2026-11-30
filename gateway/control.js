@@ -39,8 +39,8 @@ function parseEnv(text) {
   return out;
 }
 
-/** Set some KEY=value lines in an env file, keeping every other line. Atomic, mode 600. */
-function updateEnvFile(file, values) {
+/** Set (or remove) some KEY=value lines in an env file, keeping every other line. Atomic, mode 600. */
+function updateEnvFile(file, values, { remove = [] } = {}) {
   let lines = [];
   try {
     lines = fs.readFileSync(file, "utf8").replace(/^﻿/, "").split(/\r?\n/);
@@ -48,6 +48,11 @@ function updateEnvFile(file, values) {
     if (e.code !== "ENOENT") throw e;
   }
   const left = new Map(Object.entries(values));
+  const drop = new Set(remove);
+  lines = lines.filter((l) => {
+    const m = l.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/);
+    return !(m && drop.has(m[1]));
+  });
   lines = lines.map((l) => {
     const m = l.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/);
     if (m && left.has(m[1])) {
@@ -135,6 +140,7 @@ function createControl({
   createClient = require("../core/odclient").createClient,
   getRunning = () => ({}),
   onKeysChanged = async () => {},
+  syncKeys = null, // () => boolean: bring module keys in line with enabled.json; true if the config changed
   log = () => {},
   now = () => new Date(),
   pollMs = 5000,
@@ -228,12 +234,20 @@ function createControl({
     if (busy) return "busy";
     busy = true;
     try {
-      if (!fs.existsSync(box)) return "no-box";
+      if (!fs.existsSync(box) && !fs.existsSync(modulesDir)) return "no-box";
+      fs.mkdirSync(inbox, { recursive: true });
+      const keysChanged = syncKeys ? syncKeys() : false;
       if (takeKeys()) {
         await onKeysChanged();
         await test();
         removeQuietly(testFile);
         return "keys";
+      }
+      if (keysChanged) {
+        await onKeysChanged();
+        if (fs.existsSync(testFile)) removeQuietly(testFile);
+        await test();
+        return "modules";
       }
       if (fs.existsSync(testFile)) {
         removeQuietly(testFile);

@@ -16,6 +16,13 @@
  * Used by the Docker image (TrueNAS) and by the Windows gateway (its startup task runs
  * `node\node.exe app\gateway\runner.js data`).
  *
+ * From the Dental Dashboard (TDC-Office-Plan CONTRACT §8, §10; issue #70), when the
+ * shared folder /modules (TDC_MODULES_DIR) exists:
+ *   /modules/gateway/update.json   { autoUpdate, pin, request: null | "update-now" | "roll-back" }
+ *   /modules/gateway/version.json  written here: { running, previous, lastCheck, result }
+ *   Open Dental keys, status.json and test-now: see control.js.
+ * AUTO_UPDATE set in the YAML (environment) wins over update.json.
+ *
  * Settings (environment, or the config folder's .env):
  *   AUTO_UPDATE   on (default) or off
  *   UPDATE_HOUR   0-23, default 3 (3 am)
@@ -53,7 +60,17 @@ const versionOf = (dir) => {
   }
 };
 
-function createRunner({ configDir, env = process.env, fetchImpl = globalThis.fetch, nodeBin = process.execPath, startupMs = 60000, quiet = false } = {}) {
+function createRunner({
+  configDir,
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  nodeBin = process.execPath,
+  startupMs = 60000,
+  quiet = false,
+  modulesDir = env.TDC_MODULES_DIR || "/modules",
+  yamlAutoUpdate = env.AUTO_UPDATE, // as set in the YAML/environment, before update.json
+  now = () => new Date(),
+} = {}) {
   const say = quiet ? () => {} : log;
   const codeDir = path.join(configDir, "code");
   const stateFile = path.join(codeDir, "state.json");
@@ -74,26 +91,30 @@ function createRunner({ configDir, env = process.env, fetchImpl = globalThis.fet
     fs.renameSync(stateFile + ".tmp", stateFile);
   };
 
-  /** The folder to run: a downloaded version if it's newer than the image's own, else the image's. */
+  /** The folder to run: a downloaded version if it's newer than the image's own (or pinned), else the image's. */
   function activeDir() {
     const s = readState();
     const baked = versionOf(BAKED);
     if (s.current) {
       const dir = path.join(codeDir, s.current);
-      if (versionOf(dir) === s.current && compareVersions(s.current, baked) > 0) return { dir, version: s.current };
+      if (versionOf(dir) === s.current && (compareVersions(s.current, baked) > 0 || s.pinned === s.current)) return { dir, version: s.current };
     }
     return { dir: BAKED, version: baked };
   }
 
-  /** Newest regular release, if it's newer than what's running and not marked bad. */
-  async function findUpdate(running) {
-    const res = await fetchImpl(`${api}/repos/${repo}/releases/latest`, { headers: { Accept: "application/vnd.github+json", "User-Agent": "opendental-gateway-runner" }, signal: AbortSignal.timeout(30000) });
-    if (!res.ok) throw new Error(`GitHub answered ${res.status} for the latest release`);
+  /**
+   * Newest regular release, if it's newer than what's running and not marked bad; or, with
+   * pin, exactly that release (older is fine), unless it's what's running.
+   */
+  async function findUpdate(running, { pin = null } = {}) {
+    const where = pin ? `releases/tags/v${pin}` : "releases/latest";
+    const res = await fetchImpl(`${api}/repos/${repo}/${where}`, { headers: { Accept: "application/vnd.github+json", "User-Agent": "opendental-gateway-runner" }, signal: AbortSignal.timeout(30000) });
+    if (!res.ok) throw new Error(pin ? `GitHub has no release v${pin} (${res.status})` : `GitHub answered ${res.status} for the latest release`);
     const rel = await res.json();
-    if (rel.prerelease || rel.draft) return null;
+    if (rel.prerelease || rel.draft) return pin ? Promise.reject(new Error(`v${pin} is a test build; only regular releases can be pinned`)) : null;
     const version = String(rel.tag_name || "").replace(/^v/, "");
-    if (compareVersions(version, running) <= 0) return null;
-    if (readState().bad.includes(version)) return null;
+    if (pin ? version === running : compareVersions(version, running) <= 0) return null;
+    if (!pin && (readState().bad || []).includes(version)) return null;
     const asset = (n) => (rel.assets || []).find((a) => a.name === n);
     const tarAsset = asset(`opendental-gateway-${version}.tar.gz`);
     const sums = asset("SHA256SUMS");
@@ -202,16 +223,71 @@ function createRunner({ configDir, env = process.env, fetchImpl = globalThis.fet
     });
   }
 
+  // ---- settings from the Dashboard (update.json); the YAML's AUTO_UPDATE wins
+  const box = path.join(modulesDir, "gateway");
+  const updateFile = path.join(box, "update.json");
+  const versionFile = path.join(box, "version.json");
+  const hasBox = () => fs.existsSync(modulesDir);
+  const yamlOff = () => yamlAutoUpdate !== undefined && String(yamlAutoUpdate).toLowerCase() === "off";
+  const yamlSet = () => yamlAutoUpdate !== undefined && String(yamlAutoUpdate).trim() !== "";
+  function readUpdateSettings() {
+    try {
+      const u = JSON.parse(fs.readFileSync(updateFile, "utf8"));
+      return {
+        autoUpdate: u.autoUpdate !== false,
+        pin: typeof u.pin === "string" && /^\d+\.\d+\.\d+$/.test(u.pin.replace(/^v/, "")) ? u.pin.replace(/^v/, "") : null,
+        request: u.request === "update-now" || u.request === "roll-back" ? u.request : null,
+        raw: u,
+      };
+    } catch {
+      return { autoUpdate: true, pin: null, request: null, raw: null };
+    }
+  }
+  /** Is the nightly check on? YAML first, then the Dashboard's switch. */
+  function autoUpdateOn() {
+    if (yamlSet()) return !yamlOff();
+    return !hasBox() || readUpdateSettings().autoUpdate;
+  }
+  let lastCheck = null;
+  let lastResult = null;
+  function writeVersion(result) {
+    if (result !== undefined) lastResult = result;
+    if (!hasBox()) return;
+    const s = readState();
+    try {
+      fs.mkdirSync(box, { recursive: true });
+      fs.writeFileSync(versionFile + ".tmp", JSON.stringify({ running: (child && child.version) || activeDir().version, previous: s.previous || null, lastCheck, result: lastResult }, null, 2) + "\n");
+      fs.renameSync(versionFile + ".tmp", versionFile);
+    } catch (e) {
+      say(`couldn't write version.json: ${e.message}`);
+    }
+  }
+
+  let updating = null;
   /** One update check: install, switch, confirm health, or roll back. Returns what happened. */
-  async function checkForUpdate() {
-    if (String(env.AUTO_UPDATE || "on").toLowerCase() === "off") return "off";
+  function checkForUpdate(opts = {}) {
+    if (updating) return updating;
+    updating = doUpdate(opts).finally(() => (updating = null));
+    return updating;
+  }
+  async function doUpdate({ manual = false, pin = null } = {}) {
+    if (yamlOff()) return manual || pin ? "off (AUTO_UPDATE is off in the YAML)" : "off";
+    if (!manual && !pin && !autoUpdateOn()) return "off";
     const running = activeDir().version;
-    const update = await findUpdate(running);
-    if (!update) return "current";
-    say(`installing v${update.version} (running v${running})`);
+    lastCheck = now().toISOString();
+    const update = await findUpdate(running, { pin });
+    if (!update) {
+      if (pin) {
+        const st = readState();
+        if (st.pinned !== pin && st.current === pin) writeState({ ...st, pinned: pin });
+      }
+      writeVersion("current");
+      return "current";
+    }
+    say(`installing v${update.version} (running v${running})${pin ? " (pinned in the Dashboard)" : ""}`);
     await install(update);
     const s = readState();
-    writeState({ current: update.version, previous: s.current, bad: s.bad || [] });
+    writeState({ current: update.version, previous: s.current, bad: s.bad || [], pinned: pin || null });
     await stopChild();
     start();
     probing = waitHealthy(startupMs, update.version);
@@ -219,6 +295,7 @@ function createRunner({ configDir, env = process.env, fetchImpl = globalThis.fet
     probing = null;
     if (ok) {
       say(`v${update.version} is running`);
+      writeVersion(`updated:${update.version}`);
       // Keep only the running and the previous downloads.
       const keep = new Set([update.version, s.current].filter(Boolean));
       for (const d of fs.readdirSync(codeDir)) if (/^\d+\.\d+\.\d+(\.tmp)?$/.test(d) && !keep.has(d)) fs.rmSync(path.join(codeDir, d), { recursive: true, force: true });
@@ -227,7 +304,73 @@ function createRunner({ configDir, env = process.env, fetchImpl = globalThis.fet
     rollBack(update.version);
     await stopChild();
     start();
+    writeVersion(`rolled-back:${update.version}`);
     return `rolled-back:${update.version}`;
+  }
+
+  /** "Roll back" from the Dashboard: go to the previous version and don't reinstall this one. */
+  async function rollBackNow() {
+    const s = readState();
+    const from = activeDir().version;
+    if (!s.current) return "nothing to roll back to";
+    writeState({ current: s.previous || null, previous: null, bad: [...new Set([...(s.bad || []), s.current])], pinned: null });
+    say(`rolling back from v${from} (asked in the Dashboard)`);
+    await stopChild();
+    start();
+    const to = activeDir().version;
+    const ok = await waitHealthy(startupMs, to);
+    const r = ok ? `rolled-back:${from}` : `roll-back to v${to} didn't answer /health`;
+    writeVersion(r);
+    return r;
+  }
+
+  /** Restart the gateway (new Open Dental keys). */
+  async function restart() {
+    await stopChild();
+    start();
+  }
+
+  /** One pass over update.json: act on a request (and clear it) or a pin. */
+  let lastPin = null;
+  async function pollUpdateSettings() {
+    if (!hasBox()) return "no-box";
+    const u = readUpdateSettings();
+    let result = null;
+    if (u.request) {
+      try {
+        if (u.raw) {
+          fs.writeFileSync(updateFile + ".tmp", JSON.stringify({ ...u.raw, request: null }, null, 2) + "\n");
+          fs.renameSync(updateFile + ".tmp", updateFile);
+        }
+      } catch (e) {
+        say(`couldn't clear the request in update.json: ${e.message}`);
+      }
+      try {
+        result = u.request === "roll-back" ? (yamlOff() ? "off (AUTO_UPDATE is off in the YAML)" : await rollBackNow()) : await checkForUpdate({ manual: true, pin: u.pin });
+      } catch (e) {
+        result = `failed: ${e.message}`;
+      }
+      say(`${u.request} (Dashboard): ${result}`);
+      writeVersion(result);
+      return result;
+    }
+    if (u.pin && u.pin !== lastPin && !yamlOff()) {
+      lastPin = u.pin;
+      try {
+        result = await checkForUpdate({ pin: u.pin });
+      } catch (e) {
+        result = `failed: ${e.message}`;
+      }
+      say(`pin v${u.pin} (Dashboard): ${result}`);
+      writeVersion(result);
+      return result;
+    }
+    if (!u.pin && lastPin) {
+      lastPin = null;
+      const st = readState();
+      if (st.pinned) writeState({ ...st, pinned: null });
+    }
+    return "idle";
   }
 
   let timer = null;
@@ -239,7 +382,17 @@ function createRunner({ configDir, env = process.env, fetchImpl = globalThis.fet
       const day = d.toDateString();
       if (d.getHours() === hour && lastDay !== day) {
         lastDay = day;
-        checkForUpdate().then((r) => r !== "current" && say(`update check: ${r}`), (e) => say(`update check failed: ${e.message}`));
+        if (readState().pinned) return; // pinned in the Dashboard: stay on it
+        checkForUpdate().then(
+          (r) => {
+            if (r !== "current") say(`update check: ${r}`);
+            if (r !== "off") writeVersion(r);
+          },
+          (e) => {
+            say(`update check failed: ${e.message}`);
+            writeVersion(`failed: ${e.message}`);
+          }
+        );
       }
     }, 5 * 60000);
     timer.unref();
@@ -248,10 +401,45 @@ function createRunner({ configDir, env = process.env, fetchImpl = globalThis.fet
   async function stop() {
     stopping = true;
     if (timer) clearInterval(timer);
+    if (settingsTimer) clearInterval(settingsTimer);
     await stopChild();
   }
 
-  return { start, stop, schedule, checkForUpdate, activeDir, readState, compareVersions };
+  /** Watch the Dashboard's settings: update.json, and the Open Dental keys drop box (control.js). */
+  let control = null;
+  let settingsTimer = null;
+  function watchDashboard({ pollMs = 5000 } = {}) {
+    if (!hasBox()) return null;
+    const { createControl } = require("./control");
+    const stageOf = () => {
+      try {
+        return JSON.parse(fs.readFileSync(configFile, "utf8")).stage || "live";
+      } catch {
+        return null;
+      }
+    };
+    control = createControl({
+      configDir,
+      modulesDir,
+      env,
+      log: say,
+      now,
+      pollMs,
+      getRunning: () => ({ version: (child && child.version) || activeDir().version, stage: stageOf() }),
+      onKeysChanged: restart,
+    });
+    const stopControl = control.start();
+    settingsTimer = setInterval(() => pollUpdateSettings().catch((e) => say(`update.json: ${e.message}`)), pollMs);
+    settingsTimer.unref();
+    writeVersion(lastResult);
+    say(`Dashboard settings: watching ${box}`);
+    return () => {
+      stopControl();
+      clearInterval(settingsTimer);
+    };
+  }
+
+  return { start, stop, schedule, checkForUpdate, activeDir, readState, compareVersions, pollUpdateSettings, rollBackNow, restart, watchDashboard, autoUpdateOn, control: () => control };
 }
 
 if (require.main === module) {
@@ -259,10 +447,11 @@ if (require.main === module) {
   require("./config").loadEnvFile(path.join(configDir, ".env"));
   const r = createRunner({ configDir });
   r.start();
+  r.watchDashboard();
   if (String(process.env.AUTO_UPDATE || "on").toLowerCase() !== "off") {
     r.schedule();
     // Also check a couple of minutes after starting, so a restart picks up a release.
-    setTimeout(() => r.checkForUpdate().then((x) => log(`update check: ${x}`), (e) => log(`update check failed: ${e.message}`)), 120000).unref();
+    setTimeout(() => !r.readState().pinned && r.checkForUpdate().then((x) => log(`update check: ${x}`), (e) => log(`update check failed: ${e.message}`)), 120000).unref();
   } else log("automatic updates are off (AUTO_UPDATE=off)");
   for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => r.stop().then(() => process.exit(0)));
 }

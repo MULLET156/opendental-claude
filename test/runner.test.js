@@ -138,12 +138,18 @@ function releaseTar(version, { broken = false } = {}) {
 
 /** A stand-in for GitHub's API and release downloads. */
 async function fakeGitHub(t) {
-  const state = { release: null, files: {} };
+  const state = { release: null, files: {}, tags: {} };
   const srv = http.createServer((req, res) => {
     if (req.url === "/repos/MULLET156/opendental-claude/releases/latest") {
       if (!state.release) return res.writeHead(404).end();
       res.writeHead(200, { "content-type": "application/json" });
       return res.end(JSON.stringify(state.release));
+    }
+    const tag = req.url.match(/^\/repos\/MULLET156\/opendental-claude\/releases\/tags\/(v[^/]+)$/);
+    if (tag) {
+      if (!state.tags[tag[1]]) return res.writeHead(404).end();
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify(state.tags[tag[1]]));
     }
     const f = state.files[req.url];
     if (!f) return res.writeHead(404).end();
@@ -153,18 +159,22 @@ async function fakeGitHub(t) {
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
   t.after(() => srv.close());
   const base = `http://127.0.0.1:${srv.address().port}`;
-  state.publish = (version, tgz, { badSum = false, prerelease = false } = {}) => {
+  state.publish = (version, tgz, { badSum = false, prerelease = false, keepLatest = false } = {}) => {
     const name = `opendental-gateway-${version}.tar.gz`;
     const sum = badSum ? "0".repeat(64) : crypto.createHash("sha256").update(tgz).digest("hex");
     state.files[`/dl/${name}`] = tgz;
     state.files[`/dl/${version}/SHA256SUMS`] = Buffer.from(`${sum}  ${name}\n`);
-    state.release = { tag_name: `v${version}`, prerelease, draft: false, assets: [{ name, browser_download_url: `${base}/dl/${name}` }, { name: "SHA256SUMS", browser_download_url: `${base}/dl/${version}/SHA256SUMS` }] };
+    const rel = { tag_name: `v${version}`, prerelease, draft: false, assets: [{ name, browser_download_url: `${base}/dl/${name}` }, { name: "SHA256SUMS", browser_download_url: `${base}/dl/${version}/SHA256SUMS` }] };
+    state.tags[`v${version}`] = rel;
+    if (!keepLatest) state.release = rel;
   };
   return { base, state };
 }
 
-async function setupRunner(t, env = {}) {
+async function setupRunner(t, env = {}, { modules = false, keys = true } = {}) {
   const dir = tmp(t);
+  const modulesDir = modules ? path.join(tmp(t), "modules") : path.join(dir, "no-such-folder");
+  if (modules) fs.mkdirSync(path.join(modulesDir, "gateway", "inbox"), { recursive: true });
   const port = await freePort();
   spawnSync(process.execPath, [CLI, "init", dir, "--modules", "daysheet"]);
   const cfgFile = path.join(dir, "gateway.config.json");
@@ -172,9 +182,9 @@ async function setupRunner(t, env = {}) {
   cfg.listen.port = port;
   cfg.auditLogDir = null;
   fs.writeFileSync(cfgFile, JSON.stringify(cfg));
-  fs.writeFileSync(path.join(dir, ".env"), "OD_BASE_URL=http://127.0.0.1:9/api/v1\nOD_DEVELOPER_KEY=testDeveloperKey\nOD_CUSTOMER_KEY=testCustomerKey\n");
+  fs.writeFileSync(path.join(dir, ".env"), "OD_BASE_URL=http://127.0.0.1:9/api/v1\n" + (keys ? "OD_DEVELOPER_KEY=testDeveloperKey\nOD_CUSTOMER_KEY=testCustomerKey\n" : ""));
   const gh = await fakeGitHub(t);
-  const runner = createRunner({ configDir: dir, env: { PATH: process.env.PATH, UPDATE_API: gh.base, ...env }, startupMs: 15000, quiet: true });
+  const runner = createRunner({ configDir: dir, env: { PATH: process.env.PATH, UPDATE_API: gh.base, ...env }, startupMs: 15000, quiet: true, modulesDir });
   t.after(() => runner.stop());
   const health = async () => {
     for (let i = 0; i < 100; i++) {
@@ -186,7 +196,7 @@ async function setupRunner(t, env = {}) {
     }
     throw new Error("gateway never answered");
   };
-  return { dir, gh, runner, health };
+  return { dir, gh, runner, health, modulesDir, port };
 }
 
 test("runner: update, then a broken release rolls back and is never retried; bad checksums and test builds are ignored", async (t) => {
@@ -260,4 +270,124 @@ test("runner reads AUTO_UPDATE from the config folder's .env (the Windows gatewa
   const until = Date.now() + 15000;
   while (!/automatic updates are off/.test(out) && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
   assert.match(out, /automatic updates are off/);
+});
+
+// ------------------------------------------------------------------ settings from the Dental Dashboard (issue #70)
+
+const readJ = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
+const writeJ = (f, o) => fs.writeFileSync(f, JSON.stringify(o));
+const waitFor = async (fn, ms = 15000) => {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (await fn()) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return false;
+};
+
+test("Dashboard update.json: Update now, Roll back, the auto-update switch; version.json; the YAML wins", async (t) => {
+  const { gh, runner, health, modulesDir } = await setupRunner(t, {}, { modules: true });
+  const box = path.join(modulesDir, "gateway");
+  const baked = require("../package.json").version;
+  runner.start();
+  await health();
+
+  // Switch off in the Dashboard: the nightly check does nothing, "Update now" still works.
+  writeJ(path.join(box, "update.json"), { autoUpdate: false, pin: null, request: null });
+  gh.state.publish("98.0.0", releaseTar("98.0.0"));
+  assert.equal(await runner.checkForUpdate(), "off");
+  writeJ(path.join(box, "update.json"), { autoUpdate: false, pin: null, request: "update-now" });
+  assert.equal(await runner.pollUpdateSettings(), "updated:98.0.0");
+  assert.equal((await health()).version, "98.0.0");
+  assert.equal(readJ(path.join(box, "update.json")).request, null, "the request is cleared");
+  assert.equal(readJ(path.join(box, "update.json")).autoUpdate, false, "other settings are kept");
+  let v = readJ(path.join(box, "version.json"));
+  assert.equal(v.running, "98.0.0");
+  assert.equal(v.result, "updated:98.0.0");
+  assert.ok(v.lastCheck);
+
+  // Roll back: the previous version runs, and the nightly check won't reinstall this one.
+  writeJ(path.join(box, "update.json"), { autoUpdate: true, pin: null, request: "roll-back" });
+  assert.equal(await runner.pollUpdateSettings(), "rolled-back:98.0.0");
+  assert.equal((await health()).version, baked);
+  v = readJ(path.join(box, "version.json"));
+  assert.equal(v.running, baked);
+  assert.equal(await runner.checkForUpdate(), "current");
+  assert.equal(await runner.pollUpdateSettings(), "idle", "nothing to do once cleared");
+});
+
+test("Dashboard pin: installs exactly that release (older is fine) and stays on it; unpinning resumes", async (t) => {
+  const { gh, runner, health, modulesDir } = await setupRunner(t, {}, { modules: true });
+  const box = path.join(modulesDir, "gateway");
+  runner.start();
+  await health();
+  gh.state.publish("0.0.1", releaseTar("0.0.1"));
+  gh.state.publish("98.1.0", releaseTar("98.1.0")); // the latest
+  writeJ(path.join(box, "update.json"), { autoUpdate: true, pin: "0.0.1", request: null });
+  assert.equal(await runner.pollUpdateSettings(), "updated:0.0.1");
+  assert.equal((await health()).version, "0.0.1", "older than the image's own version, because it's pinned");
+  assert.equal(runner.readState().pinned, "0.0.1");
+  assert.equal(await runner.pollUpdateSettings(), "idle", "the same pin isn't redone");
+  writeJ(path.join(box, "update.json"), { autoUpdate: true, pin: null, request: null });
+  assert.equal(await runner.pollUpdateSettings(), "idle");
+  assert.equal(runner.readState().pinned, null);
+  assert.equal(await runner.checkForUpdate(), "updated:98.1.0");
+});
+
+test("the YAML's AUTO_UPDATE=off wins over the Dashboard", async (t) => {
+  const { gh, runner, modulesDir } = await setupRunner(t, { AUTO_UPDATE: "off" }, { modules: true });
+  gh.state.publish("98.0.0", releaseTar("98.0.0"));
+  writeJ(path.join(modulesDir, "gateway", "update.json"), { autoUpdate: true, pin: null, request: "update-now" });
+  assert.match(await runner.pollUpdateSettings(), /off \(AUTO_UPDATE is off in the YAML\)/);
+  assert.equal(runner.activeDir().version, require("../package.json").version);
+});
+
+test("Open Dental keys from the Dashboard: the gateway waits without them, takes them from the drop box, restarts and reports status", async (t) => {
+  const { dir, runner, health, modulesDir, port } = await setupRunner(t, {}, { modules: true, keys: false });
+  const box = path.join(modulesDir, "gateway");
+  runner.start();
+  await health(); // starts and waits, instead of exiting
+  // Without keys every Open Dental call says so (503), with a plain message.
+  const keys = fs.readFileSync(path.join(dir, "module-keys.txt"), "utf8").match(/^daysheet\s+(\S+)$/m)[1];
+  let r = await fetch(`http://127.0.0.1:${port}/v1/od/providers`, { headers: { Authorization: `Bearer ${keys}` } });
+  assert.equal(r.status, 503);
+  assert.match((await r.json()).error.message, /Dental Dashboard/);
+
+  const stopWatch = runner.watchDashboard({ pollMs: 100 });
+  t.after(() => stopWatch && stopWatch());
+  assert.ok(await waitFor(() => fs.existsSync(path.join(box, "status.json")) && readJ(path.join(box, "status.json")).opendental === "not-set"));
+
+  const devKey = "DevKey1234567890abcd";
+  const custKey = "CustKey0987654321wxyz";
+  fs.writeFileSync(path.join(box, "inbox", "opendental.env"), `OD_DEVELOPER_KEY=${devKey}\r\nOD_CUSTOMER_KEY=${custKey}\r\n`, { mode: 0o600 });
+  assert.ok(await waitFor(() => !fs.existsSync(path.join(box, "inbox", "opendental.env"))), "the drop file is deleted");
+  assert.ok(await waitFor(() => readJ(path.join(box, "status.json")).opendental === "unreachable"), "tested with the new keys (this fake Open Dental isn't there)");
+  const env = fs.readFileSync(path.join(dir, ".env"), "utf8");
+  assert.match(env, new RegExp(`^OD_DEVELOPER_KEY=${devKey}$`, "m"));
+  assert.match(env, new RegExp(`^OD_CUSTOMER_KEY=${custKey}$`, "m"));
+  assert.match(env, /^OD_BASE_URL=http:\/\/127\.0\.0\.1:9\/api\/v1$/m, "other settings are kept");
+  if (process.platform !== "win32") assert.equal(fs.statSync(path.join(dir, ".env")).mode & 0o077, 0);
+  const st = readJ(path.join(box, "status.json"));
+  assert.deepEqual(Object.keys(st).sort(), ["keysSetAt", "opendental", "stage", "testedAt", "version"]);
+  assert.equal(st.stage, "design");
+  assert.ok(st.keysSetAt);
+  for (const f of fs.readdirSync(box).filter((n) => n.endsWith(".json"))) {
+    const text = fs.readFileSync(path.join(box, f), "utf8");
+    assert.ok(!text.includes(devKey) && !text.includes(custKey), `${f} holds no key`);
+  }
+  // The gateway was restarted with the keys: Open Dental calls now try Open Dental (502, not 503).
+  assert.ok(
+    await waitFor(async () => {
+      try {
+        return (await fetch(`http://127.0.0.1:${port}/v1/od/providers`, { headers: { Authorization: `Bearer ${keys}` } })).status === 502;
+      } catch {
+        return false;
+      }
+    })
+  );
+  // "Test connection": test-now is answered and deleted.
+  const before = readJ(path.join(box, "status.json")).testedAt;
+  await new Promise((r) => setTimeout(r, 20));
+  fs.writeFileSync(path.join(box, "inbox", "test-now"), "");
+  assert.ok(await waitFor(() => !fs.existsSync(path.join(box, "inbox", "test-now")) && readJ(path.join(box, "status.json")).testedAt !== before));
 });

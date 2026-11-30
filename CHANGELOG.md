@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.0 — 2026-11-29
+
+- **The Claude connector tells you when a newer version is out** (Ryan, 2026-11-29). Claude Desktop doesn't update extensions installed from a file, so the connector checks GitHub's latest regular release (never test builds) at start and once a day. If it's newer, the first answer after that carries a short note with the download link, once per session, and `od_connection_check` always shows the installed and latest version. It sends only one request to the GitHub API, nothing about the office; failures are silent. New setting **Tell me about new versions** (on by default) turns it off.
+
 ## 0.15.1 — 2026-11-29
 
 - `cli.js init` no longer tells you to put module keys in "Hostinger apps"; they go in each module's settings (the apps run in the office now).

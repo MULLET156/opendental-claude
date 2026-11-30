@@ -21,13 +21,27 @@ You need:
 - TrueNAS SCALE **24.10 (Electric Eel) or newer**, which has Docker apps with "Install via YAML".
 - The Open Dental API Service address and keys (the same ones the Claude connector uses).
 
-## 1. A folder for the gateway
+## 1. A folder for the gateway (encrypted)
 
-In TrueNAS: **Datasets** → pick your apps pool → **Add Dataset**.
-- Name: `opendental-gateway`
+The gateway's folder holds the Open Dental keys, the app keys and logs, and the office apps that join it later keep staff logins, drafts and notes. Put it on an **encrypted dataset**, so the data can't be read from a disk or a NAS that leaves the building (stolen, failed, or sent for warranty). Under HIPAA, losing properly encrypted data generally isn't a reportable breach. This isn't legal advice.
+
+If your pool or a parent dataset already shows a **lock icon** in **Datasets**, it's encrypted and anything you create inside it is too. Skip to the second part.
+
+**Make an encrypted parent once** (in TrueNAS: **Datasets** → your pool → **Add Dataset**):
+- Name: `tdc-office` (the one-file install uses it as its data folder, `TDC_DATA`)
+- Dataset Preset: **Apps**
+- Under **Encryption**, untick **Inherit**, tick **Encryption**, keep **Encryption Type: Key** and the default **AES-256-GCM**, tick **Generate Key**, and **Save**.
+- Then click the new dataset → **Encryption** (or ⋮) → **Export Key** and keep the file somewhere safe that isn't on the NAS (a password manager, or a USB stick in the office safe). **Without the key, the data can't be recovered.**
+
+Why **Key** rather than **Passphrase**: with a key, the NAS unlocks the dataset by itself when it starts, so the gateway, lab sync and apps come back after a power cut. A passphrase protects even a stolen NAS, but nothing starts after a reboot until someone types it in.
+
+**Then the gateway's folder inside it:** click `tdc-office` → **Add Dataset**:
+- Name: `opendental-gateway` (it's encrypted because its parent is)
 - Dataset Preset: **Apps**
 
-Note its path, for example `/mnt/tank/apps/opendental-gateway`. Below, `/mnt/POOL/...` means that path.
+Note its path, for example `/mnt/tank/tdc-office/opendental-gateway`. Below, `/mnt/POOL/...` means that path.
+
+Encryption protects data at rest. While the NAS is running, the apps see it normally, so keys, passwords and a locked room still matter.
 
 ## 2. Make the settings
 
@@ -187,6 +201,22 @@ In the one-file install (`tdc-office.yaml` from TDC-Office-Installer), nobody ed
 For this, the gateway's container needs the shared folder mounted at `/modules` (`${TDC_DATA}/modules`, read-write; the gateway runs as user 568 and must be able to delete files in `inbox`). Without `/modules`, as in the install above, none of this is active and `.env` is used as before.
 
 **An install from before 0.18.0** (like the one above) gets this only from a newer **image**: the nightly self-update updates the gateway, but the part that watches the Dashboard's files is in the image. In TrueNAS, click **Update** on the app if it's offered. Otherwise, in the Shell, run `sudo docker pull ghcr.io/mullet156/opendental-claude:latest`, then stop and start the app.
+
+## Moving an existing gateway to an encrypted dataset
+
+TrueNAS can't switch encryption on for a dataset that already exists, so make a new one and copy the settings across (about 10 minutes; the lab sync pauses while the app is stopped):
+
+1. Make the encrypted `tdc-office` dataset and `opendental-gateway` inside it (step 1), and export the key.
+2. **Apps** → `opendental-gateway` → **Stop**.
+3. In **System → Shell**, with your two paths:
+
+   ```sh
+   sudo cp -a /mnt/OLD/PATH/opendental-gateway/. /mnt/POOL/tdc-office/opendental-gateway/
+   ```
+
+   `-a` keeps the owner (568) and the private file permissions.
+4. **Apps** → `opendental-gateway` → **Edit**: change the `volumes` line to the new path, **Save**, and start it. The log shows `starting gateway v…` and the lab sync line.
+5. Once it's been running fine for a day, delete the old dataset (**Datasets** → the old one → **Delete**).
 
 ## Updates
 

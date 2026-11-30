@@ -400,12 +400,14 @@ test("fake office: fake people only, a schedule today, deterministic", () => {
   assert.ok(sunday.appointment.some((x) => x.AptDateTime.startsWith("2026-11-15")), "today always has a schedule, even on a weekend");
 });
 
-test("presets: only Voice writes; every preset report exists", () => {
+test("presets: only Voice (the chart) and the Lab Tracker (lab cases only) write; every preset report exists", () => {
   for (const [name, p] of Object.entries(PRESETS)) {
     for (const r of p.reports) if (r !== "*") assert.ok(REPORTS[r], `${name}: ${r}`);
     const writes = p.allow.some((rule) => rule.methods.some((m) => m !== "GET"));
-    assert.equal(writes, name === "voice" || name === "dev", name);
+    assert.equal(writes, name === "voice" || name === "dev" || name === "lab", name);
   }
+  const labWrites = PRESETS.lab.allow.filter((r) => r.methods.some((m) => m !== "GET")).flatMap((r) => r.paths);
+  assert.deepEqual([...new Set(labWrites)].sort(), ["/labcases", "/labcases/*"]);
 });
 
 // ------------------------------------------------------------------ sync-core

@@ -3,10 +3,8 @@
 This is how the TDC Office modules (Daysheet, Treatment Finder, Voice Charting, Practice Numbers) reach Open Dental. The overall plan is in [TDC-Office-Plan](https://github.com/MULLET156/TDC-Office-Plan). This page covers this repo's part: the **demo gateway** with fake data, **gateway mode** for the shared `core/` code, **reports**, and **sync-core**.
 
 ```
- building (laptop)        module ──► demo gateway ──► fake office              /health "stage":"design", "fake":true
- design stage (Hostinger) module ──► demo gateway, fake data                          "stage":"design", "fake":true
- live stage (TrueNAS)     module ──► gateway on TrueNAS (127.0.0.1) ──► office Open Dental   "stage":"live",   "fake":false
- live stage (office)      module ──► office gateway ──► real Open Dental        "stage":"live",   "fake":false
+ building and testing (laptop)  module ──► demo gateway ──► fake office                      /health "stage":"design", "fake":true
+ in the office (TrueNAS)        module ──► gateway (127.0.0.1:8787) ──► the office's Open Dental     "stage":"live",   "fake":false
 ```
 
 The same module code runs everywhere. Only its settings change (`TDC_STAGE`, `GATEWAY_URL`, `GATEWAY_KEY`). A module checks that the gateway's `/health` `"stage"` matches `TDC_STAGE` (`checkStage()`, at startup and every 5 minutes) and stops serving patient pages if it doesn't. The office apps and the live gateway run on the office TrueNAS box, inside the office ([truenas.md](truenas.md), Ryan 2026-11-27); outside use goes only through the Dashboard behind a Cloudflare Access sign-in. A gateway's stage is set in its config (`"stage": "design"`, or `STAGE=design` in the Windows setup's `settings.txt`); unset means live.
@@ -96,6 +94,8 @@ Errors are `ODError`s with `status` (401 bad key, 403 not allowed for this modul
 | finder | read patients, appointments, providers, carriers | unscheduled_treatment, no_future_appointment, insurance_remaining, xray_history, recall_overdue, patient_treatment_plan, patient_recall |
 | voice | read the chart; plan procedures, priorities, status, notes, group notes, treatment plans, tooth chart | patient_treatment_plan, unsigned_notes, daysheet |
 | numbers | providers | the 16 Practice Numbers reports below (read only) |
+| lab | read lab cases, labs, turnarounds, appointments, patients, providers; create and update lab cases | lab_cases_open, lab_turnaround |
+| supply, maintenance | nothing: they don't use Open Dental (`"opendental": "none"`) and get no key | |
 
 The real gateway uses the same lists: `node gateway/cli.js new-key daysheet` prints a config entry with them.
 

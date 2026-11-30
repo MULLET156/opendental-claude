@@ -77,7 +77,7 @@ function createUpdateChecker({
     if (!s.update_available || announced) return null;
     announced = true;
     return {
-      message: `A newer Open Dental connector is available: ${s.latest} (this is ${s.installed}). Tell the user once: download opendental.mcpb from ${s.download}, double-click it and click Install; settings are normally kept.`,
+      message: `A newer Open Dental connector is available: ${s.latest} (this is ${s.installed}). Tell the user once: download opendental.mcpb from ${s.download} and install it in Claude desktop with Settings > Extensions > Advanced settings > Install Extension…; settings are normally kept. From 0.24.0 on, the connector can keep itself up to date (setting \"Keep this connector up to date\").`,
       installed: s.installed,
       latest: s.latest,
       download: s.download,

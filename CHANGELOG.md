@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.22.0 — 2026-11-30
+
+- **The shared settings folder is `/module-settings`** (Ryan, 2026-11-30; CONTRACT §8, §10): on the host `${TDC_DATA}/module-settings` (at TDC `/mnt/<pool>/tdc-office/module-settings`), in the gateway's container `/module-settings` (was `/modules`). The drop box, `status.json`, `update.json`/`version.json`, `enabled.json`, each module's `module.env` and the backup files all go there. `TDC_MODULE_SETTINGS_DIR` sets it (the old `TDC_MODULES_DIR` still works). Docs and `compose.yaml` updated; nothing was installed under the old name.
+- **Provider list for the Dashboard** (plan #87, CONTRACT §8): at start, once an hour and after new Open Dental keys, the gateway writes `/module-settings/gateway/providers.json`: `{ updatedAt, providers: [{ provNum, abbr, name, odColor, hidden, hygienist }] }`. `odColor` is Open Dental's provider colour as `#RRGGBB` (the API sends `"164,164,255"`). Staff only, those six fields; Open Dental's provider record also holds an SSN and birthdate, which are never copied.
+
 ## 0.21.0 — 2026-11-29
 
 - **The gateway's part of the settings backup** (issue #26, TDC-Office-Plan #77, approved by Ryan). Through the same drop box as the Open Dental keys, so the Dashboard never reads the gateway's `/config` and never sees the passphrase:

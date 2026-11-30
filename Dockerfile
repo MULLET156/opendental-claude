@@ -8,7 +8,7 @@
 #   docker run -d --name odgw --network host --restart unless-stopped -v /srv/odgw:/config ghcr.io/mullet156/opendental-claude
 #
 # /config holds gateway.config.json, .env (Open Dental address and keys) and logs/.
-# With the shared folder mounted at /modules (the one-file install), the Dental Dashboard sets
+# With the shared folder mounted at /module-settings (the one-file install), the Dental Dashboard sets
 # the Open Dental keys, switches modules on and off (their keys are made here) and runs updates.
 # See docs/truenas.md.
 FROM node:22-alpine

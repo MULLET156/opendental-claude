@@ -17,4 +17,4 @@ services:
     volumes:
       - /mnt/<pool>/tdc-office/gateway:/config
       # Shared with the Dental Dashboard and the modules: Open Dental keys, module keys, status, updates.
-      - /mnt/<pool>/tdc-office/modules:/modules
+      - /mnt/<pool>/tdc-office/module-settings:/module-settings

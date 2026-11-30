@@ -39,9 +39,9 @@ Why **Key** rather than **Passphrase**: with a key, the NAS unlocks the dataset 
 
 **Then two datasets inside it** (click `tdc-office` → **Add Dataset**, preset **Apps**, each encrypted because its parent is):
 - `gateway`: the gateway's own settings and keys (its `/config`).
-- `modules`: the folder the gateway shares with the Dental Dashboard and the modules (CONTRACT §10). Make it now even if you only run the gateway; it's empty until the Dashboard is installed.
+- `module-settings`: the folder the gateway shares with the Dental Dashboard and the modules (CONTRACT §10). Make it now even if you only run the gateway; it's empty until the Dashboard is installed.
 
-These are the folders the one-file install uses too, so nothing moves later. Below, **`<pool>`** is your pool's name (like `TDCPOOL`): the paths are `/mnt/<pool>/tdc-office/gateway` and `/mnt/<pool>/tdc-office/modules`.
+These are the folders the one-file install uses too, so nothing moves later. Below, **`<pool>`** is your pool's name (like `TDCPOOL`): the paths are `/mnt/<pool>/tdc-office/gateway` and `/mnt/<pool>/tdc-office/module-settings`.
 
 Encryption protects data at rest. While the NAS is running, the apps see it normally, so keys, passwords and a locked room still matter.
 
@@ -95,7 +95,7 @@ services:
       UPDATE_HOUR: "3"
     volumes:
       - /mnt/<pool>/tdc-office/gateway:/config
-      - /mnt/<pool>/tdc-office/modules:/modules
+      - /mnt/<pool>/tdc-office/module-settings:/module-settings
 ```
 
 `AUTO_UPDATE: "on"` keeps updates on whatever the Dashboard says. Leave that line out once the Dashboard is installed, so its **Updates** page decides.
@@ -120,7 +120,7 @@ curl -H "Authorization: Bearer <numbers key>" "http://127.0.0.1:8787/v1/reports/
 
 ## 5. Give each module its settings
 
-**With the Dental Dashboard** (the `modules` folder mounted): nothing to copy. When you switch a module on in **Settings → Modules**, the gateway makes its key within a few seconds and writes it to `modules/<module>/module.env`, where the module reads it. Switching a module off makes its key stop working. A key made by `init` (below) for a module the Dashboard switches on is replaced by a new one. The keys never appear in a log.
+**With the Dental Dashboard** (the `module-settings` folder mounted): nothing to copy. When you switch a module on in **Settings → Modules**, the gateway makes its key within a few seconds and writes it to `module-settings/<module>/module.env`, where the module reads it. Switching a module off makes its key stop working. A key made by `init` (below) for a module the Dashboard switches on is replaced by a new one. The keys never appear in a log.
 
 **Without the Dashboard** (modules set up by hand):
 
@@ -199,18 +199,19 @@ The log shows `Registered tunnel connection` and the tunnel turns **Healthy** in
 
 In the one-file install (`tdc-office.yaml` from TDC-Office-Installer), nobody edits `.env`: every key is entered in the Dashboard (TDC-Office-Plan CONTRACT §8 and §10). The gateway's side, from 0.18.0:
 
-- **Open Dental keys:** the Dashboard's **Settings → Connections** writes them to `/modules/gateway/inbox/opendental.env`. Within a few seconds the gateway moves them into its own `/config/.env`, which the Dashboard can't read, deletes the file and restarts with them. The Dashboard keeps no copy. The same file can also carry the Open Dental address (`OD_BASE_URL`).
+- **Open Dental keys:** the Dashboard's **Settings → Connections** writes them to `/module-settings/gateway/inbox/opendental.env`. Within a few seconds the gateway moves them into its own `/config/.env`, which the Dashboard can't read, deletes the file and restarts with them. The Dashboard keeps no copy. The same file can also carry the Open Dental address (`OD_BASE_URL`).
 - **Before the keys are entered** the gateway still runs: `/health` answers, and every Open Dental call says "Open Dental keys aren't set yet" (503).
-- **Status:** the gateway writes `/modules/gateway/status.json` (`"opendental": "ok"`, `"wrong-key"`, `"unreachable"` or `"not-set"`, with when it was tested and when the keys were set). It never holds key values or patient data. **Test connection** in the Dashboard writes `inbox/test-now`; the gateway answers within a few seconds. The test only reads the provider list.
-- **Updates:** the Dashboard's **Updates** page writes `/modules/gateway/update.json` (auto-update switch, a version to pin, **Update now**, **Roll back**). The gateway writes `/modules/gateway/version.json` (what's running, the previous version, the last check and its result).
+- **Status:** the gateway writes `/module-settings/gateway/status.json` (`"opendental": "ok"`, `"wrong-key"`, `"unreachable"` or `"not-set"`, with when it was tested and when the keys were set). It never holds key values or patient data. **Test connection** in the Dashboard writes `inbox/test-now`; the gateway answers within a few seconds. The test only reads the provider list.
+- **Updates:** the Dashboard's **Updates** page writes `/module-settings/gateway/update.json` (auto-update switch, a version to pin, **Update now**, **Roll back**). The gateway writes `/module-settings/gateway/version.json` (what's running, the previous version, the last check and its result).
   - `AUTO_UPDATE` in the YAML wins over the Dashboard's switch, so leave it out of the YAML if the Dashboard should decide.
   - **Roll back** goes to the previous version and won't reinstall the one it left; a later release still installs.
   - A pinned version can be older than the image's own.
 
-- **Module keys:** switching a module on in **Settings → Modules** makes its key (in `modules/<id>/module.env`); switching it off makes the key stop working (0.20.0).
+- **Provider list:** at start and once an hour, the gateway writes `/module-settings/gateway/providers.json` (number, abbreviation, name, Open Dental colour, hidden, hygienist) for the Dashboard's **Settings → Providers**. Staff only; never patients, and never the SSN or birthdate Open Dental keeps for providers.
+- **Module keys:** switching a module on in **Settings → Modules** makes its key (in `module-settings/<id>/module.env`); switching it off makes the key stop working (0.20.0).
 - **Settings backup** (0.21.0): **Settings → Backup** asks the gateway for its own encrypted part (its config and the Open Dental address and keys, and the lab sync secret), so the Dashboard never reads `/config`. **Restore from a backup** in the setup wizard gives it back. A backup from another stage is refused, and every module that's on gets a new key. The plan is in TDC-Office-Plan #77 (BACKUP.md in TDC-Office-Installer).
 
-For this, the gateway's container needs the shared folder mounted at `/modules` (`${TDC_DATA}/modules`, read-write; the gateway runs as user 568 and must be able to delete files in `inbox`). Without `/modules`, as in the install above, none of this is active and `.env` is used as before.
+For this, the gateway's container needs the shared folder mounted at `/module-settings` (`${TDC_DATA}/module-settings`, read-write; the gateway runs as user 568 and must be able to delete files in `inbox`). Without `/module-settings`, as in the install above, none of this is active and `.env` is used as before.
 
 **An install from before 0.18.0** (like the one above) gets this only from a newer **image**: the nightly self-update updates the gateway, but the part that watches the Dashboard's files is in the image. In TrueNAS, click **Update** on the app if it's offered. Otherwise, in the Shell, run `sudo docker pull ghcr.io/mullet156/opendental-claude:latest`, then stop and start the app.
 
@@ -218,7 +219,7 @@ For this, the gateway's container needs the shared folder mounted at `/modules` 
 
 A gateway installed before these folders were set (like TDC's first one, in `APPS/opendental-gateway`) moves in about 10 minutes; the lab sync pauses while the app is stopped. This also puts it on an encrypted dataset: TrueNAS can't switch encryption on for a dataset that already exists, so the copy goes into a new one.
 
-1. Make the encrypted `tdc-office` dataset with `gateway` and `modules` inside it (step 1), and export the key.
+1. Make the encrypted `tdc-office` dataset with `gateway` and `module-settings` inside it (step 1), and export the key.
 2. **Apps** → `opendental-gateway` → **Stop**.
 3. In **System → Shell**, with your two paths:
 
@@ -227,7 +228,7 @@ A gateway installed before these folders were set (like TDC's first one, in `APP
    ```
 
    `-a` keeps the owner (568) and the private file permissions.
-4. **Apps** → `opendental-gateway` → **Edit**: change the `volumes` line to `/mnt/<pool>/tdc-office/gateway:/config`, add `- /mnt/<pool>/tdc-office/modules:/modules` under it, **Save**, and start it. The log shows `starting gateway v…` and the lab sync line.
+4. **Apps** → `opendental-gateway` → **Edit**: change the `volumes` line to `/mnt/<pool>/tdc-office/gateway:/config`, add `- /mnt/<pool>/tdc-office/module-settings:/module-settings` under it, **Save**, and start it. The log shows `starting gateway v…` and the lab sync line.
 5. Once it's been running fine for a day, delete the old dataset (**Datasets** → the old one → **Delete**).
 
 ## On another Docker host
@@ -235,11 +236,11 @@ A gateway installed before these folders were set (like TDC's first one, in `APP
 The same image runs on any Linux machine with Docker (or Docker Desktop on Windows or a Mac) on the office network:
 
 ```sh
-mkdir -p /srv/tdc-office/gateway /srv/tdc-office/modules
+mkdir -p /srv/tdc-office/gateway /srv/tdc-office/module-settings
 sudo chown -R 568:568 /srv/tdc-office
 docker run --rm --user 568:568 -v /srv/tdc-office/gateway:/config ghcr.io/mullet156/opendental-claude:latest node gateway/cli.js init /config --stage live
 docker run -d --name opendental-gateway --network host --restart unless-stopped \
-  -v /srv/tdc-office/gateway:/config -v /srv/tdc-office/modules:/modules ghcr.io/mullet156/opendental-claude:latest
+  -v /srv/tdc-office/gateway:/config -v /srv/tdc-office/module-settings:/module-settings ghcr.io/mullet156/opendental-claude:latest
 ```
 
 Then fill in `/srv/tdc-office/gateway/.env` (step 2), or enter the keys in the Dental Dashboard. Use a folder on an encrypted disk. `--network host` keeps the gateway on the machine itself (`127.0.0.1:8787`); Docker Desktop on Windows and Mac needs host networking turned on in its settings. With the one-file install, `tdc-office.yaml` does all of this.

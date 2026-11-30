@@ -3,15 +3,21 @@
  * Settings from the Dental Dashboard (TDC-Office-Plan CONTRACT §8 and §10, issue #70).
  * The runner uses this; nothing here is reachable over the network.
  *
- *   /modules/gateway/inbox/opendental.env   written by the Dashboard (OD_DEVELOPER_KEY=…,
+ *   /module-settings/gateway/inbox/opendental.env   written by the Dashboard (OD_DEVELOPER_KEY=…,
  *                                           OD_CUSTOMER_KEY=…, and optionally OD_BASE_URL=…,
  *                                           the API Service address). We move the values into
  *                                           our own /config/.env and delete the file. The
  *                                           Dashboard keeps no copy and can't read /config.
- *   /modules/gateway/inbox/test-now         empty; we run a harmless check and delete it.
- *   /modules/gateway/status.json            we write it: { opendental: "ok" | "wrong-key" |
+ *   /module-settings/gateway/inbox/test-now         empty; we run a harmless check and delete it.
+ *   /module-settings/gateway/status.json            we write it: { opendental: "ok" | "wrong-key" |
  *                                           "unreachable" | "not-set", testedAt, keysSetAt,
  *                                           stage, version }. Never key values or patient data.
+ *
+ *   /module-settings/gateway/providers.json we write it at start and hourly (CONTRACT §8, plan #87):
+ *                                           { updatedAt, providers: [{ provNum, abbr, name, odColor,
+ *                                           hidden, hygienist }] }. Staff only; only those six
+ *                                           fields (Open Dental's provider record also has an SSN
+ *                                           and a birthdate, which are never copied).
  *
  * The check reads only GET /providers (staff, not patients) and keeps nothing from it.
  * Key values are never logged, printed or written anywhere but /config/.env (mode 600).
@@ -107,6 +113,39 @@ function readJson(file, fallback) {
   }
 }
 
+/** Open Dental's provColor ("164,164,255", or an ARGB number) as #RRGGBB, or null. */
+function odColor(v) {
+  if (v === null || v === undefined || v === "") return null;
+  let r, g, b;
+  const s = String(v).trim();
+  const m = s.match(/^(\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3})$/);
+  if (m) [r, g, b] = m.slice(1).map(Number);
+  else if (/^#[0-9a-f]{6}$/i.test(s)) return s.toUpperCase();
+  else if (/^-?\d+$/.test(s)) {
+    const n = Number(s) >>> 0;
+    [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  } else return null;
+  if ([r, g, b].some((x) => x > 255)) return null;
+  return "#" + [r, g, b].map((x) => x.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+const yes = (v) => v === true || v === 1 || String(v).toLowerCase() === "true" || v === "1";
+
+/** Only the six fields the Dashboard needs, from Open Dental's provider records. */
+function providerList(rows) {
+  return (Array.isArray(rows) ? rows : [])
+    .filter((p) => p && Number.isInteger(Number(p.ProvNum)) && Number(p.ProvNum) > 0)
+    .map((p) => ({
+      provNum: Number(p.ProvNum),
+      abbr: String(p.Abbr || ""),
+      name: String(p.PreferredName || [p.FName, p.LName].filter(Boolean).join(" ") || p.Abbr || "").trim(),
+      odColor: odColor(p.provColor !== undefined ? p.provColor : p.ProvColor),
+      hidden: yes(p.IsHidden),
+      hygienist: yes(p.IsSecondary),
+    }))
+    .sort((a, b) => a.provNum - b.provNum);
+}
+
 /** "ok" | "wrong-key" | "unreachable" | "not-set" for one harmless Open Dental call. */
 async function testOpenDental({ env, createClient }) {
   if (!env.OD_DEVELOPER_KEY || !env.OD_CUSTOMER_KEY) return "not-set";
@@ -166,6 +205,21 @@ function createControl({
     const out = { ...file };
     for (const k of ["OD_BASE_URL", "OD_API_PLAN", ...KEY_NAMES]) if (env[k]) out[k] = env[k];
     return out;
+  }
+
+  /** Write providers.json from Open Dental (staff only). True if written. */
+  async function writeProviders() {
+    const e = effectiveEnv();
+    if (!e.OD_DEVELOPER_KEY || !e.OD_CUSTOMER_KEY) return false;
+    try {
+      const od = createClient({ baseUrl: e.OD_BASE_URL, developerKey: e.OD_DEVELOPER_KEY, customerKey: e.OD_CUSTOMER_KEY, plan: e.OD_API_PLAN || "standard", maxRows: 1000 });
+      const rows = od.getAll ? await od.getAll("/providers") : await od.request("GET", "/providers");
+      writeJson(path.join(box, "providers.json"), { updatedAt: now().toISOString(), providers: providerList(rows) });
+      return true;
+    } catch (err) {
+      log(`couldn't update providers.json: ${err.message}`);
+      return false;
+    }
   }
 
   async function test() {
@@ -259,7 +313,7 @@ function createControl({
       const keysChanged = syncKeys ? syncKeys() : false;
       if (takeKeys()) {
         await onKeysChanged();
-        await test();
+        if ((await test()) === "ok") await writeProviders();
         removeQuietly(testFile);
         return "keys";
       }
@@ -286,16 +340,23 @@ function createControl({
 
   function start() {
     const t1 = setInterval(() => poll().catch((e) => log(`settings check failed: ${e.message}`)), pollMs);
-    const t2 = setInterval(() => !busy && test().catch(() => {}), testEveryMs);
+    const t2 = setInterval(() => !busy && test().then((r) => r === "ok" && writeProviders()).catch(() => {}), testEveryMs);
     for (const t of [t1, t2]) if (t.unref) t.unref();
-    setTimeout(() => poll().then((r) => r !== "keys" && test()).catch(() => {}), 1000).unref();
+    setTimeout(
+      () =>
+        poll()
+          .then((r) => (r !== "keys" ? test() : last.opendental))
+          .then((r) => r === "ok" && writeProviders())
+          .catch(() => {}),
+      1000
+    ).unref();
     return () => {
       clearInterval(t1);
       clearInterval(t2);
     };
   }
 
-  return { poll, test, setStatus, start, status: () => last, paths: { box, inbox, keysFile, testFile, statusFile, envFile } };
+  return { poll, test, setStatus, writeProviders, start, status: () => last, paths: { box, inbox, keysFile, testFile, statusFile, envFile } };
 }
 
-module.exports = { createControl, parseEnv, updateEnvFile, testOpenDental };
+module.exports = { createControl, parseEnv, updateEnvFile, testOpenDental, providerList, odColor };

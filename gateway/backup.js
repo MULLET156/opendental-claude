@@ -4,9 +4,9 @@
  * The Dental Dashboard never reads the gateway's /config: it hands over only the key for this
  * part, through the same one-way drop box as the Open Dental keys.
  *
- *   Backup:  /modules/gateway/inbox/backup-<id>.json  { id, key, aad }   (key: base64, 32 bytes)
- *            → /modules/gateway/outbox/backup-<id>.part  { iv, tag, data }  (base64, mode 600)
- *   Restore: /modules/gateway/inbox/restore-<id>.part + restore-<id>.json  { id, key, aad }
+ *   Backup:  /module-settings/gateway/inbox/backup-<id>.json  { id, key, aad }   (key: base64, 32 bytes)
+ *            → /module-settings/gateway/outbox/backup-<id>.part  { iv, tag, data }  (base64, mode 600)
+ *   Restore: /module-settings/gateway/inbox/restore-<id>.part + restore-<id>.json  { id, key, aad }
  *            → our config and keys back in /config, fresh keys for the modules switched on,
  *              the connection test.
  *   status.json gets "backup" / "restore": { id, result, at }.

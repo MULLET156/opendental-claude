@@ -1,0 +1,27 @@
+{
+  "note": "The gateway entries of TDC-Dental-Dashboard test/fixtures/backup-vector.json (made-up values), copied to check that the gateway opens the Dashboard's format (TDC-Office-Plan #77). Source commit in the PR.",
+  "aad": "tdc-office-backup/1/gateway",
+  "key": "T5HQUxXgUwlNxq6/aU1KxrDSgTrEGxXc3wGMu4+ZJOw=",
+  "iv": "wMHCw8TFxsfIycrL",
+  "plaintextGzipBase64": "H4sIAAAAAAAAA2XKzQqCQBhG4Xt514Oo/TJbnTYWRj9CRMhHfQ4iqTiTMYj3Hi5aRLsD5xnQUmchocnymxwEiqZ7ks24M2VTQwYC/bfhe2Hg+RAwljRD4sGm1DUE7k1dlBpy+F/UtgbyehsFKnZmMmmcxypT23SvDnmiLpDYUMUx9wm7IJzNFxATis7HU7r7MdHL2ITdcrXGOH4ABHs5T78AAAA=",
+  "part": {
+    "id": "gateway",
+    "iv": "wMHCw8TFxsfIycrL",
+    "tag": "WLwDtaFilqX7MoWXo9MFLA==",
+    "data": "pym2kMJPKZQKQMe2TCbUpYuhM8zQJOjZdXlKHbUeovTMWKu087urTW+BxCpotMh5eT1/bauvjlN5knnnq8m8Z/K5TgxLKZZegNsu0pIcej1zhd1q5nLbXRcxWuG4rhjw940xqdEky/vjm7S7cN8JLS+UE1bqQC8MoCl1bfxHlL8AxSWPcVoaG8doO0u5b5IUab/1Fo67+7i+xLCeDvwXEvQ1MYY="
+  },
+  "contents": {
+    "part": "gateway",
+    "formatVersion": 1,
+    "version": "0.21.0",
+    "stage": "design",
+    "config": {
+      "stage": "design",
+      "apps": []
+    },
+    "keys": {
+      "OD_DEVELOPER_KEY": "FakeDevKey12345",
+      "OD_CUSTOMER_KEY": "FakeCustKey678"
+    }
+  }
+}

@@ -512,3 +512,15 @@ test("initialsOnly shortens names and drops identifiers wherever they are", () =
   const out = _initialsOnly([{ PatNum: 12, LName: "Applewood", FName: "dana", Birthdate: "1980-01-01", HmPhone: "555-0100", Bal_0_30: 10, nested: { Guarantor: 12, FName: "", Email: "x@example.com", ClaimNum: 4 } }]);
   assert.deepEqual(out, [{ LName: "Applewood", FInitial: "D.", Bal_0_30: 10, nested: { FInitial: "", ClaimNum: 4 } }]);
 });
+
+test("Voice Charting's request (2026-11-30): Auto Notes and the tooth-numbering setting, and nothing else from preferences", async () => {
+  const od = client("voice");
+  const notes = await od.request("GET", "/autonotes");
+  assert.ok(notes.length && notes[0].MainText);
+  assert.ok((await od.request("GET", "/autonotecontrols")).length);
+  assert.deepEqual((await od.runReport("tooth_numbering", {})).rows, [{ System: "universal", Value: 0 }]);
+  await assert.rejects(od.request("GET", "/preferences"), (e) => e.status === 403);
+  await assert.rejects(client("daysheet").request("GET", "/autonotes"), (e) => e.status === 403);
+  const direct = { shortQuery: async (sql) => (assert.match(sql, /PrefName = 'UseInternationalToothNumbers'/), { rows: [{ Value: "1" }], truncated: false }) };
+  assert.deepEqual((await runReport(direct, "tooth_numbering", {})).rows, [{ System: "fdi", Value: 1 }]);
+});

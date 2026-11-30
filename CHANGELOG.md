@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.23.0 — 2026-11-30
+
+- **Voice Charting can read Auto Notes and the tooth-numbering setting** (issue #35, asked by the Voice Charting agent): the `voice` key may `GET /autonotes` and `/autonotecontrols` (templates and their prompts, no patient data). New report **`tooth_numbering`** returns only Open Dental's `UseInternationalToothNumbers` as `System` (`universal`, `fdi`, `haderup`, `palmer`) and `Value`. The key still can't read `/preferences`, which holds about 1,000 settings, possibly including other integrations' stored passwords. Procedure default notes were already readable (`/procedurecodes`). The demo gateway has fake Auto Notes.
+- **The Dashboard's backup test vector** (TDC-Dental-Dashboard `test/fixtures/backup-vector.json`, its gateway entries) is in the gateway's tests: it opens byte for byte and restores (plan #77).
+
 ## 0.22.1 — 2026-11-30
 
 - **`lab` preset for the Lab Tracker module** (CONTRACT §1, §4; plan #72): read lab cases, labs, turnarounds, the linked appointment, patients and providers; create and update lab cases (nothing else); reports `lab_cases_open` and `lab_turnaround`. Switching the Lab Tracker on in the Dashboard now gets it a key. The Supply Room and Maintenance Tracker (`"opendental": "none"`) get no key, as the contract says.

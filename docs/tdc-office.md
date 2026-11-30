@@ -92,7 +92,7 @@ Errors are `ODError`s with `status` (401 bad key, 403 not allowed for this modul
 |---|---|---|
 | daysheet | read appointments, patients, providers, operatories, procedures, lab cases | daysheet, xray_history, unscheduled_treatment, insurance_remaining, lab_cases_open, patient_treatment_plan, operatories |
 | finder | read patients, appointments, providers, carriers | unscheduled_treatment, no_future_appointment, insurance_remaining, xray_history, recall_overdue, patient_treatment_plan, patient_recall |
-| voice | read the chart; plan procedures, priorities, status, notes, group notes, treatment plans, tooth chart | patient_treatment_plan, unsigned_notes, daysheet |
+| voice | read the chart, procedure default notes and Auto Notes; plan procedures, priorities, status, notes, group notes, treatment plans, tooth chart, Treatment Notes box | patient_treatment_plan, unsigned_notes, daysheet, tooth_numbering |
 | numbers | providers | the 16 Practice Numbers reports below (read only) |
 | lab | read lab cases, labs, turnarounds, appointments, patients, providers; create and update lab cases | lab_cases_open, lab_turnaround |
 | supply, maintenance | nothing: they don't use Open Dental (`"opendental": "none"`) and get no key | |

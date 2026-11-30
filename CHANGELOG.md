@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.21.0 — 2026-11-29
+
+- **The gateway's part of the settings backup** (issue #26, TDC-Office-Plan #77, approved by Ryan). Through the same drop box as the Open Dental keys, so the Dashboard never reads the gateway's `/config` and never sees the passphrase:
+  - **Backup:** `inbox/backup-<id>.json` (`{ id, key, aad }`) → `outbox/backup-<id>.part` (`{ iv, tag, data }`, mode 600). The part is gzip'd JSON sealed with AES-256-GCM, additional data `tdc-office-backup/1/gateway`. It holds `gateway.config.json` without the apps' key hashes, plus `OD_BASE_URL`, `OD_API_PLAN`, the Open Dental developer and customer keys, and `LAB_SYNC_SECRET` (the lab tracker needs the same one, or cases come in twice). Not `logs/`, `code/` or runner state.
+  - **Restore:** `inbox/restore-<id>.part` + `restore-<id>.json` → the config and keys back in `/config`, every app with a key nobody has, fresh keys for the modules switched on in `enabled.json`, a restart and the connection test. Refused when the backup's stage isn't this gateway's (`wrong-stage`) or it was made by a newer gateway (`failed`, "update first").
+  - `status.json` gets `"backup"` / `"restore": { id, result, at }`. Inbox files are deleted even when they're bad. Only the id and ok/failed/wrong-stage are logged.
+  - `test/fixtures/backup-vector-gateway.json`: a fixed, made-up test vector of the format, for the Dashboard to check against.
+- Apps other than the modules (e.g. a key made by hand for a script) come back from a restore with a key nobody has: make a new one with `cli.js new-key`.
+
 ## 0.20.0 — 2026-11-29
 
 - **Module keys are automatic in the one-file install** (issue #25, CONTRACT §10). The gateway reads `/modules/enabled.json` (the Dashboard's module switches). For each module switched **on** it makes a key with that module's preset and writes `GATEWAY_KEY` into `/modules/<id>/module.env` (mode 600, keeping the Dashboard's `MODULE_SECRET`), then restarts to use it. For each module switched **off** it disables the app, replaces its key with one nobody has, and removes `GATEWAY_KEY`. Apps that `enabled.json` doesn't name are never touched; keys are never logged. Module ids `daysheet`, `finder`, `voice`, `numbers` (and `treatment-finder`, `voice-charting`, `practice-numbers`, `dental-daysheet`).

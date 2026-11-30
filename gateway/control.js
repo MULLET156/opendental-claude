@@ -141,6 +141,7 @@ function createControl({
   getRunning = () => ({}),
   onKeysChanged = async () => {},
   syncKeys = null, // () => boolean: bring module keys in line with enabled.json; true if the config changed
+  extraInbox = null, // async (api) => string|null: backup and restore requests (backup.js)
   log = () => {},
   now = () => new Date(),
   pollMs = 5000,
@@ -172,6 +173,7 @@ function createControl({
     const meta = readJson(metaFile, {});
     const r = getRunning() || {};
     last = {
+      ...keep(),
       opendental: result,
       testedAt: now().toISOString(),
       keysSetAt: meta.keysSetAt || null,
@@ -184,6 +186,24 @@ function createControl({
       log(`couldn't write status.json: ${e.message}`);
     }
     return result;
+  }
+
+  /** The backup/restore results already in status.json, kept across tests. */
+  function keep() {
+    const cur = readJson(statusFile, {});
+    const out = {};
+    for (const k of ["backup", "restore"]) if (cur[k]) out[k] = cur[k];
+    return out;
+  }
+
+  /** Merge fields into status.json (backup and restore results). */
+  function setStatus(fields) {
+    last = { ...readJson(statusFile, {}), ...fields };
+    try {
+      writeJson(statusFile, last);
+    } catch (e) {
+      log(`couldn't write status.json: ${e.message}`);
+    }
   }
 
   /** Move the keys from the drop box into /config/.env. True if they changed. */
@@ -243,6 +263,10 @@ function createControl({
         removeQuietly(testFile);
         return "keys";
       }
+      if (extraInbox) {
+        const done = await extraInbox({ test, setStatus });
+        if (done) return done;
+      }
       if (keysChanged) {
         await onKeysChanged();
         if (fs.existsSync(testFile)) removeQuietly(testFile);
@@ -271,7 +295,7 @@ function createControl({
     };
   }
 
-  return { poll, test, start, status: () => last, paths: { box, inbox, keysFile, testFile, statusFile, envFile } };
+  return { poll, test, setStatus, start, status: () => last, paths: { box, inbox, keysFile, testFile, statusFile, envFile } };
 }
 
 module.exports = { createControl, parseEnv, updateEnvFile, testOpenDental };

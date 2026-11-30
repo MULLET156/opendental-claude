@@ -207,6 +207,9 @@ In the one-file install (`tdc-office.yaml` from TDC-Office-Installer), nobody ed
   - **Roll back** goes to the previous version and won't reinstall the one it left; a later release still installs.
   - A pinned version can be older than the image's own.
 
+- **Module keys:** switching a module on in **Settings → Modules** makes its key (in `modules/<id>/module.env`); switching it off makes the key stop working (0.20.0).
+- **Settings backup** (0.21.0): **Settings → Backup** asks the gateway for its own encrypted part (its config and the Open Dental address and keys, and the lab sync secret), so the Dashboard never reads `/config`. **Restore from a backup** in the setup wizard gives it back. A backup from another stage is refused, and every module that's on gets a new key. The plan is in TDC-Office-Plan #77 (BACKUP.md in TDC-Office-Installer).
+
 For this, the gateway's container needs the shared folder mounted at `/modules` (`${TDC_DATA}/modules`, read-write; the gateway runs as user 568 and must be able to delete files in `inbox`). Without `/modules`, as in the install above, none of this is active and `.env` is used as before.
 
 **An install from before 0.18.0** (like the one above) gets this only from a newer **image**: the nightly self-update updates the gateway, but the part that watches the Dashboard's files is in the image. In TrueNAS, click **Update** on the app if it's offered. Otherwise, in the Shell, run `sudo docker pull ghcr.io/mullet156/opendental-claude:latest`, then stop and start the app.

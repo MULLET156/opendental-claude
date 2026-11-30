@@ -430,6 +430,22 @@ function createRunner({
       getRunning: () => ({ version: (child && child.version) || activeDir().version, stage: stageOf() }),
       onKeysChanged: restart,
       syncKeys: () => syncModuleKeys({ configDir, modulesDir, log: say }).changed,
+      extraInbox: ({ test, setStatus }) =>
+        require("./backup").handleBackupInbox({
+          box,
+          configDir,
+          env,
+          version: (child && child.version) || activeDir().version,
+          stage: () => stageOf() || env.TDC_STAGE || env.GATEWAY_STAGE || "live",
+          setStatus,
+          log: say,
+          now,
+          afterRestore: async () => {
+            syncModuleKeys({ configDir, modulesDir, log: say });
+            await restart();
+            await test();
+          },
+        }),
     });
     const stopControl = control.start();
     settingsTimer = setInterval(() => pollUpdateSettings().catch((e) => say(`update.json: ${e.message}`)), pollMs);

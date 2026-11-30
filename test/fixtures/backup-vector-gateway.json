@@ -1,0 +1,34 @@
+{
+  "note": "Made-up test vector for the gateway part of the settings backup (TDC-Office-Plan #77). AES-256-GCM, 12-byte IV, additional data below, over gzip(JSON). No real keys.",
+  "aad": "tdc-office-backup/1/gateway",
+  "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "iv": "AAECAwQFBgcICQoL",
+  "plaintextGzipBase64": "H4sIAAAAAAAAA13MQUvDMBwF8O/yziFNutNy0zVetlHZ3EBklCj/1bA1CUnWUUq/uxQU0dvjvR9vRDAxQ6E1me5mAMPZx87kI8VkvYOSDP1PhuCl5AIMKZuWoHC1PYHhw7uzbaHG/4MJIUG9jXCmm2t3694pJjBECj7meYSjexNMtuRywmk6TQwXGtJ8V1fN48NeN4fdBgqfOQdVFHJZcsFLLoVaiLJcFCbYopdgM6/0UW/qZ71r1voVCk/mQhX1dPWB4poGIcS3XB32L/X2D1zdUvbdr5umL5APFHYhAQAA",
+  "part": {
+    "iv": "AAECAwQFBgcICQoL",
+    "tag": "9gok3JkWfHUVfnY4Vs34hQ==",
+    "data": "WIneG8XlwhuNQspH8KK7XZ/Td9sCtX4xgrSXVig3tuPYzO6YO+ntTcSRdqRe1mKHVU10XIE1HsVQ0xooW0LAdx5axrkKFuiFP5HO02wdAhV3DCnHkmFfQWZrPrzNzThsCEPqiwWHN5mXPX8PxQWH5NEQiXXK4xXeR8GxtAZFFR335OS0dr7xHgT2UnNBjRsP1Te9ArLMlUATZu8i7qCwnFLcsJCzd34is0UFWEjgtRRpn6XI7BYYap/KyoiXh6IGZ7kLGJfb9w2ACs4QlbQvi72jqoDgryFXXgGV0zdpjvpD"
+  },
+  "contents": {
+    "part": "gateway",
+    "formatVersion": 1,
+    "version": "0.21.0",
+    "stage": "live",
+    "config": {
+      "stage": "live",
+      "apps": [
+        {
+          "name": "numbers",
+          "reports": [
+            "new_patients"
+          ]
+        }
+      ]
+    },
+    "keys": {
+      "OD_BASE_URL": "http://192.0.2.10:30223/api/v1",
+      "OD_DEVELOPER_KEY": "FakeDeveloperKey0001",
+      "OD_CUSTOMER_KEY": "FakeCustomerKey0001"
+    }
+  }
+}

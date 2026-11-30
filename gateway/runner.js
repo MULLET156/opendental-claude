@@ -17,9 +17,9 @@
  * `node\node.exe app\gateway\runner.js data`).
  *
  * From the Dental Dashboard (TDC-Office-Plan CONTRACT §8, §10; issue #70), when the
- * shared folder /modules (TDC_MODULES_DIR) exists:
- *   /modules/gateway/update.json   { autoUpdate, pin, request: null | "update-now" | "roll-back" }
- *   /modules/gateway/version.json  written here: { running, previous, lastCheck, result }
+ * shared folder /module-settings (TDC_MODULE_SETTINGS_DIR) exists:
+ *   /module-settings/gateway/update.json   { autoUpdate, pin, request: null | "update-now" | "roll-back" }
+ *   /module-settings/gateway/version.json  written here: { running, previous, lastCheck, result }
  *   Open Dental keys, status.json and test-now: see control.js.
  * AUTO_UPDATE set in the YAML (environment) wins over update.json.
  *
@@ -67,7 +67,8 @@ function createRunner({
   nodeBin = process.execPath,
   startupMs = 60000,
   quiet = false,
-  modulesDir = env.TDC_MODULES_DIR || "/modules",
+  // The shared settings folder (CONTRACT §8, §10; renamed from /modules on 2026-11-30).
+  modulesDir = env.TDC_MODULE_SETTINGS_DIR || env.TDC_MODULES_DIR || "/module-settings",
   yamlAutoUpdate = env.AUTO_UPDATE, // as set in the YAML/environment, before update.json
   now = () => new Date(),
 } = {}) {

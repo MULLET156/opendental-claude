@@ -45,7 +45,8 @@ test("keys: moved from the drop box into /config/.env, the file deleted, a harml
   assert.deepEqual(env, { OD_BASE_URL: "http://192.0.2.1:30223/api/v1", LAB_SYNC_SECRET: "keepme", OD_DEVELOPER_KEY: dev, OD_CUSTOMER_KEY: cust });
   if (process.platform !== "win32") assert.equal(fs.statSync(path.join(s.configDir, ".env")).mode & 0o077, 0);
   assert.equal(s.restarts(), 1);
-  assert.deepEqual(s.calls.map((x) => [x.m, x.p]), [["GET", "/providers"]], "only the provider list (staff, not patients)");
+  assert.ok(s.calls.length >= 1 && s.calls.every((x) => x.m === "GET" && x.p === "/providers"), "only the provider list (staff, not patients)");
+  assert.ok(fs.existsSync(path.join(s.box, "providers.json")), "and providers.json once the keys work");
   assert.equal(s.calls[0].opts.developerKey, dev);
   const st = s.status();
   assert.equal(st.opendental, "ok");
@@ -125,4 +126,40 @@ test("the drop box can also set the Open Dental address (OD_BASE_URL)", async (t
   assert.equal(await s.c.poll(), "keys");
   assert.equal(parseEnv(fs.readFileSync(path.join(s.configDir, ".env"), "utf8")).OD_BASE_URL, "http://192.168.1.201:30223/api/v1");
   assert.equal(s.restarts(), 1);
+});
+
+test("providers.json (plan #87): staff only, six fields, Open Dental's colour as #RRGGBB; never the SSN or birthdate", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "odg-prov-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const configDir = path.join(root, "gateway");
+  const modulesDir = path.join(root, "module-settings");
+  fs.mkdirSync(configDir);
+  fs.mkdirSync(path.join(modulesDir, "gateway"), { recursive: true });
+  const rows = [
+    { ProvNum: 4, Abbr: "HYG2", FName: "Fake", LName: "Hygienist", PreferredName: "", IsSecondary: "true", provColor: "164,164,255", IsHidden: "false", SSN: "000-00-0000", Birthdate: "1980-01-01", StateLicense: "X1" },
+    { ProvNum: 1, Abbr: "DOC1", FName: "Pat", LName: "Example", PreferredName: "Dr. Example", IsSecondary: "false", provColor: "0,0,255", IsHidden: "true", SSN: "000-00-0001" },
+  ];
+  const c = createControl({ configDir, modulesDir, env: {}, createClient: () => ({ getAll: async (p) => (assert.equal(p, "/providers"), rows) }) });
+  assert.equal(await c.writeProviders(), false, "no keys, no call");
+  assert.ok(!fs.existsSync(path.join(modulesDir, "gateway", "providers.json")));
+  fs.writeFileSync(path.join(configDir, ".env"), "OD_DEVELOPER_KEY=DeveloperKey1234abcd\nOD_CUSTOMER_KEY=CustomerKey5678wxyz\n");
+  assert.equal(await c.writeProviders(), true);
+  const text = fs.readFileSync(path.join(modulesDir, "gateway", "providers.json"), "utf8");
+  const out = JSON.parse(text);
+  assert.ok(out.updatedAt);
+  assert.deepEqual(out.providers, [
+    { provNum: 1, abbr: "DOC1", name: "Dr. Example", odColor: "#0000FF", hidden: true, hygienist: false },
+    { provNum: 4, abbr: "HYG2", name: "Fake Hygienist", odColor: "#A4A4FF", hidden: false, hygienist: true },
+  ]);
+  for (const bad of ["000-00-000", "1980-01-01", "X1", "SSN", "Birthdate"]) assert.ok(!text.includes(bad), bad);
+});
+
+test("odColor: Open Dental's comma string, an ARGB number, or nothing", () => {
+  const { odColor } = require("../gateway/control");
+  assert.equal(odColor("164,164,255"), "#A4A4FF");
+  assert.equal(odColor("0,128,0"), "#008000");
+  assert.equal(odColor(-16776961), "#0000FF");
+  assert.equal(odColor(""), null);
+  assert.equal(odColor("300,0,0"), null);
+  assert.equal(odColor("blue"), null);
 });

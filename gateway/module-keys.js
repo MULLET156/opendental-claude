@@ -2,9 +2,9 @@
 /**
  * Module keys in the one-file install (TDC-Office-Plan CONTRACT §10, opendental-claude #25).
  *
- * The Dental Dashboard writes /modules/enabled.json (which modules are switched on). For each
+ * The Dental Dashboard writes /module-settings/enabled.json (which modules are switched on). For each
  * module switched ON, the gateway makes a key with that module's preset and writes
- * GATEWAY_KEY=… into /modules/<id>/module.env (mode 600; MODULE_SECRET, written by the
+ * GATEWAY_KEY=… into /module-settings/<id>/module.env (mode 600; MODULE_SECRET, written by the
  * Dashboard, is kept). For each module switched OFF, the app is disabled, its key replaced by
  * one nobody has, and GATEWAY_KEY removed. Apps that enabled.json doesn't mention are never
  * touched. Keys are never logged.

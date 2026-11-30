@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20.0 — 2026-11-29
+
+- **Module keys are automatic in the one-file install** (issue #25, CONTRACT §10). The gateway reads `/modules/enabled.json` (the Dashboard's module switches). For each module switched **on** it makes a key with that module's preset and writes `GATEWAY_KEY` into `/modules/<id>/module.env` (mode 600, keeping the Dashboard's `MODULE_SECRET`), then restarts to use it. For each module switched **off** it disables the app, replaces its key with one nobody has, and removes `GATEWAY_KEY`. Apps that `enabled.json` doesn't name are never touched; keys are never logged. Module ids `daysheet`, `finder`, `voice`, `numbers` (and `treatment-finder`, `voice-charting`, `practice-numbers`, `dental-daysheet`).
+- **A new install needs no setup command:** with `/modules` mounted and no `gateway.config.json`, the gateway writes a starting config (stage from `TDC_STAGE`, default `live`; no apps yet, `"moduleKeys": "auto"`). Open Dental keys come from the Dashboard (0.18.0). `cli.js init` stays for setting up by hand.
+- **Image (CONTRACT §10):** runs as user `568:568` (was Node's user), and no longer sets `AUTO_UPDATE` itself; a value in the image counted as "set in the YAML", so the Dashboard's auto-update switch could never take effect. Updates are still on by default.
+- **docs/truenas.md and `compose.yaml` use the suite's folders:** `/mnt/<pool>/tdc-office/gateway` → `/config` and `/mnt/<pool>/tdc-office/modules` → `/modules`, on an encrypted dataset. There's a step for moving a gateway installed earlier into `tdc-office/gateway`, a section for any Docker host, and a pointer to TDC-Office-Installer's INSTALL.md for the full install.
+
 ## 0.19.0 — 2026-11-29
 
 - **New report `daysheet_goals`** (issue #19, for the Daysheet's goal cards): per provider scheduled or with scheduled work that day: `HourlyGoal` (Open Dental's provider hourly production goal), `Hours` (provider schedule), `Goal` = hourly × hours, and `ScheduledProduction`. In the `daysheet` preset.

@@ -772,6 +772,19 @@ ORDER BY pl.ProcDate, pl.ProcNum LIMIT ${cap(p.limit)}`;
         : rows.map((r) => ({ ...r, ProcDate: dateOnly(r.ProcDate), NoteEntered: String(r.NoteEntered || "").replace("T", " ").slice(0, 19) })),
   },
 
+  tooth_numbering: {
+    category: "chart",
+    description: "The office's tooth-numbering system (Open Dental preference UseInternationalToothNumbers): universal, fdi, haderup or palmer. Only that one setting.",
+    params: {},
+    columns: ["System", "Value"],
+    sql: () => `SELECT p.ValueString AS Value FROM preference p WHERE p.PrefName = 'UseInternationalToothNumbers'`,
+    post: (rows) => {
+      const v = rows.length ? String(rows[0].Value ?? "0").trim() : "0";
+      const system = { 0: "universal", 1: "fdi", 2: "haderup", 3: "palmer" }[v] || "universal";
+      return [{ System: system, Value: Number(v) || 0 }];
+    },
+  },
+
   operatories: {
     category: "schedule",
     description: "Operatories (chairs) with assigned providers.",

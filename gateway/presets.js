@@ -24,17 +24,17 @@ const PRESETS = {
     reports: ["unscheduled_treatment", "no_future_appointment", "insurance_remaining", "xray_history", "recall_overdue", "patient_treatment_plan", "patient_recall"],
   },
   voice: {
-    description: "Voice Charting: read the chart; plan procedures, set priorities and status, add notes and group notes, write the Treatment Notes box (never signs).",
+    description: "Voice Charting: read the chart, procedure default notes, Auto Notes and the tooth-numbering setting; plan procedures, set priorities and status, add notes and group notes, write the Treatment Notes box (never signs).",
     allow: [
       {
         methods: ["GET"],
-        paths: [...READ_PATIENT, "/procedurelogs", "/procedurelogs/*", "/procedurecodes", "/definitions", "/treatplans", "/treatplanattaches", "/procnotes", "/chartmodules/**", "/providers", "/toothinitials", "/patientnotes/*", "/appointments", "/appointments/*"],
+        paths: [...READ_PATIENT, "/procedurelogs", "/procedurelogs/*", "/procedurecodes", "/definitions", "/treatplans", "/treatplanattaches", "/procnotes", "/chartmodules/**", "/providers", "/toothinitials", "/patientnotes/*", "/appointments", "/appointments/*", "/autonotes", "/autonotecontrols"],
       },
       { methods: ["POST"], paths: ["/procedurelogs", "/procedurelogs/GroupNote", "/procnotes", "/treatplans", "/treatplanattaches", "/toothinitials"] },
       { methods: ["PUT"], paths: ["/procedurelogs/*", "/treatplans/*", "/treatplanattaches/*", "/patientnotes/*"] },
       { methods: ["DELETE"], paths: ["/procedurelogs/*", "/toothinitials/*"] },
     ],
-    reports: ["patient_treatment_plan", "unsigned_notes", "daysheet"],
+    reports: ["patient_treatment_plan", "unsigned_notes", "daysheet", "tooth_numbering"],
     maxBodyBytes: 256 * 1024,
   },
   lab: {

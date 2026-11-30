@@ -53,6 +53,19 @@ function createFakeApi(office) {
 
     // ---- reference lists
     if (p === "/providers" && M === "GET") return ok(o.provider);
+    // Auto Notes (templates, no patient data).
+    if (p === "/autonotes" && M === "GET")
+      return ok([
+        { AutoNoteNum: 1, AutoNoteName: "Crown prep", MainText: "Crown prep #[Prompt:\"Tooth\"]. Shade [Prompt:\"Shade\"]. Temp cemented with [Prompt:\"Temp cement\"].", Category: 0 },
+        { AutoNoteNum: 2, AutoNoteName: "Adult prophy", MainText: "Adult prophy. Home care: [Prompt:\"Home care\"].", Category: 0 },
+      ]);
+    if (p === "/autonotecontrols" && M === "GET")
+      return ok([
+        { AutoNoteControlNum: 1, Descript: "Tooth", ControlType: "Text", ControlLabel: "Tooth", ControlOptions: "" },
+        { AutoNoteControlNum: 2, Descript: "Shade", ControlType: "OneResponse", ControlLabel: "Shade", ControlOptions: "A1\r\nA2\r\nA3\r\nB1" },
+        { AutoNoteControlNum: 3, Descript: "Temp cement", ControlType: "OneResponse", ControlLabel: "Temp cement", ControlOptions: "TempBond\r\nIntegrity" },
+        { AutoNoteControlNum: 4, Descript: "Home care", ControlType: "OneResponse", ControlLabel: "Home care", ControlOptions: "Good\r\nFair\r\nPoor" },
+      ]);
     if ((m = p.match(/^\/providers\/(\d+)$/))) {
       const x = o.provider.find((r) => r.ProvNum === Number(m[1]));
       return x ? ok(x) : notFound("Provider");

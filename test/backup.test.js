@@ -193,3 +193,26 @@ test("through the runner: a restore on a fresh install gives the modules switche
   assert.equal(cfg.apps.find((x) => x.name === "numbers").keyHash, hashKey(env.GATEWAY_KEY), "a fresh key for the module that's on");
   assert.equal(parseEnv(fs.readFileSync(path.join(configDir, ".env"), "utf8")).OD_DEVELOPER_KEY, DEV);
 });
+
+test("the Dashboard's own test vector (TDC-Dental-Dashboard, gateway entries) opens here, and restores", async (t) => {
+  const d = require("./fixtures/backup-vector-dashboard.json");
+  const key = Buffer.from(d.key, "base64");
+  assert.equal(d.aad, AAD);
+  assert.deepEqual(openPart(d.part, key), d.contents);
+  const c = crypto.createCipheriv("aes-256-gcm", key, Buffer.from(d.iv, "base64"));
+  c.setAAD(Buffer.from(AAD));
+  assert.equal(Buffer.concat([c.update(Buffer.from(d.plaintextGzipBase64, "base64")), c.final()]).toString("base64"), d.part.data);
+  assert.equal(c.getAuthTag().toString("base64"), d.part.tag);
+
+  // Restore it into a fresh design-stage gateway: empty app list, Open Dental keys back.
+  const b = install(t, { stage: d.contents.stage, withConfig: false });
+  b.ctx.version = d.contents.version;
+  fs.writeFileSync(path.join(b.box, "inbox", "restore-dv.part"), JSON.stringify(d.part));
+  fs.writeFileSync(path.join(b.box, "inbox", "restore-dv.json"), request("dv", key));
+  assert.equal(await handleBackupInbox(b.ctx), "restore");
+  assert.equal(b.statuses.at(-1).restore.result, "ok");
+  const cfg = validateConfig(JSON.parse(fs.readFileSync(path.join(b.configDir, "gateway.config.json"), "utf8")));
+  assert.equal(cfg.stage, "design");
+  assert.deepEqual(cfg.apps, []);
+  assert.deepEqual(parseEnv(fs.readFileSync(path.join(b.configDir, ".env"), "utf8")), d.contents.keys);
+});

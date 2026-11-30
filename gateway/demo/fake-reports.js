@@ -262,6 +262,10 @@ const FAKES = {
 
   // ---- a few of the older reports, for modules that already use them
 
+  tooth_numbering() {
+    return [{ Value: 0 }];
+  },
+
   operatories(o) {
     return [...o.operatory].sort(cmp("ItemOrder")).map(({ OperatoryNum, OpName, Abbrev, ProvDentist, ProvHygienist, IsHygiene, ClinicNum, IsHidden }) => ({ OperatoryNum, OpName, Abbrev, ProvDentist, ProvHygienist, IsHygiene, ClinicNum, IsHidden }));
   },

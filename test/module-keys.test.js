@@ -47,10 +47,10 @@ test("switched on: a key with the module's preset in module.env (MODULE_SECRET k
   fs.writeFileSync(s.cfgFile, JSON.stringify({ stage: "live", apps: [oldDaysheet, other] }));
   fs.mkdirSync(path.join(s.modulesDir, "daysheet"));
   fs.writeFileSync(path.join(s.modulesDir, "daysheet", "module.env"), "MODULE_SECRET=from-the-dashboard\n");
-  s.enable({ daysheet: true, numbers: true, voice: false, "lab-tracker": true });
+  s.enable({ daysheet: true, numbers: true, voice: false, "new-thing": true });
   const logs = [];
   let r = syncModuleKeys({ configDir: s.configDir, modulesDir: s.modulesDir, log: (m) => logs.push(m) });
-  assert.deepEqual([r.changed, r.issued, r.revoked, r.skipped], [true, ["daysheet", "numbers"], [], ["lab-tracker"]]);
+  assert.deepEqual([r.changed, r.issued, r.revoked, r.skipped], [true, ["daysheet", "numbers"], [], ["new-thing"]]);
   const c = s.cfg();
   assert.equal(c.moduleKeys, "auto");
   validateConfig(c);
@@ -158,4 +158,23 @@ test("through the runner: a fresh install starts, the Dashboard switches a modul
     if (!refused) await new Promise((r) => setTimeout(r, 100));
   }
   assert.ok(refused, "switched off: the key is refused");
+});
+
+test("Lab Tracker gets the lab preset; Supply Room and Maintenance Tracker get no key and no log line; unknown ids are logged once", (t) => {
+  const s = setup(t);
+  fs.writeFileSync(s.cfgFile, JSON.stringify({ stage: "live", moduleKeys: "auto", apps: [] }));
+  s.enable({ lab: true, supply: true, maintenance: true, "new-thing": true });
+  const logs = [];
+  const r = syncModuleKeys({ configDir: s.configDir, modulesDir: s.modulesDir, log: (m) => logs.push(m) });
+  assert.deepEqual(r.issued, ["lab"]);
+  assert.deepEqual(r.skipped, ["new-thing"]);
+  const lab = s.cfg().apps.find((a) => a.name === "lab");
+  assert.ok(lab.allow.some((a) => a.methods.includes("PUT") && a.paths.includes("/labcases/*")));
+  assert.ok(!lab.allow.some((a) => a.methods.includes("DELETE")));
+  assert.ok(!fs.existsSync(path.join(s.modulesDir, "supply", "module.env")));
+  assert.ok(!fs.existsSync(path.join(s.modulesDir, "maintenance", "module.env")));
+  syncModuleKeys({ configDir: s.configDir, modulesDir: s.modulesDir, log: (m) => logs.push(m) });
+  syncModuleKeys({ configDir: s.configDir, modulesDir: s.modulesDir, log: (m) => logs.push(m) });
+  assert.equal(logs.filter((l) => /no gateway preset/.test(l)).length, 1, "said once, not every 5 seconds");
+  assert.ok(!logs.some((l) => /supply|maintenance/.test(l)));
 });

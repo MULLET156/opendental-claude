@@ -32,9 +32,15 @@ const MODULE_PRESETS = {
   "voice-charting": "voice",
   numbers: "numbers",
   "practice-numbers": "numbers",
+  lab: "lab",
+  "lab-tracker": "lab",
 };
 
+/** Modules that don't use Open Dental (manifest "opendental": "none"): no key, nothing logged. */
+const NO_OPENDENTAL = new Set(["supply", "supply-room", "maintenance", "maintenance-tracker"]);
+
 const ID_RE = /^[a-z][a-z0-9-]{0,40}$/;
+const lastSkipped = new Map();
 
 /** Map of module id → on/off, or null when there's no (readable) enabled.json. */
 function readEnabled(modulesDir) {
@@ -89,6 +95,7 @@ function syncModuleKeys({ configDir, modulesDir, log = () => {}, force = false }
   const writes = []; // module.env changes, made after the config is saved
 
   for (const [id, on] of enabled) {
+    if (NO_OPENDENTAL.has(id)) continue;
     const preset = MODULE_PRESETS[id];
     if (!preset || !PRESETS[preset]) {
       if (on) result.skipped.push(id);
@@ -140,7 +147,10 @@ function syncModuleKeys({ configDir, modulesDir, log = () => {}, force = false }
   }
   if (result.issued.length) log(`module keys: made a new key for ${result.issued.join(", ")}`);
   if (result.revoked.length) log(`module keys: switched off ${result.revoked.join(", ")}`);
-  if (result.skipped.length) log(`module keys: no gateway preset for ${result.skipped.join(", ")}; skipped`);
+  // Said once per change, not every pass.
+  const skippedNow = result.skipped.join(",");
+  if (skippedNow && skippedNow !== lastSkipped.get(modulesDir)) log(`module keys: no gateway preset for ${result.skipped.join(", ")}; skipped`);
+  lastSkipped.set(modulesDir, skippedNow);
   return result;
 }
 
@@ -166,4 +176,4 @@ function ensureConfig(configDir, { stage, log = () => {} } = {}) {
   return true;
 }
 
-module.exports = { syncModuleKeys, readEnabled, initialConfig, ensureConfig, MODULE_PRESETS };
+module.exports = { syncModuleKeys, readEnabled, initialConfig, ensureConfig, MODULE_PRESETS, NO_OPENDENTAL };

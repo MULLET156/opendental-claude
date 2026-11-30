@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.1 — 2026-11-30
+
+- **`lab` preset for the Lab Tracker module** (CONTRACT §1, §4; plan #72): read lab cases, labs, turnarounds, the linked appointment, patients and providers; create and update lab cases (nothing else); reports `lab_cases_open` and `lab_turnaround`. Switching the Lab Tracker on in the Dashboard now gets it a key. The Supply Room and Maintenance Tracker (`"opendental": "none"`) get no key, as the contract says.
+- **Fix:** the module-key check said "no gateway preset for …" every 5 seconds for a module without one; now once per change, and never for the modules that don't use Open Dental.
+- docs/truenas.md: the tunnel token is a file the Dashboard writes (`/module-settings/tunnel/token`, read with `--token-file`), not a setting in the YAML; module ports 3101–3107. docs/tdc-office.md: the stage diagram matches the plan (fake data on laptops; real data only in the office) and lists what the Lab Tracker, Supply Room and Maintenance Tracker may do.
+
 ## 0.22.0 — 2026-11-30
 
 - **The shared settings folder is `/module-settings`** (Ryan, 2026-11-30; CONTRACT §8, §10): on the host `${TDC_DATA}/module-settings` (at TDC `/mnt/<pool>/tdc-office/module-settings`), in the gateway's container `/module-settings` (was `/modules`). The drop box, `status.json`, `update.json`/`version.json`, `enabled.json`, each module's `module.env` and the backup files all go there. `TDC_MODULE_SETTINGS_DIR` sets it (the old `TDC_MODULES_DIR` still works). Docs and `compose.yaml` updated; nothing was installed under the old name.

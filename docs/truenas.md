@@ -7,7 +7,7 @@ The TDC Office apps run **inside the office**, on the TrueNAS box (Ryan, 2026-11
 ```
 Office browsers ──► Dashboard (TrueNAS :3443) ◄── Cloudflare Tunnel + Access (later, for outside use)
                         │ 127.0.0.1 only
-                   modules :3101–3104
+                   modules :3101–3107
                         │ 127.0.0.1:8787 (only inside the NAS)
                    gateway (this app)
                         │ office network, port 30223
@@ -181,16 +181,20 @@ Then open `https://office.toledodentalcare.com` on your phone (off the office Wi
 
 ### d. Run the tunnel on the NAS
 
-Add this to the YAML of the Dashboard's app (or install it as its own app via YAML), with your token:
+In the one-file install, paste the token in the Dental Dashboard (**Settings → Connections**). It writes the token alone to `/module-settings/tunnel/token` (mode 600), and `tdc-office.yaml`'s tunnel container reads it with `--token-file` (CONTRACT §8). Nothing else to do.
+
+On its own, next to the gateway, save the token in a file only the apps user can read, for example `/mnt/<pool>/tdc-office/module-settings/tunnel/token` (owner 568, mode 600), and install this via YAML:
 
 ```yaml
+services:
   cloudflared:
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
     network_mode: host
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: "paste-your-tunnel-token-here"
+    user: "568:568"
+    command: tunnel --no-autoupdate run --token-file /token
+    volumes:
+      - /mnt/<pool>/tdc-office/module-settings/tunnel/token:/token:ro
 ```
 
 The log shows `Registered tunnel connection` and the tunnel turns **Healthy** in Cloudflare.

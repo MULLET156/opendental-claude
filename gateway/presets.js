@@ -5,7 +5,9 @@
  * demo gateway, and by `node gateway/cli.js new-key <name> --preset <module>` for
  * the real one.
  *
- * Only Voice Charting writes, and only to the chart. Nothing here signs notes.
+ * Voice Charting writes to the chart, and the Lab Tracker to lab cases; nothing else writes.
+ * Nothing here signs notes. The Supply Room and Maintenance Tracker don't use Open Dental
+ * (manifest "opendental": "none", CONTRACT §1) and get no key.
  */
 
 const READ_PATIENT = ["/patients", "/patients/*"];
@@ -34,6 +36,15 @@ const PRESETS = {
     ],
     reports: ["patient_treatment_plan", "unsigned_notes", "daysheet"],
     maxBodyBytes: 256 * 1024,
+  },
+  lab: {
+    description: "Lab Tracker: read lab cases, labs, turnarounds and the linked appointment; create and update lab cases.",
+    allow: [
+      { methods: ["GET"], paths: [...READ_PATIENT, "/labcases", "/labcases/*", "/laboratories", "/laboratories/*", "/labturnarounds", "/labturnarounds/*", "/appointments", "/appointments/*", "/providers"] },
+      { methods: ["POST"], paths: ["/labcases"] },
+      { methods: ["PUT"], paths: ["/labcases/*"] },
+    ],
+    reports: ["lab_cases_open", "lab_turnaround"],
   },
   numbers: {
     description: "Practice Numbers: production, collections and A/R reports only.",

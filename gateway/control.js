@@ -1,0 +1,263 @@
+"use strict";
+/**
+ * Settings from the Dental Dashboard (TDC-Office-Plan CONTRACT §8 and §10, issue #70).
+ * The runner uses this; nothing here is reachable over the network.
+ *
+ *   /modules/gateway/inbox/opendental.env   written by the Dashboard (OD_DEVELOPER_KEY=…,
+ *                                           OD_CUSTOMER_KEY=…, and optionally OD_BASE_URL=…,
+ *                                           the API Service address). We move the values into
+ *                                           our own /config/.env and delete the file. The
+ *                                           Dashboard keeps no copy and can't read /config.
+ *   /modules/gateway/inbox/test-now         empty; we run a harmless check and delete it.
+ *   /modules/gateway/status.json            we write it: { opendental: "ok" | "wrong-key" |
+ *                                           "unreachable" | "not-set", testedAt, keysSetAt,
+ *                                           stage, version }. Never key values or patient data.
+ *
+ * The check reads only GET /providers (staff, not patients) and keeps nothing from it.
+ * Key values are never logged, printed or written anywhere but /config/.env (mode 600).
+ */
+
+const fs = require("node:fs");
+const path = require("node:path");
+
+const KEY_NAMES = ["OD_DEVELOPER_KEY", "OD_CUSTOMER_KEY"];
+const MAX_INBOX_BYTES = 4096;
+const KEY_RE = /^[A-Za-z0-9._-]{8,200}$/;
+
+/** Parse KEY=value lines (BOM, CRLF, quotes and comments allowed). */
+function parseEnv(text) {
+  const out = {};
+  for (const raw of String(text).replace(/^﻿/, "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const m = line.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+    if (!m) continue;
+    let v = m[2].trim();
+    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+    out[m[1]] = v;
+  }
+  return out;
+}
+
+/** Set some KEY=value lines in an env file, keeping every other line. Atomic, mode 600. */
+function updateEnvFile(file, values) {
+  let lines = [];
+  try {
+    lines = fs.readFileSync(file, "utf8").replace(/^﻿/, "").split(/\r?\n/);
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+  }
+  const left = new Map(Object.entries(values));
+  lines = lines.map((l) => {
+    const m = l.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/);
+    if (m && left.has(m[1])) {
+      const v = left.get(m[1]);
+      left.delete(m[1]);
+      return `${m[1]}=${v}`;
+    }
+    return l;
+  });
+  while (lines.length && lines[lines.length - 1] === "") lines.pop();
+  for (const [k, v] of left) lines.push(`${k}=${v}`);
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, lines.join("\n") + "\n", { mode: 0o600 });
+  fs.renameSync(tmp, file);
+  try {
+    fs.chmodSync(file, 0o600);
+  } catch {}
+}
+
+/** Read a small regular file (never a link, folder or device), or null if it isn't there. */
+function readSmallFile(file) {
+  let st;
+  try {
+    st = fs.lstatSync(file);
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
+  if (!st.isFile()) throw new Error(`${path.basename(file)} isn't a plain file`);
+  if (st.size > MAX_INBOX_BYTES) throw new Error(`${path.basename(file)} is too large`);
+  return fs.readFileSync(file, "utf8");
+}
+
+function removeQuietly(file) {
+  try {
+    fs.rmSync(file, { force: true });
+  } catch {}
+}
+
+function writeJson(file, obj) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(obj, null, 2) + "\n", { mode: 0o644 });
+  fs.renameSync(tmp, file);
+}
+
+function readJson(file, fallback) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return fallback;
+  }
+}
+
+/** "ok" | "wrong-key" | "unreachable" | "not-set" for one harmless Open Dental call. */
+async function testOpenDental({ env, createClient }) {
+  if (!env.OD_DEVELOPER_KEY || !env.OD_CUSTOMER_KEY) return "not-set";
+  try {
+    const od = createClient({
+      baseUrl: env.OD_BASE_URL,
+      developerKey: env.OD_DEVELOPER_KEY,
+      customerKey: env.OD_CUSTOMER_KEY,
+      plan: env.OD_API_PLAN || "standard",
+      maxRows: 50,
+    });
+    await od.request("GET", "/providers");
+    return "ok";
+  } catch (e) {
+    if (e && (e.status === 401 || e.status === 403 || e.code === "auth")) return "wrong-key";
+    return "unreachable";
+  }
+}
+
+/**
+ * createControl({ configDir, modulesDir, env, createClient, getRunning, onKeysChanged, log, now })
+ *   poll()   one pass: keys inbox, then test-now. Returns what it did.
+ *   test()   run the check and write status.json.
+ *   start()  poll every few seconds and test hourly (timers don't keep the process alive).
+ */
+function createControl({
+  configDir,
+  modulesDir,
+  id = "gateway",
+  env = process.env,
+  createClient = require("../core/odclient").createClient,
+  getRunning = () => ({}),
+  onKeysChanged = async () => {},
+  log = () => {},
+  now = () => new Date(),
+  pollMs = 5000,
+  testEveryMs = 60 * 60 * 1000,
+}) {
+  const box = path.join(modulesDir, id);
+  const inbox = path.join(box, "inbox");
+  const keysFile = path.join(inbox, "opendental.env");
+  const testFile = path.join(inbox, "test-now");
+  const statusFile = path.join(box, "status.json");
+  const envFile = path.join(configDir, ".env");
+  const metaFile = path.join(configDir, "control.json"); // our own: { keysSetAt }
+  let busy = false;
+  let last = readJson(statusFile, {});
+
+  /** The keys in effect: /config/.env, with anything set in the environment on top. */
+  function effectiveEnv() {
+    let file = {};
+    try {
+      file = parseEnv(fs.readFileSync(envFile, "utf8"));
+    } catch {}
+    const out = { ...file };
+    for (const k of ["OD_BASE_URL", "OD_API_PLAN", ...KEY_NAMES]) if (env[k]) out[k] = env[k];
+    return out;
+  }
+
+  async function test() {
+    const result = await testOpenDental({ env: effectiveEnv(), createClient });
+    const meta = readJson(metaFile, {});
+    const r = getRunning() || {};
+    last = {
+      opendental: result,
+      testedAt: now().toISOString(),
+      keysSetAt: meta.keysSetAt || null,
+      stage: r.stage || null,
+      version: r.version || null,
+    };
+    try {
+      writeJson(statusFile, last);
+    } catch (e) {
+      log(`couldn't write status.json: ${e.message}`);
+    }
+    return result;
+  }
+
+  /** Move the keys from the drop box into /config/.env. True if they changed. */
+  function takeKeys() {
+    let text;
+    try {
+      text = readSmallFile(keysFile);
+    } catch (e) {
+      log(`Open Dental keys from the Dashboard not used: ${e.message}`);
+      removeQuietly(keysFile);
+      return false;
+    }
+    if (text === null) return false;
+    removeQuietly(keysFile); // the Dashboard keeps no copy, and neither does the drop box
+    const got = parseEnv(text);
+    const values = {};
+    if (got.OD_BASE_URL) {
+      let u;
+      try {
+        u = new URL(got.OD_BASE_URL);
+      } catch {}
+      if (!u || !["http:", "https:"].includes(u.protocol) || u.username || u.password || u.search || u.hash) {
+        log("Open Dental settings from the Dashboard not used: OD_BASE_URL isn't a plain http(s) address");
+        return false;
+      }
+      values.OD_BASE_URL = u.href.replace(/\/+$/, "");
+    }
+    for (const k of KEY_NAMES) {
+      if (got[k] === undefined || got[k] === "") continue;
+      if (!KEY_RE.test(got[k])) {
+        log(`Open Dental keys from the Dashboard not used: ${k} has unexpected characters`);
+        return false;
+      }
+      values[k] = got[k];
+    }
+    if (!Object.keys(values).length) {
+      log("Open Dental keys from the Dashboard not used: the file had no OD_DEVELOPER_KEY, OD_CUSTOMER_KEY or OD_BASE_URL");
+      return false;
+    }
+    updateEnvFile(envFile, values);
+    Object.assign(env, values);
+    writeJson(metaFile, { ...readJson(metaFile, {}), keysSetAt: now().toISOString() });
+    log(`Open Dental keys updated from the Dashboard (${Object.keys(values).join(", ")})`);
+    return true;
+  }
+
+  async function poll() {
+    if (busy) return "busy";
+    busy = true;
+    try {
+      if (!fs.existsSync(box)) return "no-box";
+      if (takeKeys()) {
+        await onKeysChanged();
+        await test();
+        removeQuietly(testFile);
+        return "keys";
+      }
+      if (fs.existsSync(testFile)) {
+        removeQuietly(testFile);
+        await test();
+        return "tested";
+      }
+      return "idle";
+    } finally {
+      busy = false;
+    }
+  }
+
+  function start() {
+    const t1 = setInterval(() => poll().catch((e) => log(`settings check failed: ${e.message}`)), pollMs);
+    const t2 = setInterval(() => !busy && test().catch(() => {}), testEveryMs);
+    for (const t of [t1, t2]) if (t.unref) t.unref();
+    setTimeout(() => poll().then((r) => r !== "keys" && test()).catch(() => {}), 1000).unref();
+    return () => {
+      clearInterval(t1);
+      clearInterval(t2);
+    };
+  }
+
+  return { poll, test, start, status: () => last, paths: { box, inbox, keysFile, testFile, statusFile, envFile } };
+}
+
+module.exports = { createControl, parseEnv, updateEnvFile, testOpenDental };

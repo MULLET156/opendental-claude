@@ -36,6 +36,7 @@ const ERROR_STATUS = {
   redirect: 502,
   bad_response: 502,
   config: 500,
+  not_configured: 503,
 };
 
 class HttpError extends Error {

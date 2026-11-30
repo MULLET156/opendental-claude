@@ -3,7 +3,7 @@
 The TDC Office apps run **inside the office**, on the TrueNAS box (Ryan, 2026-11-27): the Dental Dashboard, the modules (Daysheet, Treatment Finder, Voice Charting, Practice Numbers) and this gateway, which is their only way to Open Dental. It updates itself from GitHub releases.
 
 ```
-Office browsers ──► Dashboard (TrueNAS :443)  ◄── Cloudflare Tunnel + Access (later, for outside use)
+Office browsers ──► Dashboard (TrueNAS :3443) ◄── Cloudflare Tunnel + Access (later, for outside use)
                         │ 127.0.0.1 only
                    modules :3101–3104
                         │ 127.0.0.1:8787 (only inside the NAS)
@@ -144,7 +144,7 @@ Cloudflare can only make a tunnel address on a domain whose DNS it runs. Moving 
 1. In Cloudflare: **Networking → Tunnels → Create a tunnel** (older dashboards: **Zero Trust → Networks → Tunnels**). Choose **Cloudflared**, name it `tdc-office`, and copy the **token** (the long text after `--token`). Treat it like a password.
 2. In the tunnel's **Routes** tab (older: **Public Hostname**) → **Add route → Published application**:
    - Subdomain `office`, domain `toledodentalcare.com`
-   - Service URL: `https://127.0.0.1:443`, the Dashboard. Under **TLS**, turn on **No TLS Verify** (the Dashboard's own certificate is for office browsers).
+   - Service URL: `https://127.0.0.1:3443`, the Dashboard (it listens on port 3443). Under **TLS**, turn on **No TLS Verify** (the Dashboard's own certificate is for office browsers).
    - **Never** `127.0.0.1:8787` or a module port.
 
 ### c. Put a sign-in in front of it (do this before anyone uses the address)
@@ -171,6 +171,22 @@ Add this to the YAML of the Dashboard's app (or install it as its own app via YA
 ```
 
 The log shows `Registered tunnel connection` and the tunnel turns **Healthy** in Cloudflare.
+
+## Settings from the Dental Dashboard
+
+In the one-file install (`tdc-office.yaml` from TDC-Office-Installer), nobody edits `.env`: every key is entered in the Dashboard (TDC-Office-Plan CONTRACT §8 and §10). The gateway's side, from 0.18.0:
+
+- **Open Dental keys:** the Dashboard's **Settings → Connections** writes them to `/modules/gateway/inbox/opendental.env`. Within a few seconds the gateway moves them into its own `/config/.env`, which the Dashboard can't read, deletes the file and restarts with them. The Dashboard keeps no copy. The same file can also carry the Open Dental address (`OD_BASE_URL`).
+- **Before the keys are entered** the gateway still runs: `/health` answers, and every Open Dental call says "Open Dental keys aren't set yet" (503).
+- **Status:** the gateway writes `/modules/gateway/status.json` (`"opendental": "ok"`, `"wrong-key"`, `"unreachable"` or `"not-set"`, with when it was tested and when the keys were set). It never holds key values or patient data. **Test connection** in the Dashboard writes `inbox/test-now`; the gateway answers within a few seconds. The test only reads the provider list.
+- **Updates:** the Dashboard's **Updates** page writes `/modules/gateway/update.json` (auto-update switch, a version to pin, **Update now**, **Roll back**). The gateway writes `/modules/gateway/version.json` (what's running, the previous version, the last check and its result).
+  - `AUTO_UPDATE` in the YAML wins over the Dashboard's switch, so leave it out of the YAML if the Dashboard should decide.
+  - **Roll back** goes to the previous version and won't reinstall the one it left; a later release still installs.
+  - A pinned version can be older than the image's own.
+
+For this, the gateway's container needs the shared folder mounted at `/modules` (`${TDC_DATA}/modules`, read-write; the gateway runs as user 568 and must be able to delete files in `inbox`). Without `/modules`, as in the install above, none of this is active and `.env` is used as before.
+
+**An install from before 0.18.0** (like the one above) gets this only from a newer **image**: the nightly self-update updates the gateway, but the part that watches the Dashboard's files is in the image. In TrueNAS, click **Update** on the app if it's offered. Otherwise, in the Shell, run `sudo docker pull ghcr.io/mullet156/opendental-claude:latest`, then stop and start the app.
 
 ## Updates
 
@@ -199,5 +215,5 @@ To stay on one version, set `AUTO_UPDATE` to `"off"` in the app's YAML. To roll 
 | A module says the stage doesn't match | `/health` must say `"stage":"live"` and the module `TDC_STAGE=live`. |
 | `Too many wrong app keys from this address` | A module is using an old or mistyped key. That address waits 15 minutes; fix the key in that module. |
 | App log: `update check failed` | Usually a temporary GitHub problem; it tries again the next day. The running version keeps working. |
-| Outside address shows a Cloudflare error (502, 1033) | Check the tunnel is **Healthy**, the route points to `https://127.0.0.1:443` with No TLS Verify, and the Dashboard is running. |
+| Outside address shows a Cloudflare error (502, 1033) | Check the tunnel is **Healthy**, the route points to `https://127.0.0.1:3443` with No TLS Verify, and the Dashboard is running. |
 | Website or email stopped after the DNS move | Compare Cloudflare's DNS records with your GoDaddy screenshots and add what's missing (as **DNS only**). |

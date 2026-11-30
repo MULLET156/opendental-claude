@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.18.0 — 2026-11-29
+
+- **Every key is entered in the Dental Dashboard** (TDC-Office-Plan issue #70, CONTRACT §8 and §10). The gateway's side, active when the shared folder `/modules` is mounted:
+  - **Open Dental keys drop box:** the gateway reads `/modules/gateway/inbox/opendental.env` (`OD_DEVELOPER_KEY`, `OD_CUSTOMER_KEY`, optionally `OD_BASE_URL`), moves the values into its own `/config/.env` (mode 600), deletes the file and restarts with them. Links, large files and odd characters are refused (and deleted). Key values are never logged.
+  - **`/modules/gateway/status.json`:** `opendental` = `ok` / `wrong-key` / `unreachable` / `not-set`, plus `testedAt`, `keysSetAt`, `stage` and `version`. No key values, no patient data. It's tested at start, after new keys, hourly, and when the Dashboard writes **`inbox/test-now`** (answered and deleted). The test reads only `GET /providers`.
+  - **`update.json` → `version.json`:** auto-update switch, pin a version (older is fine), **Update now**, **Roll back** (goes to the previous version and won't reinstall the one it left). The request is cleared once acted on. `AUTO_UPDATE` in the YAML wins.
+- **The gateway runs without Open Dental keys** instead of exiting: `/health` answers, Open Dental calls answer 503 "Open Dental keys aren't set yet", and the lab sync waits. (Before, a new install would restart every 10 seconds until keys were set.)
+- docs/truenas.md: "Settings from the Dental Dashboard". The Dashboard listens on port **3443**, so the future tunnel's Service URL is `https://127.0.0.1:3443`.
+
 ## 0.17.0 — 2026-11-29
 
 - **Write to the Chart's Treatment Notes box** (Open Dental 25.2.14 or newer; the patient note's `Treatment` field). Needs "Allow chart changes".

@@ -39,6 +39,20 @@ function watchParent(pid, exit = () => process.exit(0), everyMs = 5000) {
   return t;
 }
 
+/** An Open Dental client that answers every call with "keys not set" (503). */
+function waitingForKeys(od) {
+  const { ODError } = require("../core/odclient");
+  const fail = async () => {
+    throw new ODError("Open Dental keys aren't set yet. Enter them in the Dental Dashboard (Settings → Connections).", { code: "not_configured" });
+  };
+  return new Proxy(od, {
+    get(target, prop) {
+      if (["request", "getAll", "shortQuery", "runReport"].includes(prop)) return fail;
+      return target[prop];
+    },
+  });
+}
+
 function main() {
   watchParent(process.env.GATEWAY_PARENT_PID);
   const configPath = path.resolve(process.argv[2] || process.env.GATEWAY_CONFIG || "gateway.config.json");
@@ -68,9 +82,13 @@ function main() {
     console.error(`Open Dental settings problem: ${e.message}`);
     process.exit(1);
   }
-  if (!process.env.OD_DEVELOPER_KEY || !process.env.OD_CUSTOMER_KEY) {
-    console.error("Set OD_DEVELOPER_KEY and OD_CUSTOMER_KEY (environment or a .env file next to the config).");
-    process.exit(1);
+  // No keys yet (a new install: they're entered in the Dental Dashboard): keep running so
+  // /health answers, and say so on every Open Dental call. The runner restarts us when the
+  // keys arrive.
+  const keysSet = !!(process.env.OD_DEVELOPER_KEY && process.env.OD_CUSTOMER_KEY);
+  if (!keysSet) {
+    console.error("Open Dental keys aren't set yet: enter them in the Dental Dashboard (Settings → Connections), or set OD_DEVELOPER_KEY and OD_CUSTOMER_KEY in the .env next to the config. Waiting.");
+    od = waitingForKeys(od);
   }
 
   const handler = createGateway({ config, od, version });
@@ -93,7 +111,8 @@ function main() {
 
   // Lab tracker sync (optional): pushes lab cases out and writes "ready"/"sent" back.
   let stopSync = () => {};
-  if (config.labSync) {
+  if (config.labSync && !keysSet) console.log("Lab tracker sync: waiting for the Open Dental keys.");
+  else if (config.labSync) {
     try {
       stopSync = startLabSync({ od, cfg: config.labSync, secret: process.env.LAB_SYNC_SECRET, audit: handler.audit || (() => {}) });
       console.log(`Lab tracker sync: every ${config.labSync.intervalMinutes} min to ${new URL(config.labSync.trackerUrl).host}, cases created since ${config.labSync.syncFrom}`);
@@ -112,4 +131,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { watchParent };
+module.exports = { watchParent, waitingForKeys };

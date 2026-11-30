@@ -20,6 +20,7 @@ const { buildTools } = load("tools");
 const { buildClinicalTools } = load("clinical-tools");
 const { buildLabTools } = load("lab-tools");
 const { createMcpHandler, serveStdio } = load("mcp-stdio");
+const { createUpdateChecker, withUpdateNotice } = load("update-check");
 const { version } = require("../manifest.json");
 
 const log = (...a) => console.error("[opendental]", ...a);
@@ -52,6 +53,11 @@ let tools = [...buildTools(od, { allowWrites, allowChartChanges }), ...buildClin
 if (configError) {
   tools = tools.map((t) => ({ ...t, run: async () => { throw configError; } }));
 }
+
+// Claude Desktop doesn't update extensions installed from a file: say when a newer one is out.
+const updates = createUpdateChecker({ version, enabled: setting("OD_CHECK_UPDATES", "true").toLowerCase() !== "false", log });
+tools = withUpdateNotice(tools, updates);
+updates.start();
 
 const handler = createMcpHandler({
   name: "opendental",

@@ -136,6 +136,7 @@ Download **opendental.mcpb** and **opendental.plugin** from the [latest release]
    (If double-clicking opens a zip tool or asks which program to use, use one of the Settings options. If you don't see Extensions, update Claude desktop.)
 
    Click **Install** and fill in the form: Developer Key, Customer Key, API URL, and (for the cloud URL) your API plan. Keys are stored in your system's secure storage. Leave **Allow schedule changes** and **Allow chart changes** off until you've tried it. Make sure **Open Dental** shows as enabled. To change settings later: **Settings > Extensions > Open Dental > Configure**.
+   **Updates:** Claude desktop doesn't update an extension installed from a file. Once a day the connector checks GitHub for a newer release (it sends nothing about your office) and Claude mentions it once, with the link; `od_connection_check` always shows the installed and latest version. To update, install the newer **opendental.mcpb** the same way; your settings are normally kept. Turn the check off with **Tell me about new versions** in the extension's settings.
 2. Install **opendental.plugin** in Claude. If you use plugin marketplaces, you can instead add this repo as one: `MULLET156/opendental-claude`.
 3. Start a new chat and ask Claude: **"Check my Open Dental connection."**
 

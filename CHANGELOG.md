@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.0 — 2026-11-29
+
+- **Write to the Chart's Treatment Notes box** (Open Dental 25.2.14 or newer; the patient note's `Treatment` field). Needs "Allow chart changes".
+  - `od_get_treatment_note`: read it.
+  - `od_add_to_treatment_note`: add a line at the end, keeping everything already there (optionally starting with today's date).
+  - `od_replace_treatment_note`: rewrite or clear it. Claude must pass the text it read; if the box changed in between, nothing is saved. The old text comes back so it can be put back.
+  - Every write is read back from Open Dental; a write that didn't stick is reported as not made.
+- The Voice Charting key (`voice` preset) may read and write patient notes (`GET`/`PUT /patientnotes/*`). The demo gateway has an empty Treatment Notes box for each fake patient.
+
 ## 0.16.0 — 2026-11-29
 
 - **The Claude connector tells you when a newer version is out** (Ryan, 2026-11-29). Claude Desktop doesn't update extensions installed from a file, so the connector checks GitHub's latest regular release (never test builds) at start and once a day. If it's newer, the first answer after that carries a short note with the download link, once per session, and `od_connection_check` always shows the installed and latest version. It sends only one request to the GitHub API, nothing about the office; failures are silent. New setting **Tell me about new versions** (on by default) turns it off.

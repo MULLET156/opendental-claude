@@ -169,6 +169,7 @@ function createRunner({
   }
 
   function start() {
+    if (hasBox()) require("./module-keys").ensureConfig(configDir, { stage: env.TDC_STAGE || env.GATEWAY_STAGE || "live", log: say });
     const { dir, version } = activeDir();
     say(`starting gateway v${version}${dir === BAKED ? "" : " (downloaded)"}`);
     const started = Date.now();
@@ -411,6 +412,7 @@ function createRunner({
   function watchDashboard({ pollMs = 5000 } = {}) {
     if (!hasBox()) return null;
     const { createControl } = require("./control");
+    const { syncModuleKeys } = require("./module-keys");
     const stageOf = () => {
       try {
         return JSON.parse(fs.readFileSync(configFile, "utf8")).stage || "live";
@@ -427,6 +429,7 @@ function createRunner({
       pollMs,
       getRunning: () => ({ version: (child && child.version) || activeDir().version, stage: stageOf() }),
       onKeysChanged: restart,
+      syncKeys: () => syncModuleKeys({ configDir, modulesDir, log: say }).changed,
     });
     const stopControl = control.start();
     settingsTimer = setInterval(() => pollUpdateSettings().catch((e) => say(`update.json: ${e.message}`)), pollMs);

@@ -1,5 +1,6 @@
-# TrueNAS SCALE: Apps -> Discover Apps -> (⋮) Install via YAML, paste this, and change the
-# folder on the "volumes" line to the dataset you made for the gateway (docs/truenas.md).
+# TrueNAS SCALE: Apps -> Discover Apps -> (⋮) Install via YAML, paste this, and change <pool>
+# to your pool's name in the two "volumes" lines (docs/truenas.md). These are the one-file
+# install's folders too (TDC-Office-Plan CONTRACT §10), so nothing moves later.
 services:
   opendental-gateway:
     image: ghcr.io/mullet156/opendental-claude:latest
@@ -14,6 +15,6 @@ services:
       AUTO_UPDATE: "on" # "off" stays on the version in the image. Leave this line out to let the Dental Dashboard decide.
       UPDATE_HOUR: "3" # checks GitHub for a new release at 3 am
     volumes:
-      - /mnt/POOL/apps/opendental-gateway:/config
-      # With the Dental Dashboard (keys, status and updates from its settings pages):
-      # - /mnt/POOL/apps/tdc-office/modules:/modules
+      - /mnt/<pool>/tdc-office/gateway:/config
+      # Shared with the Dental Dashboard and the modules: Open Dental keys, module keys, status, updates.
+      - /mnt/<pool>/tdc-office/modules:/modules

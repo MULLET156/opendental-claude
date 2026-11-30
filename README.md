@@ -6,7 +6,7 @@ Connect [Open Dental](https://www.opendental.com/) to Claude, and to the apps yo
 
 | Part | What it is | Who it's for |
 |---|---|---|
-| **Claude connector** (`opendental.mcpb`) | A Claude desktop extension. Ask Claude about the schedule, patients, chart, A/R, claims and production; optionally let it book or move appointments, write clinical notes, and enter treatment plans after you approve each change. | Dentists, office managers |
+| **Claude connector** (`opendental-<version>.mcpb`) | A Claude desktop extension. Ask Claude about the schedule, patients, chart, A/R, claims and production; optionally let it book or move appointments, write clinical notes, and enter treatment plans after you approve each change. | Dentists, office managers |
 | **Claude skills** (`opendental` plugin) | Teaches Claude how a dental office works with Open Dental: day sheets, open slots, group notes, treatment planning, aging buckets, net production, recall. | Anyone using the connector |
 | **App gateway** (`gateway/`) | A small web service your own apps call to read from and write to Open Dental, with a separate key and permissions for each app, built-in reports, and an audit log. | Practices and developers building their own tools |
 | **Demo gateway** (`npm start`, `npm run dev`) | The same gateway in front of a made-up dental office (fake data only), for building and trying apps without touching real patients. Its `/health` says `"fake": true`. See [docs/tdc-office.md](docs/tdc-office.md). | People building apps on the gateway |
@@ -126,9 +126,9 @@ A list of providers means everything works. `401` means a key is wrong or the AP
 
 ### 3. Install the Claude connector and skills
 
-Download **opendental.mcpb** and **opendental.plugin** from the [latest release](https://github.com/MULLET156/opendental-claude/releases/latest).
+Download **opendental-&lt;version&gt;.mcpb** and **opendental-&lt;version&gt;.plugin** (e.g. `opendental-0.24.1.mcpb`) from the [latest release](https://github.com/MULLET156/opendental-claude/releases/latest).
 
-1. Install **opendental.mcpb** in Claude desktop on the computer you'll use, any of these ways:
+1. Install the **.mcpb** file in Claude desktop on the computer you'll use, any of these ways:
    - double-click the file, or
    - drag it onto **Settings > Extensions**, or
    - **Settings > Extensions > Advanced settings > Install Extension…** and pick the file.
@@ -136,10 +136,10 @@ Download **opendental.mcpb** and **opendental.plugin** from the [latest release]
    (If double-clicking opens a zip tool or asks which program to use, use one of the Settings options. If you don't see Extensions, update Claude desktop.)
 
    Click **Install** and fill in the form: Developer Key, Customer Key, API URL, and (for the cloud URL) your API plan. Keys are stored in your system's secure storage. Leave **Allow schedule changes** and **Allow chart changes** off until you've tried it. Make sure **Open Dental** shows as enabled. To change settings later: **Settings > Extensions > Open Dental > Configure**.
-   **Updates (0.24.0 and later):** the connector keeps itself up to date, so you install it once. When Claude starts it, it checks GitHub for a newer regular release (never test builds; it sends nothing about your office), downloads it, checks it against the release's checksums, test-starts it, and uses it the next time Claude desktop starts. A new version that won't start is dropped and the one before is used. "Check my Open Dental connection" shows the running version and what's waiting. Once in a while a release adds a new setting to the form; its notes then say to install the newer **opendental.mcpb** by hand. Turn updating off with **Keep this connector up to date**; then **Tell me about new versions** only tells you about new releases. Downloads are kept in `%LOCALAPPDATA%\TDC Connector` (Windows) or `~/Library/Application Support/TDC Connector` (Mac).
+   **Updates (0.24.0 and later):** the connector keeps itself up to date, so you install it once. When Claude starts it, it checks GitHub for a newer regular release (never test builds; it sends nothing about your office), downloads it, checks it against the release's checksums, test-starts it, and uses it the next time Claude desktop starts. A new version that won't start is dropped and the one before is used. "Check my Open Dental connection" shows the running version and what's waiting. Once in a while a release adds a new setting to the form; its notes then say to install the newer **.mcpb** by hand. Turn updating off with **Keep this connector up to date**; then **Tell me about new versions** only tells you about new releases. Downloads are kept in `%LOCALAPPDATA%\TDC Connector` (Windows) or `~/Library/Application Support/TDC Connector` (Mac).
 
    The connector is for chatting with Claude on a computer. It is **not** part of the TDC Office install: the Dashboard and its modules reach Open Dental through the gateway (below), not through this.
-2. Install **opendental.plugin** in Claude. If you use plugin marketplaces, you can instead add this repo as one: `MULLET156/opendental-claude`.
+2. Install the **.plugin** file in Claude. If you use plugin marketplaces, you can instead add this repo as one: `MULLET156/opendental-claude`.
 3. Start a new chat and ask Claude: **"Check my Open Dental connection."**
 
 To try everything without real patient data, use the cloud URL with the public test keys on Open Dental's API setup page.
@@ -205,7 +205,7 @@ docs/          gateway guide, TDC Office (demo gateway, reports, gateway mode), 
 
 ```bash
 npm test         # no install needed (Node 20+)
-npm run build    # writes dist/opendental.mcpb, dist/opendental.plugin and the Windows gateway zip
+npm run build    # writes dist/opendental-<version>.mcpb, dist/opendental-<version>.plugin and the Windows gateway zip
 npm run dev      # demo gateway with fake data on http://127.0.0.1:8787 (or double-click start-demo.cmd)
 ```
 

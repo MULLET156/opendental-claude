@@ -27,7 +27,7 @@ test("a newer regular release: noted once per session, with the download link; n
   assert.equal(calls[0].url, "https://api.github.com/repos/MULLET156/opendental-claude/releases/latest");
   assert.deepEqual(Object.keys(calls[0].headers).sort(), ["Accept", "User-Agent"]);
   const n = c.notice();
-  assert.match(n.message, /0\.16\.0.*0\.15\.1.*opendental\.mcpb/);
+  assert.match(n.message, /0\.16\.0.*0\.15\.1.*opendental-0\.16\.0\.mcpb/);
   assert.equal(c.notice(), null, "only once");
   // Within a day it doesn't ask again.
   await c.check();

@@ -2,8 +2,8 @@
 "use strict";
 /**
  * Build the installable files into dist/ with no npm dependencies:
- *   dist/opendental.mcpb    Claude desktop extension (the connector)
- *   dist/opendental.plugin  Claude plugin (the skills)
+ *   dist/opendental-<version>.mcpb    Claude desktop extension (the connector)
+ *   dist/opendental-<version>.plugin  Claude plugin (the skills)
  *   dist/opendental-gateway-windows-<version>.zip  app gateway with the Windows setup
  *
  *   node scripts/build.js
@@ -223,15 +223,20 @@ const gatewayTarName = () => `opendental-gateway-${JSON.parse(read("package.json
 if (require.main === module) {
   fs.mkdirSync(DIST, { recursive: true });
   const ext = buildExtension();
-  fs.writeFileSync(path.join(DIST, "opendental.mcpb"), ext);
+  // File names carry the version (Ryan, 2026-11-30); Claude identifies the extension by its manifest, not the name.
+  const version = JSON.parse(read("package.json")).version;
+  const extName = `opendental-${version}.mcpb`;
+  const plugName = `opendental-${version}.plugin`;
+  for (const old of fs.readdirSync(DIST)) if (/^opendental(-\d[^/]*)?\.(mcpb|plugin)$/.test(old)) fs.rmSync(path.join(DIST, old));
+  fs.writeFileSync(path.join(DIST, extName), ext);
   const plug = buildPlugin();
-  fs.writeFileSync(path.join(DIST, "opendental.plugin"), plug);
+  fs.writeFileSync(path.join(DIST, plugName), plug);
   const win = buildGatewayWindows().data;
   const winName = gatewayZipName();
   for (const old of fs.readdirSync(DIST)) if (/^opendental-gateway-windows.*\.zip$/.test(old)) fs.rmSync(path.join(DIST, old));
   fs.writeFileSync(path.join(DIST, winName), win);
-  console.log(`dist/opendental.mcpb    ${(ext.length / 1024).toFixed(1)} KB`);
-  console.log(`dist/opendental.plugin  ${(plug.length / 1024).toFixed(1)} KB`);
+  console.log(`dist/${extName}    ${(ext.length / 1024).toFixed(1)} KB`);
+  console.log(`dist/${plugName}  ${(plug.length / 1024).toFixed(1)} KB`);
   console.log(`dist/${winName}  ${(win.length / 1024).toFixed(1)} KB`);
   const tgz = buildGatewayTar().data;
   const tgzName = gatewayTarName();
@@ -245,7 +250,7 @@ if (require.main === module) {
   console.log(`dist/${ctgzName}  ${(ctgz.length / 1024).toFixed(1)} KB`);
   // Checksums of every download (the gateway's self-updater checks its download against this).
   const crypto = require("node:crypto");
-  const assets = ["opendental.mcpb", "opendental.plugin", winName, tgzName, ctgzName];
+  const assets = [extName, plugName, winName, tgzName, ctgzName];
   fs.writeFileSync(path.join(DIST, "SHA256SUMS"), assets.map((n) => `${crypto.createHash("sha256").update(fs.readFileSync(path.join(DIST, n))).digest("hex")}  ${n}`).join("\n") + "\n");
   console.log("dist/SHA256SUMS");
 }

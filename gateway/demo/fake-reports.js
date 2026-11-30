@@ -207,7 +207,7 @@ const FAKES = {
           Age: ageOn(pt.Birthdate, day(a.AptDateTime)),
           ProvNum: a.ProvNum,
           Provider: pr ? pr.Abbr : null,
-          ProvHyg: a.ProvHyg,
+          ProvHyg: a.ProvHyg || 0,
           Hygienist: ph ? ph.Abbr : null,
           OpNum: a.Op,
           OpName: op ? op.OpName : null,

@@ -346,7 +346,9 @@ test("Daysheet requests #19 and #20: daysheet_goals, and the new daysheet column
   const today = new Date().toISOString().slice(0, 10);
   const { rows: apts } = await od.runReport("daysheet", { date: today });
   assert.ok(apts.length);
-  for (const k of ["ScheduledFee", "ProvNum", "OpNum", "OpOrder", "Age", "ProcDescript"]) assert.ok(k in apts[0], k);
+  for (const k of ["ScheduledFee", "ProvNum", "ProvHyg", "OpNum", "OpOrder", "Age", "ProcDescript"]) assert.ok(k in apts[0], k);
+  assert.ok(apts.every((a) => Number.isInteger(a.ProvHyg) && Number.isInteger(a.ProvNum)), "numbers, 0 when there's no hygienist");
+  assert.ok(apts.some((a) => a.ProvHyg > 0));
   assert.ok(!("Birthdate" in apts[0]));
   assert.ok(apts.every((a) => a.Age === null || (Number.isInteger(a.Age) && a.Age >= 0 && a.Age < 120)));
 

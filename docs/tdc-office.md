@@ -105,7 +105,7 @@ Run with `POST /v1/reports/<name>` and a JSON body `{"params": {...}}` (or `GET`
 
 | Report | Parameters | Each row |
 |---|---|---|
-| `daysheet` | `date` (required), `provider`, `op`, `include_broken` | AptNum, AptDateTime, Time, Minutes, Status, PatNum, LName, FName, Preferred, Age, ProvNum, Provider, Hygienist, OpNum, OpName, OpOrder, IsHygiene, IsNewPatient, Confirmed, Procedures, ProcDescript, ScheduledFee |
+| `daysheet` | `date` (required), `provider`, `op`, `include_broken` | AptNum, AptDateTime, Time, Minutes, Status, PatNum, LName, FName, Preferred, Age, ProvNum, Provider, ProvHyg (0 when none), Hygienist, OpNum, OpName, OpOrder, IsHygiene, IsNewPatient, Confirmed, Procedures, ProcDescript, ScheduledFee |
 | `daysheet_goals` | `date` (required) | ProvNum, Provider, IsHygienist, HourlyGoal, Hours, Goal, ScheduledProduction (one row per provider scheduled or with scheduled work that day) |
 | `unscheduled_treatment` | `provider`, `codes`, `min_fee`, `min_total`, `hygiene_codes`, `include_hygiene`, `patients`, `limit` | PatNum, LName, FName, ProcNum, ProcCode, Descript, ToothNum, Surf, Fee, DateTP, Priority, PatientTotal, PatientOldestDateTP, AsOf |
 | `no_future_appointment` | `last_visit_after`, `last_visit_before`, `provider`, `hygiene_codes`, `include_never_seen`, `limit` | PatNum, LName, FName, LastVisit, PlannedTotal, AsOf |

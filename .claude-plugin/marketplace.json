@@ -6,7 +6,7 @@
     {
       "name": "opendental",
       "source": "./plugin",
-      "description": "Skills for running a dental office from Claude with Open Dental. Install the Open Dental connector (opendental.mcpb) as well."
+      "description": "Skills for running a dental office from Claude with Open Dental. Install the Open Dental connector (the .mcpb file) as well."
     }
   ]
 }

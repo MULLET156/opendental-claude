@@ -39,8 +39,8 @@ jobs:
         with:
           name: opendental-install-files
           path: |
-            dist/opendental.mcpb
-            dist/opendental.plugin
+            dist/opendental-*.mcpb
+            dist/opendental-*.plugin
             dist/opendental-gateway-windows-*.zip
   docker:
     # The TrueNAS/Docker image builds, starts with a design-stage config, and answers /health.

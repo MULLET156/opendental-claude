@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.1 — 2026-11-30
+
+- **Download names carry the version** (Ryan, 2026-11-30): `opendental-0.24.1.mcpb` and `opendental-0.24.1.plugin` (was `opendental.mcpb` / `opendental.plugin`), like the gateway downloads. Claude desktop recognises the extension by what's inside, so installing a renamed file still replaces the one you have, with your settings. The self-updating connector (0.24.0) doesn't use these files, so nothing else changes.
+
 ## 0.24.0 — 2026-11-30
 
 - **The Claude connector keeps itself up to date** (Ryan, 2026-11-30): install `opendental.mcpb` once more, and after that new versions arrive by themselves. When Claude desktop starts the connector (and once a day), it checks GitHub's latest regular release, downloads the new `opendental-connector-<version>.tar.gz`, checks it against the release's `SHA256SUMS`, test-starts it, and uses it the next time Claude desktop starts. A version that won't load or fails to start twice is dropped and the one before is used; it never goes below the version installed from the file. Only GitHub is contacted, with nothing about the office. New setting **Keep this connector up to date** (on); with it off, the old "tell me about new versions" note works as before. "Check my Open Dental connection" shows the running and installed version, what's downloaded and waiting, and the last check, and checks again right then when the last check is over an hour old.

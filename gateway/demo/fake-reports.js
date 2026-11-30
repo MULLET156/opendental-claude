@@ -59,6 +59,14 @@ function primaryPlan(o, ix, patNum) {
   return { pp, sub, plan, carrier: ix.carrier.get(plan.CarrierNum) };
 }
 
+/** Whole years on a date, or null without a birthdate (only the age leaves; never the birthdate). */
+function ageOn(birthdate, onDate) {
+  if (!birthdate || birthdate < "1880-01-01") return null;
+  const [by, bm, bd] = birthdate.split("-").map(Number);
+  const [y, m, d] = onDate.split("-").map(Number);
+  return y - by - (m < bm || (m === bm && d < bd) ? 1 : 0);
+}
+
 const FAKES = {
   unscheduled_treatment(o, ix, p, today) {
     const hyg = new Set(p.include_hygiene === "true" ? [] : p.hygiene_codes || []);
@@ -196,12 +204,15 @@ const FAKES = {
           LName: pt.LName,
           FName: pt.FName,
           Preferred: pt.Preferred,
+          Age: ageOn(pt.Birthdate, day(a.AptDateTime)),
           ProvNum: a.ProvNum,
           Provider: pr ? pr.Abbr : null,
           ProvHyg: a.ProvHyg,
           Hygienist: ph ? ph.Abbr : null,
           OpNum: a.Op,
           OpName: op ? op.OpName : null,
+          OpOrder: op ? op.ItemOrder : null,
+          ProcDescript: a.ProcDescript || "",
           IsHygiene: a.IsHygiene,
           IsNewPatient: a.IsNewPatient,
           Confirmed: conf ? conf.ItemName : "",
@@ -212,6 +223,24 @@ const FAKES = {
       })
       .sort(cmp("AptDateTime", "_order", "AptNum"))
       .map(({ _order, ...r }) => r);
+  },
+
+  daysheet_goals(o, ix, p) {
+    const secs = new Map();
+    for (const s of o.schedule || []) {
+      if (s.SchedDate !== p.date || s.SchedType !== 1 || !s.ProvNum) continue;
+      const t = (x) => x.split(":").reduce((a, v) => a * 60 + Number(v), 0);
+      if (t(s.StopTime) > t(s.StartTime)) secs.set(s.ProvNum, (secs.get(s.ProvNum) || 0) + t(s.StopTime) - t(s.StartTime));
+    }
+    const prod = new Map();
+    for (const a of o.appointment) {
+      if (day(a.AptDateTime) !== p.date || ![1, 2].includes(aptStatus(a))) continue;
+      for (const pl of o.procedurelog) if (pl.AptNum === a.AptNum && [1, 2].includes(pl.ProcStatus)) prod.set(pl.ProvNum, (prod.get(pl.ProvNum) || 0) + fee(pl));
+    }
+    return o.provider
+      .filter((pv) => secs.has(pv.ProvNum) || prod.has(pv.ProvNum))
+      .sort((a, b) => a.IsSecondary - b.IsSecondary || (a.ItemOrder || 0) - (b.ItemOrder || 0) || a.ProvNum - b.ProvNum)
+      .map((pv) => ({ ProvNum: pv.ProvNum, Provider: pv.Abbr, IsHygienist: pv.IsSecondary, HourlyGoal: pv.HourlyProdGoalAmt || 0, Secs: secs.get(pv.ProvNum) || 0, ScheduledProduction: Math.round((prod.get(pv.ProvNum) || 0) * 100) / 100 }));
   },
 
   unsigned_notes(o, ix, p, today) {

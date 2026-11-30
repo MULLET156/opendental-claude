@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.0 — 2026-11-29
+
+- **New report `daysheet_goals`** (issue #19, for the Daysheet's goal cards): per provider scheduled or with scheduled work that day: `HourlyGoal` (Open Dental's provider hourly production goal), `Hours` (provider schedule), `Goal` = hourly × hours, and `ScheduledProduction`. In the `daysheet` preset.
+- **`daysheet` adds** `Age` (whole years on the appointment date; never the birthdate), `ProvNum`, `OpNum`, `OpOrder` (the operatory's order in the appointment book), `ProcDescript` and `ScheduledFee` (issue #20).
+- **`insurance_remaining` adds** `BenefitYearStart`, `AnnualMax` and `Used`, so a page can show "$932 of $2,000 left" (issue #20). The benefit year still follows the plan's renewal month.
+- The demo gateway has provider goals and a provider schedule, so both work on fake data.
+- Checked read-only on Open Dental 26.2.40 (counts only).
+
 ## 0.18.0 — 2026-11-29
 
 - **Every key is entered in the Dental Dashboard** (TDC-Office-Plan issue #70, CONTRACT §8 and §10). The gateway's side, active when the shared folder `/modules` is mounted:

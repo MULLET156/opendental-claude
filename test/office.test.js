@@ -338,7 +338,36 @@ test("direct mode runs the same post step on Open Dental's rows", async () => {
   const od = { shortQuery: async (sql) => (assert.match(sql, /FROM patplan pp/), { rows: sqlRows, truncated: false }) };
   const { rows } = await runReport(od, "insurance_remaining", {});
   // The post step works out Remaining; only the page's columns come back.
-  assert.deepEqual(rows[0], { PatNum: 1, LName: "A", FName: "B", Carrier: "C", Remaining: 749.5, IsEstimate: true, AsOf: "2026-11-16" });
+  assert.deepEqual(rows[0], { PatNum: 1, LName: "A", FName: "B", Carrier: "C", BenefitYearStart: "2026-01-01", AnnualMax: 1000, Used: 250.5, Remaining: 749.5, IsEstimate: true, AsOf: "2026-11-16" });
+});
+
+test("Daysheet requests #19 and #20: daysheet_goals, and the new daysheet columns (age, never the birthdate)", async () => {
+  const od = client("daysheet");
+  const today = new Date().toISOString().slice(0, 10);
+  const { rows: apts } = await od.runReport("daysheet", { date: today });
+  assert.ok(apts.length);
+  for (const k of ["ScheduledFee", "ProvNum", "OpNum", "OpOrder", "Age", "ProcDescript"]) assert.ok(k in apts[0], k);
+  assert.ok(!("Birthdate" in apts[0]));
+  assert.ok(apts.every((a) => a.Age === null || (Number.isInteger(a.Age) && a.Age >= 0 && a.Age < 120)));
+
+  const { rows: goals } = await od.runReport("daysheet_goals", { date: today });
+  assert.ok(goals.length);
+  assert.deepEqual(Object.keys(goals[0]), ["ProvNum", "Provider", "IsHygienist", "HourlyGoal", "Hours", "Goal", "ScheduledProduction"]);
+  const dds = goals.find((g) => g.Provider === "DDS1");
+  assert.equal(dds.IsHygienist, false);
+  assert.equal(dds.Hours, 8, "8-12 and 1-5");
+  assert.equal(dds.Goal, 5200);
+  assert.ok(goals.every((g) => g.Goal === Math.round(g.HourlyGoal * g.Hours * 100) / 100));
+  // The daysheet's goal production adds up to the day's scheduled fees.
+  const byProvProd = goals.reduce((a, g) => a + g.ScheduledProduction, 0);
+  assert.ok(byProvProd > 0);
+
+  // Direct mode: hours from seconds, goal = hourly x hours.
+  const sqlRows = [{ ProvNum: 4, Provider: "DR", IsHygienist: 0, HourlyGoal: "600.00", Secs: 27000, ScheduledProduction: "3123.456" }];
+  const direct = { shortQuery: async (sql) => (assert.match(sql, /SchedType = 1/), assert.match(sql, /HourlyProdGoalAmt/), { rows: sqlRows, truncated: false }) };
+  const { rows } = await runReport(direct, "daysheet_goals", { date: "2026-11-30" });
+  assert.deepEqual(rows, [{ ProvNum: 4, Provider: "DR", IsHygienist: false, HourlyGoal: 600, Hours: 7.5, Goal: 4500, ScheduledProduction: 3123.46 }]);
+  assert.ok(PRESETS.daysheet.reports.includes("daysheet_goals"));
 });
 
 // ------------------------------------------------------------------ demo safety and fake data

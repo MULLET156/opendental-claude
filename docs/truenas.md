@@ -30,18 +30,18 @@ The gateway's folder holds the Open Dental keys, the app keys and logs, and the 
 If your pool or a parent dataset already shows a **lock icon** in **Datasets**, it's encrypted and anything you create inside it is too. Skip to the second part.
 
 **Make an encrypted parent once** (in TrueNAS: **Datasets** → your pool → **Add Dataset**):
-- Name: `tdc-office` (the one-file install uses it as its data folder, `TDC_DATA`)
+- Name: `dental-office-suite` (the one-file install uses it as its data folder, `TDC_DATA`)
 - Dataset Preset: **Apps**
 - Under **Encryption**, untick **Inherit**, tick **Encryption**, keep **Encryption Type: Key** and the default **AES-256-GCM**, tick **Generate Key**, and **Save**.
 - Then click the new dataset → **Encryption** (or ⋮) → **Export Key** and keep the file somewhere safe that isn't on the NAS (a password manager, or a USB stick in the office safe). **Without the key, the data can't be recovered.**
 
 Why **Key** rather than **Passphrase**: with a key, the NAS unlocks the dataset by itself when it starts, so the gateway, lab sync and apps come back after a power cut. A passphrase protects even a stolen NAS, but nothing starts after a reboot until someone types it in.
 
-**Then two datasets inside it** (click `tdc-office` → **Add Dataset**, preset **Apps**, each encrypted because its parent is):
+**Then two datasets inside it** (click `dental-office-suite` → **Add Dataset**, preset **Apps**, each encrypted because its parent is):
 - `gateway`: the gateway's own settings and keys (its `/config`).
 - `module-settings`: the folder the gateway shares with the Dental Dashboard and the modules (CONTRACT §10). Make it now even if you only run the gateway; it's empty until the Dashboard is installed.
 
-These are the folders the one-file install uses too, so nothing moves later. Below, **`<pool>`** is your pool's name (like `TDCPOOL`): the paths are `/mnt/<pool>/tdc-office/gateway` and `/mnt/<pool>/tdc-office/module-settings`.
+These are the folders the one-file install uses too, so nothing moves later. Below, **`<pool>`** is your pool's name (like `TDCPOOL`): the paths are `/mnt/<pool>/dental-office-suite/gateway` and `/mnt/<pool>/dental-office-suite/module-settings`.
 
 Encryption protects data at rest. While the NAS is running, the apps see it normally, so keys, passwords and a locked room still matter.
 
@@ -50,7 +50,7 @@ Encryption protects data at rest. While the NAS is running, the apps see it norm
 Open **System → Shell** and run (one line, with your path):
 
 ```sh
-sudo docker run --rm --user 568:568 -v /mnt/<pool>/tdc-office/gateway:/config ghcr.io/mullet156/opendental-claude:latest node gateway/cli.js init /config --stage live
+sudo docker run --rm --user 568:568 -v /mnt/<pool>/dental-office-suite/gateway:/config ghcr.io/mullet156/opendental-claude:latest node gateway/cli.js init /config --stage live
 ```
 
 This writes three files in the folder:
@@ -61,7 +61,7 @@ This writes three files in the folder:
 Then fill in the Open Dental settings:
 
 ```sh
-sudo nano /mnt/<pool>/tdc-office/gateway/.env
+sudo nano /mnt/<pool>/dental-office-suite/gateway/.env
 ```
 
 ```
@@ -94,8 +94,8 @@ services:
       AUTO_UPDATE: "on"
       UPDATE_HOUR: "3"
     volumes:
-      - /mnt/<pool>/tdc-office/gateway:/config
-      - /mnt/<pool>/tdc-office/module-settings:/module-settings
+      - /mnt/<pool>/dental-office-suite/gateway:/config
+      - /mnt/<pool>/dental-office-suite/module-settings:/module-settings
 ```
 
 `AUTO_UPDATE: "on"` keeps updates on whatever the Dashboard says. Leave that line out once the Dashboard is installed, so its **Updates** page decides.
@@ -125,7 +125,7 @@ curl -H "Authorization: Bearer <numbers key>" "http://127.0.0.1:8787/v1/reports/
 **Without the Dashboard** (modules set up by hand):
 
 ```sh
-sudo cat /mnt/<pool>/tdc-office/gateway/module-keys.txt
+sudo cat /mnt/<pool>/dental-office-suite/gateway/module-keys.txt
 ```
 
 Each module app on TrueNAS gets:
@@ -138,7 +138,7 @@ Each module app on TrueNAS gets:
 Modules must use the NAS's host network to reach `127.0.0.1:8787`. Keep `module-keys.txt` until every module is set up, then delete it:
 
 ```sh
-sudo rm /mnt/<pool>/tdc-office/gateway/module-keys.txt
+sudo rm /mnt/<pool>/dental-office-suite/gateway/module-keys.txt
 ```
 
 To replace a key later (for example if one leaks), run the command in step 2 again with `--force` at the end. That makes new keys for every module, so update all the modules.
@@ -182,7 +182,7 @@ Then open `https://office.toledodentalcare.com` on your phone (off the office Wi
 
 In the one-file install, paste the token in the Dental Dashboard (**Settings → Connections**). It writes the token alone to `/module-settings/tunnel/token` (mode 600), and `tdc-office.yaml`'s tunnel container reads it with `--token-file` (CONTRACT §8). Nothing else to do.
 
-On its own, next to the gateway, save the token in a file only the apps user can read, for example `/mnt/<pool>/tdc-office/module-settings/tunnel/token` (owner 568, mode 600), and install this via YAML:
+On its own, next to the gateway, save the token in a file only the apps user can read, for example `/mnt/<pool>/dental-office-suite/module-settings/tunnel/token` (owner 568, mode 600), and install this via YAML:
 
 ```yaml
 services:
@@ -193,7 +193,7 @@ services:
     user: "568:568"
     command: tunnel --no-autoupdate run --token-file /token
     volumes:
-      - /mnt/<pool>/tdc-office/module-settings/tunnel/token:/token:ro
+      - /mnt/<pool>/dental-office-suite/module-settings/tunnel/token:/token:ro
 ```
 
 The log shows `Registered tunnel connection` and the tunnel turns **Healthy** in Cloudflare.
@@ -218,20 +218,20 @@ For this, the gateway's container needs the shared folder mounted at `/module-se
 
 **An install from before 0.18.0** (like the one above) gets this only from a newer **image**: the nightly self-update updates the gateway, but the part that watches the Dashboard's files is in the image. In TrueNAS, click **Update** on the app if it's offered. Otherwise, in the Shell, run `sudo docker pull ghcr.io/mullet156/opendental-claude:latest`, then stop and start the app.
 
-## Moving an existing gateway into `tdc-office/gateway`
+## Moving an existing gateway into `dental-office-suite/gateway`
 
 A gateway installed before these folders were set (like TDC's first one, in `APPS/opendental-gateway`) moves in about 10 minutes; the lab sync pauses while the app is stopped. This also puts it on an encrypted dataset: TrueNAS can't switch encryption on for a dataset that already exists, so the copy goes into a new one.
 
-1. Make the encrypted `tdc-office` dataset with `gateway` and `module-settings` inside it (step 1), and export the key.
+1. Make the encrypted `dental-office-suite` dataset with `gateway` and `module-settings` inside it (step 1), and export the key.
 2. **Apps** → `opendental-gateway` → **Stop**.
 3. In **System → Shell**, with your two paths:
 
    ```sh
-   sudo cp -a /mnt/OLD/PATH/opendental-gateway/. /mnt/<pool>/tdc-office/gateway/
+   sudo cp -a /mnt/OLD/PATH/opendental-gateway/. /mnt/<pool>/dental-office-suite/gateway/
    ```
 
    `-a` keeps the owner (568) and the private file permissions.
-4. **Apps** → `opendental-gateway` → **Edit**: change the `volumes` line to `/mnt/<pool>/tdc-office/gateway:/config`, add `- /mnt/<pool>/tdc-office/module-settings:/module-settings` under it, **Save**, and start it. The log shows `starting gateway v…` and the lab sync line.
+4. **Apps** → `opendental-gateway` → **Edit**: change the `volumes` line to `/mnt/<pool>/dental-office-suite/gateway:/config`, add `- /mnt/<pool>/dental-office-suite/module-settings:/module-settings` under it, **Save**, and start it. The log shows `starting gateway v…` and the lab sync line.
 5. Once it's been running fine for a day, delete the old dataset (**Datasets** → the old one → **Delete**).
 
 ## On another Docker host
@@ -239,14 +239,14 @@ A gateway installed before these folders were set (like TDC's first one, in `APP
 The same image runs on any Linux machine with Docker (or Docker Desktop on Windows or a Mac) on the office network:
 
 ```sh
-mkdir -p /srv/tdc-office/gateway /srv/tdc-office/module-settings
-sudo chown -R 568:568 /srv/tdc-office
-docker run --rm --user 568:568 -v /srv/tdc-office/gateway:/config ghcr.io/mullet156/opendental-claude:latest node gateway/cli.js init /config --stage live
+mkdir -p /srv/dental-office-suite/gateway /srv/dental-office-suite/module-settings
+sudo chown -R 568:568 /srv/dental-office-suite
+docker run --rm --user 568:568 -v /srv/dental-office-suite/gateway:/config ghcr.io/mullet156/opendental-claude:latest node gateway/cli.js init /config --stage live
 docker run -d --name opendental-gateway --network host --restart unless-stopped \
-  -v /srv/tdc-office/gateway:/config -v /srv/tdc-office/module-settings:/module-settings ghcr.io/mullet156/opendental-claude:latest
+  -v /srv/dental-office-suite/gateway:/config -v /srv/dental-office-suite/module-settings:/module-settings ghcr.io/mullet156/opendental-claude:latest
 ```
 
-Then fill in `/srv/tdc-office/gateway/.env` (step 2), or enter the keys in the Dental Dashboard. Use a folder on an encrypted disk. `--network host` keeps the gateway on the machine itself (`127.0.0.1:8787`); Docker Desktop on Windows and Mac needs host networking turned on in its settings. With the one-file install, `tdc-office.yaml` does all of this.
+Then fill in `/srv/dental-office-suite/gateway/.env` (step 2), or enter the keys in the Dental Dashboard. Use a folder on an encrypted disk. `--network host` keeps the gateway on the machine itself (`127.0.0.1:8787`); Docker Desktop on Windows and Mac needs host networking turned on in its settings. With the one-file install, `tdc-office.yaml` does all of this.
 
 ## Updates
 

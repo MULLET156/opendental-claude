@@ -15,6 +15,6 @@ services:
       AUTO_UPDATE: "on" # "off" stays on the version in the image. Leave this line out to let the Dental Dashboard decide.
       UPDATE_HOUR: "3" # checks GitHub for a new release at 3 am
     volumes:
-      - /mnt/<pool>/tdc-office/gateway:/config
+      - /mnt/<pool>/dental-office-suite/gateway:/config
       # Shared with the Dental Dashboard and the modules: Open Dental keys, module keys, status, updates.
-      - /mnt/<pool>/tdc-office/module-settings:/module-settings
+      - /mnt/<pool>/dental-office-suite/module-settings:/module-settings

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.27.1 — 2026-12-01
+
+- **Demo Open Dental, for Voice Charting (#167):** procedure default notes (`DefaultNote`) on D0120, D0150, D1110, D1120, D2391–D2393, D2740, D2950 and D7140, with blanks like `Shade ___.`; two more Auto Notes (Composite, Periodic exam) with their prompts.
+- **The demo image listens on the server itself only** (`HOST=127.0.0.1` by default, for the Installer), so it never shows up on the office network by accident. Set `HOST=0.0.0.0` deliberately to reach it from a bridged container.
+
 ## 0.27.0 — 2026-12-01
 
 Last steps of the shared demo Open Dental (issue #42).

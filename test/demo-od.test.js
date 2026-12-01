@@ -56,6 +56,10 @@ test("demo Open Dental: identifies itself, any keys work, no keys don't; plain S
   const h = await checkDemoOnly(gw, { TDC_DEMO_ONLY: "on" });
   assert.deepEqual([h.opendental, h.stage, h.fake], ["demo", "design", true]);
   await assert.rejects(od.shortQuery("SELECT COUNT(*) FROM patient"), /no database to run SQL on/);
+  // For Voice Charting: procedure default notes and Auto Notes.
+  const codes = await od.request("GET", "/procedurecodes");
+  for (const c of ["D2740", "D2391", "D1110", "D0120", "D2950"]) assert.match(codes.find((x) => x.ProcCode === c).DefaultNote, /___/, c);
+  assert.ok((await od.request("GET", "/autonotes")).length >= 4);
 });
 
 test("demo Open Dental: every report in core/reports.js answers through the real gateway, in its columns", async (t) => {

@@ -16,7 +16,9 @@ COPY package.json LICENSE ./
 COPY core/reports.js core/odclient.js ./core/
 COPY opendental-demo ./opendental-demo
 RUN rm -f opendental-demo/Dockerfile
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=30223 DEMO_DATA_DIR=/config
+# Listens on the server itself only (with --network host, as in the install). To reach it from
+# another container on a bridge network, set HOST=0.0.0.0 deliberately.
+ENV NODE_ENV=production HOST=127.0.0.1 PORT=30223 DEMO_DATA_DIR=/config
 # TrueNAS's "apps" user (CONTRACT §10); it must own the data folder.
 USER 568:568
 EXPOSE 30223

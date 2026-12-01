@@ -58,6 +58,8 @@ function createFakeApi(office) {
       return ok([
         { AutoNoteNum: 1, AutoNoteName: "Crown prep", MainText: "Crown prep #[Prompt:\"Tooth\"]. Shade [Prompt:\"Shade\"]. Temp cemented with [Prompt:\"Temp cement\"].", Category: 0 },
         { AutoNoteNum: 2, AutoNoteName: "Adult prophy", MainText: "Adult prophy. Home care: [Prompt:\"Home care\"].", Category: 0 },
+        { AutoNoteNum: 3, AutoNoteName: "Composite", MainText: "Composite #[Prompt:\"Tooth\"] [Prompt:\"Surfaces\"]. Shade [Prompt:\"Shade\"]. Etch, bond, cured. Occlusion checked.", Category: 0 },
+        { AutoNoteNum: 4, AutoNoteName: "Periodic exam", MainText: "Periodic exam. Oral cancer screening negative. Findings: [Prompt:\"Findings\"].", Category: 0 },
       ]);
     if (p === "/autonotecontrols" && M === "GET")
       return ok([
@@ -65,6 +67,8 @@ function createFakeApi(office) {
         { AutoNoteControlNum: 2, Descript: "Shade", ControlType: "OneResponse", ControlLabel: "Shade", ControlOptions: "A1\r\nA2\r\nA3\r\nB1" },
         { AutoNoteControlNum: 3, Descript: "Temp cement", ControlType: "OneResponse", ControlLabel: "Temp cement", ControlOptions: "TempBond\r\nIntegrity" },
         { AutoNoteControlNum: 4, Descript: "Home care", ControlType: "OneResponse", ControlLabel: "Home care", ControlOptions: "Good\r\nFair\r\nPoor" },
+        { AutoNoteControlNum: 5, Descript: "Surfaces", ControlType: "Text", ControlLabel: "Surfaces", ControlOptions: "" },
+        { AutoNoteControlNum: 6, Descript: "Findings", ControlType: "Text", ControlLabel: "Findings", ControlOptions: "" },
       ]);
     if ((m = p.match(/^\/providers\/(\d+)$/))) {
       const x = o.provider.find((r) => r.ProvNum === Number(m[1]));

@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { startFakeOD } = require("./fake-od");
 const { createClient, normalizeBaseUrl, guardReadOnlySql, redact, recordId, checkDate, ODError } = require("../core/odclient");
-const { buildReport, describeReports, REPORTS } = require("../core/reports");
+const { buildReport, describeReports, REPORTS, runReport, parseLabel } = require("../core/reports");
 
 const KEYS = { developerKey: "devKey123", customerKey: "custKey456" };
 
@@ -133,8 +133,25 @@ test("reports: every report builds valid read-only SQL", () => {
     if (def.check) params.patients = [1, 2];
     const sql = buildReport(name, params);
     assert.doesNotThrow(() => guardReadOnlySql(sql), name);
+    // Every report carries its label (issue #42) right after SELECT, with its checked parameters.
+    assert.match(sql, new RegExp(`^SELECT /\\* tdc-report:${name} v1 \\{`), name);
+    const label = parseLabel(sql);
+    assert.equal(label.name, name);
+    for (const [k, v] of Object.entries(params)) assert.deepEqual(label.params[k], v, `${name}.${k}`);
   }
   assert.equal(describeReports().length, Object.keys(REPORTS).length);
+});
+
+test("reports: the label reaches Open Dental through runReport, and can't close its comment", async () => {
+  let sent;
+  const od = { shortQuery: async (sql) => ((sent = sql), { rows: [{ NewPatients: 3 }] }) };
+  await runReport(od, "new_patients", { from: "2026-11-01", to: "2026-11-30" });
+  assert.deepEqual(parseLabel(sent), { name: "new_patients", version: 1, params: { from: "2026-11-01", to: "2026-11-30" } });
+  const { labelSql } = require("../core/reports");
+  const s = labelSql("x", { a: "*/ DROP TABLE patient" }, "SELECT 1");
+  assert.equal((s.match(/\*\//g) || []).length, 1);
+  assert.equal(parseLabel(s).params.a, "*/ DROP TABLE patient");
+  assert.equal(parseLabel("SELECT 1"), null);
 });
 
 test("reports: parameters are validated, never pasted raw", () => {

@@ -854,10 +854,36 @@ function rawValue(type, sql) {
   return sql;
 }
 
-/** Validate params and return the SQL for a named report. */
+/**
+ * Report label (issue #42): every report's SQL carries a comment naming the report and
+ * its checked parameters, e.g.
+ *   SELECT /* tdc-report:daysheet v1 {"date":"2026-11-16"} *\/ a.AptNum, ...
+ * Real Open Dental ignores comments; the shared demo Open Dental reads the label and
+ * answers with invented rows in the real report's columns. The parameters are the
+ * already-validated values (dates, numbers, codes), never anything else.
+ */
+const LABEL_VERSION = 1;
+function labelSql(name, raw, sql) {
+  const params = JSON.stringify(raw || {}).replace(/\*\//g, "*\\/");
+  const label = `/* tdc-report:${name} v${LABEL_VERSION} ${params} */`;
+  return /^\s*SELECT\b/i.test(sql) ? sql.replace(/^\s*SELECT\b/i, `SELECT ${label}`) : `${label} ${sql}`;
+}
+
+/** Read the label back: { name, version, params } or null. */
+function parseLabel(sql) {
+  const m = /\/\* tdc-report:([a-z0-9_]+) v(\d+) (\{.*?\}) \*\//.exec(String(sql || ""));
+  if (!m) return null;
+  try {
+    return { name: m[1], version: Number(m[2]), params: JSON.parse(m[3].replace(/\*\\\//g, "*/")) };
+  } catch {
+    return null;
+  }
+}
+
+/** Validate params and return the (labelled) SQL for a named report. */
 function buildReport(name, input = {}) {
-  const { def, values } = parseReportParams(name, input);
-  return def.sql(values);
+  const { def, values, raw } = parseReportParams(name, input);
+  return labelSql(name, raw, def.sql(values));
 }
 
 /**
@@ -870,7 +896,7 @@ async function runReport(od, name, input = {}, { limit } = {}) {
   if (od && typeof od.runReport === "function") return od.runReport(name, input, { limit });
   const { def, values, raw } = parseReportParams(name, input);
   const result =
-    od && typeof od.fakeReportRows === "function" ? await od.fakeReportRows(name, raw, { limit }) : await od.shortQuery(def.sql(values), { limit });
+    od && typeof od.fakeReportRows === "function" ? await od.fakeReportRows(name, raw, { limit }) : await od.shortQuery(labelSql(name, raw, def.sql(values)), { limit });
   let rows = def.post ? def.post(result.rows, raw) : result.rows;
   // Only the columns the pages use leave the gateway (issue #6: minimal data).
   const cols = (def.columnsFor && def.columnsFor(raw)) || def.columns;
@@ -901,6 +927,8 @@ function describeReports() {
 module.exports = {
   REPORTS,
   buildReport,
+  labelSql,
+  parseLabel,
   parseReportParams,
   runReport,
   describeReports,

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.1 — 2026-11-30
+
+Second step of the shared demo Open Dental (issue #42).
+
+- **Every report's query carries a label** right after `SELECT`: `/* tdc-report:<name> v1 {<checked parameters>} */`. Real Open Dental ignores it (checked on the office Open Dental with a harmless count); the demo Open Dental will read it and answer in the real report's columns. The parameters are only the already-checked values (dates, numbers, codes), and can't end the comment early. Core: `labelSql`, `parseLabel`. A test checks every report in `core/reports.js` has its label.
+- TDC-Office-Plan #145 (approved) settles `status.json`: `"opendental"` gains the value `"demo"`; #150 is closed.
+
 ## 0.25.0 — 2026-11-30
 
 First step of the shared demo Open Dental (issue #42, CONTRACT §1).

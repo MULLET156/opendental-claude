@@ -53,6 +53,20 @@ const MIN_DATETIME = "0001-01-01 00:00:00";
 const FIRST = ["Avery", "Blake", "Casey", "Dana", "Emery", "Finley", "Gray", "Harper", "Indy", "Jules", "Kendall", "Logan", "Morgan", "Noel", "Oakley", "Parker", "Quinn", "Riley", "Sage", "Tatum", "Umber", "Vale", "Wren", "Yael"];
 const LAST = ["Applewood", "Brightwater", "Cedarfield", "Dunmore", "Elmsworth", "Fernhill", "Glenrock", "Hollowell", "Ivywood", "Juniper", "Kestrel", "Larkspur", "Maplecrest", "Northbrook", "Oakhurst", "Pinecroft", "Quarry", "Ravensdale", "Stillwater", "Thornbury", "Underhill", "Violetta", "Willowby", "Yarrow"];
 
+// Procedure default notes (Open Dental's procedurecode.DefaultNote), for Voice Charting.
+const DEFAULT_NOTES = {
+  D0120: "Periodic exam. Findings: ___. Recommendations: ___.",
+  D0150: "Comprehensive exam. Chief complaint: ___. Findings: ___. Treatment discussed: ___.",
+  D1110: "Adult prophy. Calculus: light / moderate / heavy. Bleeding: ___. Home care: ___.",
+  D1120: "Child prophy. Fluoride: yes / no. Home care: ___.",
+  D2391: "Composite #___ ___. Shade ___. Anesthetic: ___. Etch, bond, cured. Occlusion checked.",
+  D2392: "Composite #___ ___. Shade ___. Anesthetic: ___. Etch, bond, cured. Contacts and occlusion checked.",
+  D2393: "Composite #___ ___. Shade ___. Anesthetic: ___. Etch, bond, cured. Contacts and occlusion checked.",
+  D2740: "Crown #___. Shade ___. Material: ___. Anesthetic: ___. Margins and occlusion checked. Cemented with ___.",
+  D2950: "Buildup #___. Material: ___. Anesthetic: ___.",
+  D7140: "Extraction #___. Anesthetic: ___. Post-op instructions given.",
+};
+
 const CODES = [
   // [ProcCode, Descript, Fee, TreatArea]
   ["D0120", "periodic oral evaluation", 65, "Mouth"],
@@ -138,7 +152,7 @@ function buildOffice({ today = localToday(), seed = 7 } = {}) {
       { DefNum: 503, Category: 20, ItemName: "3", ItemOrder: 2 },
       { DefNum: 504, Category: 20, ItemName: "Urgent", ItemOrder: 3 },
     ],
-    procedurecode: CODES.map(([ProcCode, Descript, Fee, TreatArea], i) => ({ CodeNum: i + 1, ProcCode, Descript, AbbrDesc: ProcCode, Fee, TreatArea, IsHygiene: /^D(01|02|03|1|49)/.test(ProcCode) ? 1 : 0 })),
+    procedurecode: CODES.map(([ProcCode, Descript, Fee, TreatArea], i) => ({ CodeNum: i + 1, ProcCode, Descript, AbbrDesc: ProcCode, Fee, TreatArea, IsHygiene: /^D(01|02|03|1|49)/.test(ProcCode) ? 1 : 0, DefaultNote: DEFAULT_NOTES[ProcCode] || "" })),
     patient: [],
     appointment: [],
     procedurelog: [],

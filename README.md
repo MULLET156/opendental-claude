@@ -148,7 +148,7 @@ To try everything without real patient data, use the cloud URL with the public t
 
 **On a Windows office server:** download **opendental-gateway-windows-&lt;version&gt;.zip** from the [latest release](https://github.com/MULLET156/opendental-claude/releases/latest), extract it and double-click **Setup.cmd** ([guide](docs/install-gateway-windows.md)).
 
-**On TrueNAS SCALE / Docker** (self-updating): see **[docs/truenas.md](docs/truenas.md)**.
+**With Docker** (recommended; self-updating; any Docker host, including TrueNAS SCALE): see **[Run the gateway with Docker](#run-it-with-docker)** below.
 
 Otherwise see **[docs/gateway.md](docs/gateway.md)**. In short:
 
@@ -171,6 +171,82 @@ curl -H "Authorization: Bearer odg_..." \
 curl -H "Authorization: Bearer odg_..." \
   "http://127.0.0.1:8787/v1/reports/production_by_provider?from=2026-11-01&to=2026-11-30"
 ```
+
+---
+
+## Run it with Docker
+
+The Open Dental gateway is published as a **Docker image**: **`ghcr.io/mullet156/opendental-claude`**. It's public, tagged `latest` and with each version (for example `:1.2.3`). It runs on any machine with Docker:
+- a Linux server;
+- a NAS (TrueNAS SCALE, Synology, Unraid and others);
+- Docker Desktop on Windows or Mac, for trying it out.
+
+> **For a practice, use the one-file install.** `tdc-office.yaml` in [TDC-Office-Installer](https://github.com/MULLET156/TDC-Office-Installer) runs the gateway, the Dental Dashboard and every module together, with an on/off switch for each module in the Dashboard. The steps below run the Open Dental gateway on its own, in the same folders, so it can join the one-file install later without moving anything.
+
+### What it needs
+
+| | |
+|---|---|
+| Image | `ghcr.io/mullet156/opendental-claude:latest` |
+| Network | `network_mode: host`. It listens only on `127.0.0.1:8787`. The Dashboard and modules on the same machine use it; nothing else can reach it. |
+| User | `568:568`, which must own its folders |
+
+**Folders** (`${TDC_DATA}` is the one data folder for the whole suite):
+
+| On the host | In the container | What's in it |
+|---|---|---|
+| `${TDC_DATA}/gateway` | `/config` | Gateway settings, app keys, and the Open Dental keys (encrypted dataset recommended) |
+| `${TDC_DATA}/module-settings` | `/module-settings` | The shared settings folder: Open Dental keys arrive from the Dashboard's setup in `gateway/inbox/`, and the gateway writes each module's key, `status.json` and `providers.json` |
+
+**Settings** (environment variables):
+
+| Variable | |
+|---|---|
+| `TZ` | Time zone, for example `America/Los_Angeles` |
+| `UPDATE_HOUR` | Hour of the nightly update check (default `3`) |
+| `AUTO_UPDATE` | Optional: `on` or `off`. Leave it out to let the Dental Dashboard decide |
+
+### With Docker Compose (any machine)
+
+1. Pick the data folder for the suite, for example `/srv/tdc-office`. Create the Open Dental gateway's folders and give them to user 568:
+   ```bash
+   sudo mkdir -p /srv/tdc-office/gateway /srv/tdc-office/module-settings
+   sudo chown -R 568:568 /srv/tdc-office
+   ```
+2. Save this as `compose.yaml`. It's the same as [`gateway/truenas/compose.yaml`](gateway/truenas/compose.yaml), with a different folder:
+   ```yaml
+   services:
+     opendental-gateway:
+       image: ghcr.io/mullet156/opendental-claude:latest
+       restart: unless-stopped
+       network_mode: host
+       user: "568:568"
+       environment:
+         TZ: America/Los_Angeles
+         UPDATE_HOUR: "3"
+       volumes:
+         - /srv/tdc-office/gateway:/config
+         - /srv/tdc-office/module-settings:/module-settings
+   ```
+3. Start it: `docker compose up -d`.
+4. Check it: `curl http://127.0.0.1:8787/health` should answer `{"ok":true,…}`. If it doesn't, `docker compose logs` shows why.
+5. Enter the Open Dental keys in the Dental Dashboard's setup (**Settings → Connections**). They go only to the gateway, and `/health` then shows the Open Dental connection as ok. Without the Dashboard, see [docs/truenas.md](docs/truenas.md) for setting the keys by hand.
+
+**Docker Desktop (Windows or Mac):** turn on host networking first (**Settings → Resources → Network → Enable host networking**), and use a folder like `C:\tdc-office` instead of `/srv/tdc-office`. This is good for trying it out. For the office, use a Linux Docker host or NAS, or wait for the Windows install.
+
+### On TrueNAS SCALE
+
+1. **Once for the whole suite:** create a dataset named `tdc-office` with preset **Apps** and **Encryption: Key** (Datasets → Add Dataset). Its path is `/mnt/<pool>/tdc-office`.
+   Then, in **System → Shell**, create this part's folders and give them to the apps user: the same `mkdir` and `chown` lines as in step 1 of the Docker Compose steps, with `/mnt/<pool>/tdc-office` in place of `/srv/tdc-office`. If you skip this, Docker creates the folders owned by the wrong user and the app can't save anything.
+2. **Apps → Discover Apps → ⋮ → Install via YAML.** Name the app, then paste [`gateway/truenas/compose.yaml`](gateway/truenas/compose.yaml) with `<pool>` replaced by your pool's name. Click **Save**.
+3. **Check it:** **Apps →** your app **→ Logs** shows it starting. In **System → Shell**, `curl http://127.0.0.1:8787/health` answers `{"ok":true,…}`.
+4. Enter the Open Dental keys in the Dental Dashboard's setup (**Settings → Connections**). They go only to the gateway, and `/health` then shows the Open Dental connection as ok. Without the Dashboard, see [docs/truenas.md](docs/truenas.md) for setting the keys by hand.
+
+Every step, with screenshots: **[docs/truenas.md](docs/truenas.md)**.
+
+### Updates
+
+Each container checks GitHub for a new release every night (`UPDATE_HOUR`, default 3 am). It checks the download, switches to it, and goes back to the last good version by itself if the new one doesn't start. In the suite, **Dashboard → Settings → Updates** can switch automatic updates off, pin a version, update now or roll back. To pin by hand, change `:latest` to a version, for example `:1.2.3`.
 
 ---
 

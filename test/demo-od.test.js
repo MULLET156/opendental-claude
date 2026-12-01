@@ -1,0 +1,125 @@
+"use strict";
+// The shared demo Open Dental (issue #42): the real gateway, connected to it, as in the office.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const http = require("node:http");
+const { startDemoOpenDental, shiftDates } = require("../opendental-demo/server");
+const { createClient } = require("../core/odclient");
+const { createGateway } = require("../gateway/app");
+const { validateConfig, hashKey } = require("../gateway/config");
+const { presetApp } = require("../gateway/presets");
+const { createDetector } = require("../gateway/detect");
+const { createGatewayClient, checkDemoOnly } = require("../core/gateway-client");
+const { REPORTS } = require("../core/reports");
+
+const TODAY = "2026-11-30";
+const KEY = "k".repeat(40);
+
+function tmp(t) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "oddemo-"));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  return d;
+}
+
+/** Demo Open Dental + the real gateway with a "dev" app (every report, reads and the chart writes). */
+async function stack(t, { dataDir = null, today = TODAY } = {}) {
+  const demo = await startDemoOpenDental({ port: 0, dataDir, today });
+  const detector = createDetector();
+  const od = createClient({ baseUrl: demo.url, developerKey: "anyDevKey", customerKey: "anyCustKey", maxRows: 5000, onResponse: (h) => detector.observe(h) });
+  const config = validateConfig({ auditLogDir: null, maxRows: 5000, apps: [presetApp("dev", "dev", hashKey(KEY))] });
+  const srv = http.createServer(createGateway({ config, od, detect: detector.value }));
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const gw = createGatewayClient({ url: `http://127.0.0.1:${srv.address().port}`, key: KEY });
+  const close = async () => {
+    srv.closeAllConnections();
+    await new Promise((r) => srv.close(r));
+    await demo.close();
+  };
+  t.after(close);
+  return { demo, od, gw, close };
+}
+
+const SAMPLE = { from: "2026-01-01", to: "2026-11-30", codes: ["D2740", "D2391"], since: "2026-01-01", date: TODAY };
+
+test("demo Open Dental: identifies itself, any keys work, no keys don't; plain SQL is refused", async (t) => {
+  const { demo, od, gw } = await stack(t);
+  const r = await fetch(`${demo.url}/tdc-demo`, { headers: { Authorization: "ODFHIR a/b" } });
+  assert.equal(r.headers.get("x-tdc-opendental"), "demo");
+  assert.deepEqual([(await r.json()).demo, r.status], [true, 200]);
+  const no = await fetch(`${demo.url}/providers`);
+  assert.equal(no.status, 401);
+  assert.equal(no.headers.get("x-tdc-opendental"), "demo");
+  await od.request("GET", "/providers");
+  const h = await checkDemoOnly(gw, { TDC_DEMO_ONLY: "on" });
+  assert.deepEqual([h.opendental, h.stage, h.fake], ["demo", "design", true]);
+  await assert.rejects(od.shortQuery("SELECT COUNT(*) FROM patient"), /no database to run SQL on/);
+});
+
+test("demo Open Dental: every report in core/reports.js answers through the real gateway, in its columns", async (t) => {
+  const { gw, od } = await stack(t);
+  await od.request("GET", "/providers");
+  for (const [name, def] of Object.entries(REPORTS)) {
+    const input = {};
+    for (const [k, s] of Object.entries(def.params)) if (s.required) input[k] = k === "patient" ? 1003 : SAMPLE[k];
+    if (def.check) input.date = TODAY;
+    const { rows } = await gw.runReport(name, input);
+    assert.ok(Array.isArray(rows), name);
+    if (def.columns) for (const row of rows) assert.deepEqual(Object.keys(row), (def.columnsFor && def.columnsFor(input)) || def.columns, name);
+  }
+  // A few that must not be empty, so pages have something to show.
+  for (const name of ["daysheet", "production_by_month", "collections_by_month", "ar_aging", "outstanding_claims", "recall_overdue", "lab_cases_open", "unscheduled_treatment", "new_patients"]) {
+    const def = REPORTS[name];
+    const input = {};
+    for (const [k, s] of Object.entries(def.params)) if (s.required) input[k] = SAMPLE[k];
+    assert.ok((await gw.runReport(name, input)).rows.length > 0, `${name} has rows`);
+  }
+  const np = (await gw.runReport("new_patients", { from: "2025-12-01", to: "2026-11-30" })).rows[0];
+  assert.ok(np.NewPatients >= 10, "about two years of new patients");
+  const months = (await gw.runReport("collections_by_month", { from: "2024-12-01", to: "2026-11-30" })).rows;
+  assert.ok(months.length >= 23, "about 24 months of collections");
+});
+
+test("demo Open Dental: writes are kept across a restart, and Reset puts it back", async (t) => {
+  const dataDir = tmp(t);
+  let s = await stack(t, { dataDir });
+  const before = await s.od.request("GET", "/patientnotes/1003");
+  await s.od.request("PUT", "/patientnotes/1003", { body: { Treatment: "Demo plan: crown #30 (invented)" } });
+  await s.close();
+
+  s = await stack(t, { dataDir });
+  assert.equal((await s.od.request("GET", "/patientnotes/1003")).Treatment, "Demo plan: crown #30 (invented)");
+  assert.ok(fs.existsSync(path.join(dataDir, "demo-state.json")));
+
+  await s.od.request("POST", "/tdc-demo/reset", { body: {} });
+  assert.equal((await s.od.request("GET", "/patientnotes/1003")).Treatment, before.Treatment);
+});
+
+test("demo Open Dental: moves with the calendar by whole weeks, keeping what was written", async (t) => {
+  const dataDir = tmp(t);
+  let s = await stack(t, { dataDir, today: TODAY });
+  await s.od.request("PUT", "/patientnotes/1003", { body: { Treatment: "kept" } });
+  const firstAppt = s.demo.demo.office().appointment[0].AptDateTime;
+  await s.close();
+
+  s = await stack(t, { dataDir, today: "2026-12-17" }); // 17 days later: shifted 14
+  const o = s.demo.demo.office();
+  assert.equal(o.today, "2026-12-17");
+  assert.equal(o.appointment[0].AptDateTime.slice(0, 10), require("../opendental-demo/fake-office").addDays(firstAppt.slice(0, 10), 14));
+  assert.equal((await s.od.request("GET", "/patientnotes/1003")).Treatment, "kept");
+  assert.ok((await s.gw.runReport("daysheet", { date: "2026-12-17" })).rows.length >= 1, "today still has a schedule");
+  await s.close();
+
+  // Nothing written: simply today's practice, with a full day.
+  const fresh = tmp(t);
+  s = await stack(t, { dataDir: fresh, today: TODAY });
+  await s.od.request("GET", "/providers");
+  await s.close();
+  s = await stack(t, { dataDir: fresh, today: "2026-12-17" });
+  assert.ok((await s.gw.runReport("daysheet", { date: "2026-12-17" })).rows.length >= 10);
+
+  const x = shiftDates({ Birthdate: "1980-01-01", AptDateTime: "2026-01-01 08:00:00", DateTimeRecd: "0001-01-01 00:00:00" }, 7);
+  assert.deepEqual(x, { Birthdate: "1980-01-01", AptDateTime: "2026-01-08 08:00:00", DateTimeRecd: "0001-01-01 00:00:00" });
+});

@@ -753,6 +753,51 @@ function addHistory(o, { today, seed, code, appt, proc, pats }) {
     o.recall.push({ RecallNum: n.recall++, PatNum: p.PatNum, RecallTypeNum: perio ? 2 : 1, DateDue: addMonths(last, perio ? 3 : 6), DatePrevious: last, DateScheduled: next || MIN_DATE, IsDisabled: o.recall.length === 7 ? 1 : 0, RecallInterval: perio ? "3m" : "6m" });
   }
 
+  // ---- insurance details for the Insurance module (issue #55): carrier contact and payer
+  // IDs, coverage categories, coinsurance and deductibles, a code group, deductibles met,
+  // and a few "Benefits verified" notes. All invented.
+  const CONTACT = {
+    1: { ElectID: "00001", Phone: "(800) 555-0101", Address: "100 Example Way", City: "Portland", State: "OR", Zip: "97201" },
+    2: { ElectID: "00002", Phone: "(800) 555-0102", Address: "200 Sample St", City: "Salem", State: "OR", Zip: "97301" },
+    3: { ElectID: "00003", Phone: "(800) 555-0103", Address: "300 Demo Blvd", City: "Eugene", State: "OR", Zip: "97401" },
+    4: { ElectID: "00004", Phone: "(800) 555-0104", Address: "400 Test Ave", City: "Bend", State: "OR", Zip: "97701" },
+    5: { ElectID: "", Phone: "(800) 555-0105", Address: "", City: "", State: "", Zip: "" },
+  };
+  for (const c of o.carrier) Object.assign(c, CONTACT[c.CarrierNum] || {});
+  for (const ip of o.insplan) ip.PlanNote = ip.PlanNote || (ip.PlanNum === 3 ? "Benefit year starts July 1 (invented note)." : "");
+  for (const s of o.inssub) s.DateTerm = s.DateTerm || MIN_DATE;
+  for (const pp of o.patplan) pp.PatID = pp.PatID || "";
+  o.covcat = [
+    { CovCatNum: 1, Description: "Diagnostic", EbenefitCat: 4, CatOrder: 0 },
+    { CovCatNum: 2, Description: "Preventive", EbenefitCat: 12, CatOrder: 1 },
+    { CovCatNum: 3, Description: "Restorative", EbenefitCat: 13, CatOrder: 2 },
+    { CovCatNum: 4, Description: "Endo", EbenefitCat: 5, CatOrder: 3 },
+    { CovCatNum: 5, Description: "Crowns", EbenefitCat: 3, CatOrder: 4 },
+    { CovCatNum: 6, Description: "Implants", EbenefitCat: 7, CatOrder: 5 },
+  ];
+  o.codegroup = [{ CodeGroupNum: 1, GroupName: "BWs", ProcCodes: "D0272,D0274" }];
+  let bn = Math.max(0, ...o.benefit.map((b) => b.BenefitNum)) + 1;
+  const pct = { 1: [100, 100, 80, 80, 50, 0], 2: [100, 100, 70, 50, 50, 50], 3: [100, 100, 80, 80, 60, 0], 4: [100, 100, 80, 80, 50, 50], 5: [100, 80, 60, 50, 50, 0] };
+  for (const [PlanNum, list] of Object.entries(pct)) {
+    list.forEach((Percent, i) => o.benefit.push({ BenefitNum: bn++, PlanNum: Number(PlanNum), PatPlanNum: 0, CovCatNum: i + 1, BenefitType: 1, Percent, MonetaryAmt: -1, TimePeriod: 0, QuantityQualifier: 0, Quantity: 0, CodeNum: 0, CodeGroupNum: 0, CoverageLevel: 0 }));
+    o.benefit.push({ BenefitNum: bn++, PlanNum: Number(PlanNum), PatPlanNum: 0, CovCatNum: 0, BenefitType: 2, Percent: -1, MonetaryAmt: PlanNum === "2" ? 75 : 50, TimePeriod: PlanNum === "3" ? 1 : 2, QuantityQualifier: 0, Quantity: 0, CodeNum: 0, CodeGroupNum: 0, CoverageLevel: 1 });
+  }
+  o.benefit.push({ BenefitNum: bn++, PlanNum: 1, PatPlanNum: 0, CovCatNum: 0, BenefitType: 5, Percent: -1, MonetaryAmt: -1, TimePeriod: 1, QuantityQualifier: 1, Quantity: 1, CodeNum: 0, CodeGroupNum: 1, CoverageLevel: 0 });
+  // Deductibles applied: the first received claim of each benefit year takes the deductible.
+  const dedDone = new Set();
+  for (const cp of o.claimproc.slice().sort((a, b) => (a.ProcDate < b.ProcDate ? -1 : 1))) {
+    cp.DedApplied = cp.DedApplied || 0;
+    const k = `${cp.InsSubNum}|${yearOf(cp.PlanNum, cp.ProcDate)}`;
+    if (cp.Status === 1 && !dedDone.has(k) && cp.InsPayAmt > 0) {
+      dedDone.add(k);
+      cp.DedApplied = 50;
+    }
+  }
+  let cn = Math.max(0, ...o.commlog.map((c) => c.CommlogNum || 0), 300000) + 1;
+  for (const pp of o.patplan.filter((x) => x.Ordinal === 1).slice(0, 6)) {
+    o.commlog.push({ CommlogNum: cn++, PatNum: pp.PatNum, CommDateTime: `${addDays(today, -int(5, 200))} 10:15:00`, CommType: 0, Mode_: 2, SentOrReceived: 0, Note: "Benefits verified with the carrier (invented). Max and deductible as on file.", UserNum: 0 });
+  }
+
   // ---- past lab cases for the crowns of the last year, each with its seat appointment
   const crowns = work.filter((pl) => ["D2740", "D6058"].includes(codeOf(pl)) && pl.ProcDate >= addDays(today, -365)).sort((a, b) => (a.ProcDate < b.ProcDate ? -1 : 1));
   for (const [i, pl] of crowns.entries()) {

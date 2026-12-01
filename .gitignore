@@ -9,3 +9,4 @@ gateway.config.json
 *.pem
 *.key
 .DS_Store
+demo-data/

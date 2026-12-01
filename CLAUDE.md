@@ -7,7 +7,8 @@
 - No dependencies: plain Node.js 20+, built-in modules only.
 - No real patient data anywhere (code, tests, issues, logs).
 - Change tools must be marked as changes (`readOnlyHint: false`), refuse to run unless their setting is on ("Allow schedule changes" → `allowWrites`, "Allow chart changes" → `allowChartChanges`), validate every input, and check targets belong to the named patient. Never sign notes or plans.
-- New reports go in `core/reports.js` with typed parameters; never paste caller input into SQL.
+- New reports go in `core/reports.js` with typed parameters; never paste caller input into SQL. Every report also gets a demo answer in `opendental-demo/fake-reports.js` (a test checks it).
+- Build and test against the demo Open Dental (`npm run demo`), never the office one; only invented data in `opendental-demo/`.
 - Keep one version number in `package.json`, `extension/manifest.json` and `plugin/.claude-plugin/plugin.json`. Add a `CHANGELOG.md` entry for every release. When adding connector tools, list them in `extension/manifest.json` `tools` too (a test checks this).
 
 ## Branches, pull requests and merging
@@ -28,4 +29,4 @@
 ## Layout
 
 - `core/` shared client and safety checks (`odclient.js`), reports, Claude tools (`tools.js` schedule/patients/reports, `clinical-tools.js` chart notes, treatment planning, procedure status and tooth chart, `lab-tools.js` lab cases), MCP protocol.
-- `extension/` Claude desktop extension; `plugin/` Claude skills; `gateway/` app API gateway; `test/` tests with a fake Open Dental server (`test/fake-od.js`).
+- `extension/` Claude desktop extension; `plugin/` Claude skills; `gateway/` app API gateway; `opendental-demo/` the demo Open Dental (its own image, `ghcr.io/mullet156/opendental-demo`); `test/` tests with a small fake Open Dental (`test/fake-od.js`) and the demo.

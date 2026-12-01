@@ -1,54 +1,56 @@
 # TDC Office: the gateway for the office web apps
 
-This is how the TDC Office modules (Daysheet, Treatment Finder, Voice Charting, Practice Numbers) reach Open Dental. The overall plan is in [TDC-Office-Plan](https://github.com/MULLET156/TDC-Office-Plan). This page covers this repo's part: the **demo gateway** with fake data, **gateway mode** for the shared `core/` code, **reports**, and **sync-core**.
+This is how the TDC Office modules (Daysheet, Treatment Finder, Voice Charting, Practice Numbers, Lab Tracker) reach Open Dental. The overall plan is in [TDC-Office-Plan](https://github.com/MULLET156/TDC-Office-Plan). This page covers this repo's part: the **demo Open Dental**, **gateway mode** for the shared `core/` code, **reports**, and **sync-core**.
 
 ```
- building and testing (laptop)  module ──► demo gateway ──► fake office                      /health "stage":"design", "fake":true
- in the office (TrueNAS)        module ──► gateway (127.0.0.1:8787) ──► the office's Open Dental     "stage":"live",   "fake":false
+ building and testing     module ──► gateway ──► demo Open Dental (opendental-demo, invented practice)   /health "opendental":"demo"
+ in the office (TrueNAS)  module ──► gateway ──► the office's Open Dental                               /health "opendental":"real"
+                                                 (or the demo, when the Dashboard chooses it)
 ```
 
-The same module code runs everywhere. Only its settings change (`TDC_STAGE`, `GATEWAY_URL`, `GATEWAY_KEY`). A module checks that the gateway's `/health` `"stage"` matches `TDC_STAGE` (`checkStage()`, at startup and every 5 minutes) and stops serving patient pages if it doesn't. The office apps and the live gateway run on the office TrueNAS box, inside the office ([truenas.md](truenas.md), Ryan 2026-11-27); outside use goes only through the Dashboard behind a Cloudflare Access sign-in. A gateway's stage is set in its config (`"stage": "design"`, or `STAGE=design` in the Windows setup's `settings.txt`); unset means live.
+The same module code and the same gateway run everywhere; only what the gateway is connected to changes. **The gateway works out demo or real by itself** (the demo marks every answer `X-TDC-OpenDental: demo`); nobody types it. On laptops, in tests and in CI a module runs with `TDC_DEMO_ONLY=on`: `checkDemoOnly()` (at startup and every 5 minutes) then refuses to serve patient pages unless the gateway says `"demo"`. In the office `TDC_DEMO_ONLY` is unset, and the Dashboard shows a **Demo data** badge whenever the gateway is on the demo (TDC-Office-Plan CONTRACT §1). The office apps and the gateway run on the office TrueNAS box ([truenas.md](truenas.md)); outside use goes only through the Dashboard behind a Cloudflare Access sign-in.
 
-## The demo gateway (fake data)
+## The demo Open Dental
 
-It's the real gateway code in front of a made-up dental office: 48 invented patients (names like "Dana Applewood", phone numbers 555-01xx, emails @example.com), a full schedule **today** and for the next three weeks, past visits, planned treatment, insurance plans with annual maximums and x-ray frequency limits, insurance used this year, unsigned notes and lab cases. Dates move with the calendar, so there's always a schedule for today, even on a weekend.
+One invented practice that answers like Open Dental's API Service: about 75 patients (names like "Dana Applewood", phones 555-01xx/02xx, emails @example.com), a full schedule **today** and the next three weeks, planned treatment, insurance plans and benefits, x-ray history, lab cases, three providers, and two years of production, claims, payments, adjustments, balances and recalls. **Every report** has an answer, in the real report's columns. Writes (notes, plans, priorities, procedure status, tooth chart, lab cases) work and are kept until a reset. Details: [opendental-demo/README.md](../opendental-demo/README.md).
 
-- It **never talks to real Open Dental.** Its "Open Dental" is a fake one it starts itself, and it refuses to start if Open Dental keys are in its settings.
-- Writes from Voice Charting (planning procedures, priorities, notes) work and show up in the reports. Everything starts over each day, and whenever the demo restarts.
-- Each module has its own key and only the permissions it needs (`gateway/presets.js`).
+- **In the office** it's the Docker image `ghcr.io/mullet156/opendental-demo` (port 30223), part of the one-file install; the Dashboard's **Try it with the demo database** points the gateway at it, and **Reset demo data** starts it over.
+- **On the computer where you build a module** it's one command, below.
 
-### Try it on your Windows computer
+### Run it on your own computer (Windows)
 
 You need Node.js 20 or newer (`node -v` in a terminal to check). Get it from [nodejs.org](https://nodejs.org) if needed.
 
 1. Download this repository: on GitHub, **Code → Download ZIP**, then right-click the zip → **Extract All**. (Or `git clone https://github.com/MULLET156/opendental-claude.git`.)
-2. In the extracted folder, double-click **start-demo.cmd**.
-   (Or in a terminal in that folder: `npm run dev`.)
+2. In the extracted folder, double-click **start-demo.cmd**. (Or in a terminal in that folder: `npm run demo`.)
 3. A window opens and shows something like:
 
    ```
-   Demo gateway with FAKE DATA running at http://127.0.0.1:8787  (this computer only)
-   Test keys (fake data only; never use them anywhere else):
+   The DEMO Open Dental (an invented practice, no real patients) and the gateway are running
+   on this computer only.
+     Gateway:            http://127.0.0.1:8787   (its /health says "opendental": "demo")
+     Demo Open Dental:   http://127.0.0.1:30223/api/v1
+   Test keys (open only this demo; never use them anywhere else):
      daysheet  odg_test_daysheet_key_0001
      ...
    ```
 
-4. Open **http://127.0.0.1:8787/health** in your browser. You should see `"stage":"design"` and `"fake":true`.
+4. Open **http://127.0.0.1:8787/health** in your browser. You should see `"opendental":"demo"`.
 5. Leave the window open while you try a module. Close it (or press Ctrl+C) to stop.
 
-To fix "today" to a date: `npm run dev -- --today 2026-11-16`. For another port: `--port 8788`.
-
-The demo gateway runs on your own computer only (the Hostinger copy was removed on 2026-11-25). Real data stays in the office: the modules get it from the gateway on TrueNAS ([truenas.md](truenas.md)).
+It's the **real gateway** in front of the demo, connected the same way as in the office. Each module has its own test key with only the permissions it needs (`gateway/presets.js`). What you write is kept in the `demo-data` folder; `npm run demo -- --fresh` starts over. To fix "today": `--today 2026-11-16`. Other ports: `--port 8788 --od-port 30224`.
 
 ## For module agents
 
 ### Settings
 
 ```
-TDC_STAGE=design
-GATEWAY_URL=http://127.0.0.1:8787        # npm run dev here, and the gateway on TrueNAS in the office
-GATEWAY_KEY=odg_test_daysheet_key_0001  # npm run dev test key; on TrueNAS, the key from module-keys.txt
+TDC_DEMO_ONLY=on                         # laptops, tests, CI (leave it unset in the office)
+GATEWAY_URL=http://127.0.0.1:8787        # npm run demo here, and the gateway on TrueNAS in the office
+GATEWAY_KEY=odg_test_daysheet_key_0001  # npm run demo test key; in the office, the key the Dashboard gives the module
 ```
+
+`TDC_STAGE` is retired. During the switch-over `TDC_STAGE=design` still counts as `TDC_DEMO_ONLY=on`, and `live` as unset.
 
 ### Get the shared code
 
@@ -66,11 +68,11 @@ It replaces `vendor/opendental-core/` with `core/` from that version and writes 
 
 ```js
 const { createClient } = require("./vendor/opendental-core/odclient");
-const { checkStage } = require("./vendor/opendental-core/gateway-client");
+const { checkDemoOnly } = require("./vendor/opendental-core/gateway-client");
 const { runReport } = require("./vendor/opendental-core/reports");
 
 const od = createClient({ gatewayUrl: process.env.GATEWAY_URL, gatewayKey: process.env.GATEWAY_KEY });
-await checkStage(od, process.env.TDC_STAGE);   // at startup and every 5 minutes: the gateway's stage must match
+const h = await checkDemoOnly(od, process.env);  // at startup and every 5 minutes; h.opendental is "demo" or "real"
 
 const { rows } = await runReport(od, "daysheet", { date: "2026-11-16" });   // or od.runReport(...)
 const patient = await od.request("GET", "/patients/1001");                   // Open Dental API, through the gateway
@@ -115,7 +117,7 @@ Run with `POST /v1/reports/<name>` and a JSON body `{"params": {...}}` (or `GET`
 
 ### Practice Numbers reports
 
-These come from the **office Open Dental** through the gateway on TrueNAS ([truenas.md](truenas.md)); there is no fake data for most of them. A key with `"patientNames": "initials"` gets patients as LName and FInitial only (no PatNum, birthdate or contact details); `GET /v1/reports` shows the columns a key gets. The fake demo gateway answers only `production_by_provider`, `production_by_day`, `production_by_month`, `scheduled_production` and `new_patients`, and says so (501) for the rest. All take `from` and `to` (`yyyy-MM-dd`) unless noted.
+These come from the **office Open Dental** through the gateway on TrueNAS ([truenas.md](truenas.md)), and from the demo Open Dental when building. A key with `"patientNames": "initials"` gets patients as LName and FInitial only (no PatNum, birthdate or contact details); `GET /v1/reports` shows the columns a key gets. All take `from` and `to` (`yyyy-MM-dd`) unless noted.
 
 | Report | Other parameters | Each row |
 |---|---|---|

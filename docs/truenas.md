@@ -15,7 +15,7 @@ Office browsers ──► Dashboard (TrueNAS :3443) ◄── Cloudflare Tunnel 
 ```
 
 - This is the **live stage** of the plan (CONTRACT.md §1): patients are shown in full, so **nothing leaves the office** and nothing outside the NAS can reach the gateway. It listens only on the NAS itself (`127.0.0.1`).
-- Every request needs that module's key, and each key can only do what its module needs. `/health` says `"stage": "live"`; the modules run with `TDC_STAGE=live`.
+- Every request needs that module's key, and each key can only do what its module needs. `/health` says `"opendental": "real"` (or `"demo"` when the Dashboard chose the demo Open Dental); the modules run without `TDC_DEMO_ONLY`.
 - **Never point a tunnel at the gateway.** Outside use goes only through the Dashboard, behind a Cloudflare Access sign-in ([below](#using-it-from-outside-the-office)).
 - The **lab tracker sync** keeps running on the Open Dental PC's gateway for now. It can move here later.
 
@@ -132,7 +132,6 @@ Each module app on TrueNAS gets:
 
 | Name | Value |
 |---|---|
-| `TDC_STAGE` | `live` |
 | `GATEWAY_URL` | `http://127.0.0.1:8787` |
 | `GATEWAY_KEY` | that module's key from `module-keys.txt` |
 
@@ -273,7 +272,7 @@ To stay on one version, set `AUTO_UPDATE` to `"off"` in the app's YAML. To roll 
 | App log: `Set OD_DEVELOPER_KEY and OD_CUSTOMER_KEY` | Fill in `.env` (step 2), then restart the app. |
 | App log: `Could not reach Open Dental at …` | Check `OD_BASE_URL`, that the Open Dental API Service is running, and the firewall rule on the Open Dental PC. |
 | TrueNAS can't download the image | Make the GitHub package public (step 3). |
-| A module says the stage doesn't match | `/health` must say `"stage":"live"` and the module `TDC_STAGE=live`. |
+| A module refuses to show patients ("TDC_DEMO_ONLY is on") | Remove `TDC_DEMO_ONLY` (and any old `TDC_STAGE=design`) from the module's settings in the office. |
 | `Too many wrong app keys from this address` | A module is using an old or mistyped key. That address waits 15 minutes; fix the key in that module. |
 | App log: `update check failed` | Usually a temporary GitHub problem; it tries again the next day. The running version keeps working. |
 | Outside address shows a Cloudflare error (502, 1033) | Check the tunnel is **Healthy**, the route points to `https://127.0.0.1:3443` with No TLS Verify, and the Dashboard is running. |

@@ -298,6 +298,13 @@ function createClient(opts = {}) {
         );
       }
 
+      // Lets the gateway tell the demo Open Dental from a real one (X-TDC-OpenDental: demo).
+      if (typeof opts.onResponse === "function" && res.status < 500) {
+        try {
+          opts.onResponse(res.headers, res.status);
+        } catch {}
+      }
+
       if (res.status >= 300 && res.status < 400) {
         throw new ODError(`Open Dental answered with a redirect (${res.status}); check the API URL.`, { status: res.status, code: "redirect" });
       }

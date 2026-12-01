@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.25.0 — 2026-11-30
+
+First step of the shared demo Open Dental (issue #42, CONTRACT §1).
+
+- **The gateway tells demo from real by itself.** `/health` now says `"opendental": "demo" | "real" | "not-set"`. The shared demo Open Dental (`opendental-demo`, coming next) marks every answer with the header `X-TDC-OpenDental: demo`; a real Open Dental never does. The gateway reads it from every Open Dental answer, and asks for the provider list (no patient data) at start and every 5 minutes when nothing else has. It starts at `"not-set"` and restarts whenever its Open Dental settings change, so it can't keep an old answer. Nobody can set it by hand.
+- `"stage"` and `"fake"` follow from it during the switch-over: demo → `"design"`, `true`; real → `"live"`, `false`. The old demo gateway says `"demo"`.
+- **Shared core: `checkDemoOnly(client, process.env)`**, the CONTRACT §1 check: with `TDC_DEMO_ONLY=on` it refuses unless the gateway says `"demo"`. `TDC_STAGE=design` still counts as `TDC_DEMO_ONLY=on`, and `live` as unset. `checkStage` stays as the old name (now the same check; `"live"` no longer refuses the demo, per the contract). Older gateways without `"opendental"` are read from `stage`/`fake`. Modules: `node scripts/sync-core.js 0.25.0`.
+- Not yet: `status.json`'s demo/real field waits on the contract question in TDC-Office-Plan #150 (its `"opendental"` already holds the connection test).
+
 ## 0.24.1 — 2026-11-30
 
 - **Download names carry the version** (Ryan, 2026-11-30): `opendental-0.24.1.mcpb` and `opendental-0.24.1.plugin` (was `opendental.mcpb` / `opendental.plugin`), like the gateway downloads. Claude desktop recognises the extension by what's inside, so installing a renamed file still replaces the one you have, with your settings. The self-updating connector (0.24.0) doesn't use these files, so nothing else changes.

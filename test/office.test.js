@@ -12,7 +12,8 @@ const zlib = require("node:zlib");
 const { execFileSync, spawnSync } = require("node:child_process");
 
 const { createClient, ODError } = require("../core/odclient");
-const { createGatewayClient, normalizeGatewayUrl, checkStage } = require("../core/gateway-client");
+const { createGatewayClient, normalizeGatewayUrl, checkStage, checkDemoOnly, demoOnlyFromEnv, openDentalOf } = require("../core/gateway-client");
+const { createDetector } = require("../gateway/detect");
 const { REPORTS, runReport, parseReportParams, xrayRow, DEFAULT_HYGIENE_CODES } = require("../core/reports");
 const { buildClinicalTools } = require("../core/clinical-tools");
 const { startDemoGateway, TEST_KEYS } = require("../gateway/demo/demo-gateway");
@@ -68,39 +69,72 @@ test("gateway mode: same client interface, through the gateway, key never in err
   await assert.rejects(createGatewayClient({ url: "http://127.0.0.1:1", key: "x".repeat(20) }).request("GET", "/providers"), /Could not reach the Open Dental gateway/);
 });
 
-test("stage check: modules follow the gateway's \"stage\"; unset means live", async () => {
+test("demo/real check: TDC_DEMO_ONLY needs a gateway that says demo; TDC_STAGE still works", async () => {
+  // The old demo gateway counts as the demo.
   const h = await client("daysheet").health();
-  assert.deepEqual([h.stage, h.fake], ["design", true]);
-  assert.equal((await checkStage(client("daysheet"), "design")).stage, "design");
-  await assert.rejects(checkStage(client("daysheet"), "live"), /says stage "design"/);
+  assert.deepEqual([h.opendental, h.stage, h.fake], ["demo", "design", true]);
+  assert.equal((await checkDemoOnly(client("daysheet"), { TDC_DEMO_ONLY: "on" })).opendental, "demo");
+  assert.equal((await checkStage(client("daysheet"), "design")).opendental, "demo");
+  assert.equal((await checkStage(client("daysheet"), { TDC_STAGE: "live" })).opendental, "demo"); // live = unset: anything goes
   await assert.rejects(checkStage(client("daysheet"), "prod"), /TDC_STAGE/);
+  assert.throws(() => demoOnlyFromEnv({ TDC_DEMO_ONLY: "maybe" }), /TDC_DEMO_ONLY/);
+  assert.equal(demoOnlyFromEnv({ TDC_DEMO_ONLY: "off", TDC_STAGE: "design" }), false);
+  assert.equal(demoOnlyFromEnv({ TDC_STAGE: "design" }), true);
+  assert.equal(demoOnlyFromEnv({}), false);
+  // Gateways before 0.25.0 have no "opendental".
+  assert.equal(openDentalOf({ stage: "live", fake: false }), "real");
+  assert.equal(openDentalOf({ stage: "design" }), "demo");
+  assert.equal(openDentalOf({}), "not-set");
   assert.throws(() => validateConfig({ apps: [], stage: "demo" }, { requireApps: false }), /stage must be/);
 
-  const od = await startFakeOD();
   const http = require("node:http");
-  const start = async (extra) => {
-    const real = createGateway({ config: validateConfig({ apps: [{ name: "a", keyHash: hashKey("k".repeat(30)), allow: [] }], auditLogDir: null, ...extra }), od: createClient({ baseUrl: od.url, developerKey: "dev1", customerKey: "cust1" }) });
-    const srv = http.createServer(real);
+  const realOD = await startFakeOD();
+  const demoOD = await startFakeOD({ demo: true });
+  const start = async (od, extra = {}) => {
+    const detector = createDetector();
+    const c = createClient({ baseUrl: od.url, developerKey: "dev1", customerKey: "cust1", onResponse: (hd) => detector.observe(hd) });
+    const gw = createGateway({ config: validateConfig({ apps: [{ name: "a", keyHash: hashKey("k".repeat(30)), allow: [{ methods: ["GET"], paths: ["/providers"] }] }], auditLogDir: null, ...extra }), od: c, detect: detector.value });
+    const srv = http.createServer(gw);
     await new Promise((r) => srv.listen(0, "127.0.0.1", r));
-    return { srv, gw: createGatewayClient({ url: `http://127.0.0.1:${srv.address().port}`, key: "k".repeat(30) }) };
+    return { srv, c, gw: createGatewayClient({ url: `http://127.0.0.1:${srv.address().port}`, key: "k".repeat(30) }) };
   };
-  const live = await start({});
-  const design = await start({ stage: "design" });
+  const real = await start(realOD, { stage: "design" }); // a stage typed by hand doesn't matter once detected
+  const demo = await start(demoOD);
   try {
-    // The real gateway: live unless set; never fake.
-    assert.deepEqual([(await live.gw.health()).stage, (await live.gw.health()).fake], ["live", false]);
-    await assert.rejects(checkStage(live.gw, "design"), /Refusing to serve patient pages/);
-    assert.equal((await checkStage(live.gw, "live")).stage, "live");
-    // The office gateway serving the Open Dental demo database in the design stage.
-    const dh = await checkStage(design.gw, "design");
-    assert.deepEqual([dh.stage, dh.fake], ["design", false]);
-    await assert.rejects(checkStage(design.gw, "live"), /says stage "design"/);
-    assert.deepEqual(Object.keys(dh).sort(), ["fake", "ok", "service", "stage", "version"]); // nothing sensitive
+    // Not reached yet: "not-set", and a demo-only module refuses.
+    assert.equal((await real.gw.health()).opendental, "not-set");
+    await assert.rejects(checkDemoOnly(real.gw, { TDC_DEMO_ONLY: "on" }), /says its Open Dental is "not-set"/);
+    await real.gw.request("GET", "/providers");
+    await demo.c.request("GET", "/providers");
+
+    const rh = await real.gw.health();
+    assert.deepEqual([rh.opendental, rh.stage, rh.fake], ["real", "live", false]);
+    await assert.rejects(checkDemoOnly(real.gw, { TDC_DEMO_ONLY: "on" }), /Refusing to serve patient pages/);
+    await assert.rejects(checkStage(real.gw, "design"), /Refusing to serve patient pages/);
+    assert.equal((await checkDemoOnly(real.gw, {})).opendental, "real");
+
+    const dh = await checkDemoOnly(demo.gw, { TDC_DEMO_ONLY: "on" });
+    assert.deepEqual([dh.opendental, dh.stage, dh.fake, dh.demoOnly], ["demo", "design", true, true]);
+    assert.deepEqual(Object.keys(await demo.gw.health()).sort(), ["fake", "ok", "opendental", "service", "stage", "version"]); // nothing sensitive
   } finally {
-    live.srv.close();
-    design.srv.close();
-    await od.close();
+    real.srv.close();
+    demo.srv.close();
+    await realOD.close();
+    await demoOD.close();
   }
+});
+
+test("detector: the header decides; an error answer from the demo still says demo", () => {
+  let t = 0;
+  const d = createDetector({ now: () => t });
+  assert.equal(d.value(), "not-set");
+  t = 5;
+  d.observe(new Headers({ "X-TDC-OpenDental": "demo" }));
+  assert.deepEqual([d.value(), d.lastSeenAt()], ["demo", 5]);
+  d.observe(new Headers({}));
+  assert.equal(d.value(), "real");
+  d.observe({ "x-tdc-opendental": " Demo " });
+  assert.equal(d.value(), "demo");
 });
 
 test("demo gateway starts where the host takes over listen() (Hostinger/LiteSpeed, issue #5)", async () => {

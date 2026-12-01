@@ -17,6 +17,7 @@ const path = require("node:path");
 const { createClient } = require("../core/odclient");
 const { loadConfig, loadEnvFile, ConfigError } = require("./config");
 const { createGateway } = require("./app");
+const { createDetector, startProbe } = require("./detect");
 const { startLabSync } = require("./lab-sync");
 const { version } = require("../package.json");
 
@@ -68,9 +69,11 @@ function main() {
   if (process.env.GATEWAY_PORT) config.listen.port = Number(process.env.GATEWAY_PORT);
   if (process.env.GATEWAY_HOST) config.listen.host = process.env.GATEWAY_HOST;
 
+  const detector = createDetector();
   let od;
   try {
     od = createClient({
+      onResponse: (headers) => detector.observe(headers),
       baseUrl: process.env.OD_BASE_URL,
       developerKey: process.env.OD_DEVELOPER_KEY,
       customerKey: process.env.OD_CUSTOMER_KEY,
@@ -91,8 +94,17 @@ function main() {
     od = waitingForKeys(od);
   }
 
-  const handler = createGateway({ config, od, version });
-  console.log(`Stage: ${config.stage}${config.stage === "design" ? " (TDC Office prototype; Open Dental should be the demo database)" : ""}`);
+  const handler = createGateway({ config, od, version, detect: keysSet ? detector.value : null });
+  let stopProbe = () => {};
+  if (keysSet) {
+    stopProbe = startProbe({ od, detector, log: (m) => console.error(m) });
+    const said = setInterval(() => {
+      if (detector.value() === "not-set") return;
+      console.log(`Open Dental: ${detector.value() === "demo" ? "the DEMO Open Dental (invented practice)" : "a real Open Dental"}`);
+      clearInterval(said);
+    }, 1000);
+    if (said.unref) said.unref();
+  }
   const server = config.tls
     ? https.createServer({ cert: fs.readFileSync(config.tls.certFile), key: fs.readFileSync(config.tls.keyFile) }, handler)
     : http.createServer(handler);
@@ -122,6 +134,7 @@ function main() {
   }
 
   const stop = () => {
+    stopProbe();
     stopSync();
     server.close(() => process.exit(0));
   };

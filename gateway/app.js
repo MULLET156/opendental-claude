@@ -7,7 +7,7 @@
  * leave this server), removes SSNs, and writes an audit line for every request.
  *
  * Routes
- *   GET  /health                     liveness (no auth, no Open Dental call): version, "stage" (design|live), "fake"
+ *   GET  /health                     liveness (no auth, no Open Dental call): version, "opendental" (demo|real|not-set), "stage", "fake"
  *   GET  /v1/me                      the calling app's name and permissions
  *   GET  /v1/reports                 built-in reports this app may run
  *   GET  /v1/reports/:name?from=..   run a report (params in the query string)
@@ -67,7 +67,7 @@ function initialsOnly(x, depth = 0) {
   return out;
 }
 
-function createGateway({ config, od, version = "dev", fake = false, stage, now = () => Date.now() }) {
+function createGateway({ config, od, version = "dev", fake = false, stage, detect = null, now = () => Date.now() }) {
   const gatewayStage = stage || config.stage || "live";
   const buckets = new Map(); // app name -> { tokens, updated }
   const redactors = new Map(
@@ -339,10 +339,13 @@ function createGateway({ config, od, version = "dev", fake = false, stage, now =
       return res.end();
     }
     if (url.pathname === "/health" && req.method === "GET") {
-      // "stage" (CONTRACT.md §1): TDC Office modules on Hostinger only serve patient pages
-      // while it says "design" (Open Dental demo database). "fake": true only on the demo
-      // gateway with made-up data. Nothing here is sensitive; no Open Dental call.
-      return send(res, 200, { ok: true, service: "opendental-gateway", version, stage: gatewayStage, fake: !!fake }, cors);
+      // "opendental" (CONTRACT.md §1): which Open Dental this gateway reaches, detected from
+      // its answers (the demo Open Dental marks every answer X-TDC-OpenDental: demo), never
+      // set by hand. "stage" and "fake" follow from it for modules from before the switch.
+      // Nothing here is sensitive; no Open Dental call.
+      const opendental = fake ? "demo" : detect ? detect() : "not-set";
+      const st = opendental === "demo" ? "design" : opendental === "real" ? "live" : gatewayStage;
+      return send(res, 200, { ok: true, service: "opendental-gateway", version, opendental, stage: st, fake: opendental === "demo" }, cors);
     }
 
     const ctx = { target: url.pathname.replace(/\/\d+(?=\/|$)/g, "/{id}"), rows: undefined };

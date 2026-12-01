@@ -3,7 +3,7 @@
 
 const http = require("node:http");
 
-function startFakeOD({ port = 0, onRequest } = {}) {
+function startFakeOD({ port = 0, onRequest, demo = false } = {}) {
   const requests = [];
   const state = {
     failNext: [], // e.g. [{status:429, retryAfter:"0"}]
@@ -71,7 +71,7 @@ function startFakeOD({ port = 0, onRequest } = {}) {
       const rec = { method: req.method, path: u.pathname, query: Object.fromEntries(u.searchParams), auth: req.headers.authorization, body: body ? JSON.parse(body) : undefined };
       requests.push(rec);
       const json = (status, data, headers = {}) => {
-        res.writeHead(status, { "content-type": "application/json", ...headers });
+        res.writeHead(status, { "content-type": "application/json", ...(demo ? { "X-TDC-OpenDental": "demo" } : {}), ...headers });
         res.end(JSON.stringify(data));
       };
       if (state.failNext.length) {

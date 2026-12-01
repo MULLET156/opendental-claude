@@ -164,7 +164,7 @@ function createGatewayClient(opts = {}) {
     return { rows: data.rows || [], truncated: !!data.truncated };
   }
 
-  /** GET /health (no key): { version, stage: "design"|"live", fake }. */
+  /** GET /health (no key): { version, opendental: "demo"|"real"|"not-set", stage, fake }. */
   async function health() {
     return (await call("GET", "/health", { auth: false })).data;
   }
@@ -173,22 +173,57 @@ function createGatewayClient(opts = {}) {
 }
 
 /**
- * Module stage check (CONTRACT.md §1): run at startup and every 5 minutes. The
- * gateway's /health "stage" must match TDC_STAGE; in the design stage a module
- * stops serving patient pages otherwise. Returns the health answer.
+ * Which Open Dental the gateway is connected to, from its /health answer:
+ * "demo" (the shared demo Open Dental), "real", or "not-set" (no keys yet, or not reached
+ * yet). Gateways before 0.25.0 only say "stage"/"fake"; those are read the old way.
  */
-async function checkStage(client, stage) {
-  const s = String(stage || "").trim().toLowerCase();
-  if (s !== "design" && s !== "live") throw new ODError('TDC_STAGE must be "design" or "live".', { code: "config" });
-  const h = await client.health();
-  const gw = h && typeof h.stage === "string" ? h.stage : h && h.fake === true ? "design" : "live";
-  if (s === "design" && gw !== "design") {
-    throw new ODError(`TDC_STAGE is design, but the gateway at GATEWAY_URL says stage "${gw}". Refusing to serve patient pages.`, { code: "config" });
+function openDentalOf(h) {
+  if (h && ["demo", "real", "not-set"].includes(h.opendental)) return h.opendental;
+  if (h && (h.fake === true || h.stage === "design")) return "demo";
+  if (h && h.stage === "live") return "real";
+  return "not-set";
+}
+
+/** TDC_DEMO_ONLY (CONTRACT.md §1), accepting the retired TDC_STAGE during the switch-over. */
+function demoOnlyFromEnv(env = process.env) {
+  const d = String(env.TDC_DEMO_ONLY || "").trim().toLowerCase();
+  if (["on", "true", "1", "yes"].includes(d)) return true;
+  if (d && !["off", "false", "0", "no"].includes(d)) throw new ODError('TDC_DEMO_ONLY must be "on" or unset.', { code: "config" });
+  if (d) return false;
+  const s = String(env.TDC_STAGE || "").trim().toLowerCase();
+  if (s && s !== "design" && s !== "live") throw new ODError('TDC_STAGE (retired) must be "design" or "live"; use TDC_DEMO_ONLY=on instead.', { code: "config" });
+  return s === "design";
+}
+
+/**
+ * The demo/real check (CONTRACT.md §1): run at startup and every 5 minutes. With
+ * TDC_DEMO_ONLY=on (laptops, tests, CI) the gateway must say "demo"; otherwise this
+ * throws and the module stops serving patient pages. Without it, anything goes, and the
+ * answer's "opendental" tells the page whether to expect demo data.
+ * Returns the health answer plus { opendental, demoOnly }.
+ */
+async function checkDemoOnly(client, env = process.env) {
+  const demoOnly = demoOnlyFromEnv(env);
+  const h = (await client.health()) || {};
+  const opendental = openDentalOf(h);
+  if (demoOnly && opendental !== "demo") {
+    throw new ODError(
+      `TDC_DEMO_ONLY is on, but the gateway at GATEWAY_URL says its Open Dental is "${opendental}", not the demo. Refusing to serve patient pages.`,
+      { code: "config" }
+    );
   }
-  if (s === "live" && (gw !== "live" || h.fake === true)) {
-    throw new ODError(`TDC_STAGE is live, but the gateway at GATEWAY_URL says stage "${gw}"${h.fake === true ? " (demo with fake data)" : ""}.`, { code: "config" });
-  }
-  return h;
+  return { ...h, opendental, demoOnly };
+}
+
+/**
+ * Old name, kept during the switch-over. checkStage(client, process.env) is the same as
+ * checkDemoOnly. checkStage(client, "design") means TDC_DEMO_ONLY=on; "live" means unset.
+ */
+async function checkStage(client, stageOrEnv) {
+  if (stageOrEnv && typeof stageOrEnv === "object") return checkDemoOnly(client, stageOrEnv);
+  const s = String(stageOrEnv || "").trim().toLowerCase();
+  if (s !== "design" && s !== "live") throw new ODError('TDC_STAGE must be "design" or "live" (or use TDC_DEMO_ONLY=on).', { code: "config" });
+  return checkDemoOnly(client, s === "design" ? { TDC_DEMO_ONLY: "on" } : {});
 }
 
 /** Build a gateway client from GATEWAY_URL and GATEWAY_KEY (CONTRACT.md §8). */
@@ -196,4 +231,4 @@ function gatewayClientFromEnv(env = process.env, extra = {}) {
   return createGatewayClient({ url: env.GATEWAY_URL, key: env.GATEWAY_KEY, ...extra });
 }
 
-module.exports = { createGatewayClient, normalizeGatewayUrl, checkStage, gatewayClientFromEnv };
+module.exports = { createGatewayClient, normalizeGatewayUrl, checkDemoOnly, checkStage, demoOnlyFromEnv, openDentalOf, gatewayClientFromEnv };

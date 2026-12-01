@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.1 — 2026-12-01
+
+- Same tools as 0.29.0, with a new version number so Claude desktop will install it over the 0.29.0 test build installed by hand. This brings the 0.28.1 self-update fix to that computer; after this install, updates arrive by themselves again.
+
 ## 0.29.0 — 2026-12-01
 
 - **Medication tools** (`core/medication-tools.js`), all chart changes behind "Allow chart changes", each read back from Open Dental:

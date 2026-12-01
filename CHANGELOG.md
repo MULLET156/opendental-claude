@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.30.1 — 2026-12-01
+
+- **`insurance_remaining` gains `LastVerified`** (Daysheet, issue #60): the newest date in Open Dental's own insurance verification (`insverify`) for the patient's primary plan, from the patient's enrollment check (VerifyType 2, the patplan) or the plan's benefits check (VerifyType 1, the plan); `null` when never verified (`0001-01-01` counts as never). Two indexed lookups, not one OR, so it stays quick. Demo: one primary plan verified 5 days ago, one 200 days ago, the rest never.
+- A test now checks that every report's declared columns are in its SQL (it caught `LastVerified` missing from the outer select before release).
+
 ## 0.30.0 — 2026-12-01
 
 Insurance module, part 1 (issue #55): three read-only reports, as recorded in Open Dental (never a live check with the insurer). Each has a demo answer and was checked on the office Open Dental with count-only queries.

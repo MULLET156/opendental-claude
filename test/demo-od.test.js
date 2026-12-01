@@ -173,3 +173,12 @@ test("insurance reports (#55): coverage, benefits and verified, from the demo th
   assert.ok(day.length >= 5);
   await assert.rejects(gw.runReport("insurance_verified", {}), /patients or date/);
 });
+
+test("insurance_remaining has LastVerified from Open Dental's insverify (#60): recent, long ago, never", async (t) => {
+  const { gw } = await stack(t);
+  const rows = (await gw.runReport("insurance_remaining", {})).rows;
+  const v = rows.map((r) => r.LastVerified);
+  assert.ok(v.some((d) => d && d >= "2026-11-01"), "verified recently");
+  assert.ok(v.some((d) => d && d < "2026-06-01"), "verified long ago");
+  assert.ok(v.some((d) => d === null), "never verified (0001-01-01 counts as never)");
+});

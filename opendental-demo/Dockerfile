@@ -10,7 +10,7 @@
 FROM node:22-alpine
 LABEL org.opencontainers.image.source="https://github.com/MULLET156/opendental-claude" \
       org.opencontainers.image.description="Demo Open Dental for TDC Office: an invented practice, no real patients" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="LicenseRef-Proprietary"
 WORKDIR /app
 COPY package.json LICENSE ./
 COPY core/reports.js core/odclient.js ./core/

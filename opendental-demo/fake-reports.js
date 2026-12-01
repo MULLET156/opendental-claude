@@ -98,6 +98,22 @@ const FAKES = {
       .slice(0, p.limit);
   },
 
+  finder_patients(o, ix, p, today) {
+    const pats = p.patients ? new Set(p.patients) : null;
+    return o.patient
+      .filter((pt) => pt.PatStatus === 0 && (!pats || pats.has(pt.PatNum)) && (!p.provider || pt.PriProv === p.provider))
+      .map((pt) => {
+        const done = o.appointment.filter((a) => a.PatNum === pt.PatNum && aptStatus(a) === 2).map((a) => day(a.AptDateTime)).sort();
+        const next = o.appointment.filter((a) => a.PatNum === pt.PatNum && aptStatus(a) === 1 && day(a.AptDateTime) >= today).map((a) => day(a.AptDateTime)).sort();
+        const pr = ix.prov.get(pt.PriProv);
+        return { PatNum: pt.PatNum, LName: pt.LName, FName: pt.FName, Age: ageOn(pt.Birthdate, today), PriProv: pt.PriProv, Provider: pr ? pr.Abbr : null, LastVisit: done.length ? done[done.length - 1] : null, NextVisit: next[0] || null, AsOf: today };
+      })
+      .filter((r) => (p.min_age === undefined || (r.Age !== null && r.Age >= p.min_age)) && (p.max_age === undefined || (r.Age !== null && r.Age <= p.max_age)))
+      .filter((r) => (!p.last_visit_after || (r.LastVisit && r.LastVisit >= p.last_visit_after)) && (!p.last_visit_before || (r.LastVisit && r.LastVisit < p.last_visit_before)))
+      .sort(cmp("LName", "FName", "PatNum"))
+      .slice(0, p.limit);
+  },
+
   no_future_appointment(o, ix, p, today) {
     return o.patient
       .filter((pt) => pt.PatStatus === 0 && (!p.provider || pt.PriProv === p.provider))

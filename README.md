@@ -208,10 +208,10 @@ The Open Dental gateway is published as a **Docker image**: **`ghcr.io/mullet156
 
 ### With Docker Compose (any machine)
 
-1. Pick the data folder for the suite, for example `/srv/tdc-office`. Create the Open Dental gateway's folders and give them to user 568:
+1. Pick the data folder for the suite, for example `/srv/dental-office-suite`. Create the Open Dental gateway's folders and give them to user 568:
    ```bash
-   sudo mkdir -p /srv/tdc-office/gateway /srv/tdc-office/module-settings
-   sudo chown -R 568:568 /srv/tdc-office
+   sudo mkdir -p /srv/dental-office-suite/gateway /srv/dental-office-suite/module-settings
+   sudo chown -R 568:568 /srv/dental-office-suite
    ```
 2. Save this as `compose.yaml`. It's the same as [`gateway/truenas/compose.yaml`](gateway/truenas/compose.yaml), with a different folder:
    ```yaml
@@ -225,19 +225,19 @@ The Open Dental gateway is published as a **Docker image**: **`ghcr.io/mullet156
          TZ: America/Los_Angeles
          UPDATE_HOUR: "3"
        volumes:
-         - /srv/tdc-office/gateway:/config
-         - /srv/tdc-office/module-settings:/module-settings
+         - /srv/dental-office-suite/gateway:/config
+         - /srv/dental-office-suite/module-settings:/module-settings
    ```
 3. Start it: `docker compose up -d`.
 4. Check it: `curl http://127.0.0.1:8787/health` should answer `{"ok":true,…}`. If it doesn't, `docker compose logs` shows why.
 5. Enter the Open Dental keys in the Dental Dashboard's setup (**Settings → Connections**). They go only to the gateway, and `/health` then shows the Open Dental connection as ok. Without the Dashboard, see [docs/truenas.md](docs/truenas.md) for setting the keys by hand.
 
-**Docker Desktop (Windows or Mac):** turn on host networking first (**Settings → Resources → Network → Enable host networking**), and use a folder like `C:\tdc-office` instead of `/srv/tdc-office`. This is good for trying it out. For the office, use a Linux Docker host or NAS, or wait for the Windows install.
+**Docker Desktop (Windows or Mac):** turn on host networking first (**Settings → Resources → Network → Enable host networking**), and use a folder like `C:\dental-office-suite` instead of `/srv/dental-office-suite`. This is good for trying it out. For the office, use a Linux Docker host or NAS, or wait for the Windows install.
 
 ### On TrueNAS SCALE
 
-1. **Once for the whole suite:** create a dataset named `tdc-office` with preset **Apps** and **Encryption: Key** (Datasets → Add Dataset). Its path is `/mnt/<pool>/tdc-office`.
-   Then, in **System → Shell**, create this part's folders and give them to the apps user: the same `mkdir` and `chown` lines as in step 1 of the Docker Compose steps, with `/mnt/<pool>/tdc-office` in place of `/srv/tdc-office`. If you skip this, Docker creates the folders owned by the wrong user and the app can't save anything.
+1. **Once for the whole suite:** create a dataset named `dental-office-suite` with preset **Apps** and **Encryption: Key** (Datasets → Add Dataset). Its path is `/mnt/<pool>/dental-office-suite`.
+   Then, in **System → Shell**, create this part's folders and give them to the apps user: the same `mkdir` and `chown` lines as in step 1 of the Docker Compose steps, with `/mnt/<pool>/dental-office-suite` in place of `/srv/dental-office-suite`. If you skip this, Docker creates the folders owned by the wrong user and the app can't save anything.
 2. **Apps → Discover Apps → ⋮ → Install via YAML.** Name the app, then paste [`gateway/truenas/compose.yaml`](gateway/truenas/compose.yaml) with `<pool>` replaced by your pool's name. Click **Save**.
 3. **Check it:** **Apps →** your app **→ Logs** shows it starting. In **System → Shell**, `curl http://127.0.0.1:8787/health` answers `{"ok":true,…}`.
 4. Enter the Open Dental keys in the Dental Dashboard's setup (**Settings → Connections**). They go only to the gateway, and `/health` then shows the Open Dental connection as ok. Without the Dashboard, see [docs/truenas.md](docs/truenas.md) for setting the keys by hand.

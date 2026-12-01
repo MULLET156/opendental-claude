@@ -171,7 +171,7 @@ async function fakeGitHub(t) {
   return { base, state };
 }
 
-async function setupRunner(t, env = {}, { modules = false, keys = true } = {}) {
+async function setupRunner(t, env = {}, { modules = false, keys = true, baseUrl = "http://127.0.0.1:9/api/v1" } = {}) {
   const dir = tmp(t);
   const modulesDir = modules ? path.join(tmp(t), "modules") : path.join(dir, "no-such-folder");
   if (modules) fs.mkdirSync(path.join(modulesDir, "gateway", "inbox"), { recursive: true });
@@ -182,7 +182,7 @@ async function setupRunner(t, env = {}, { modules = false, keys = true } = {}) {
   cfg.listen.port = port;
   cfg.auditLogDir = null;
   fs.writeFileSync(cfgFile, JSON.stringify(cfg));
-  fs.writeFileSync(path.join(dir, ".env"), "OD_BASE_URL=http://127.0.0.1:9/api/v1\n" + (keys ? "OD_DEVELOPER_KEY=testDeveloperKey\nOD_CUSTOMER_KEY=testCustomerKey\n" : ""));
+  fs.writeFileSync(path.join(dir, ".env"), `OD_BASE_URL=${baseUrl}\n` + (keys ? "OD_DEVELOPER_KEY=testDeveloperKey\nOD_CUSTOMER_KEY=testCustomerKey\n" : ""));
   const gh = await fakeGitHub(t);
   const runner = createRunner({ configDir: dir, env: { PATH: process.env.PATH, UPDATE_API: gh.base, ...env }, startupMs: 15000, quiet: true, modulesDir });
   t.after(() => runner.stop());
@@ -390,4 +390,32 @@ test("Open Dental keys from the Dashboard: the gateway waits without them, takes
   await new Promise((r) => setTimeout(r, 20));
   fs.writeFileSync(path.join(box, "inbox", "test-now"), "");
   assert.ok(await waitFor(() => !fs.existsSync(path.join(box, "inbox", "test-now")) && readJ(path.join(box, "status.json")).testedAt !== before));
+});
+
+test("address only (#145): the demo Open Dental works with no keys; a real one says keys not set", async (t) => {
+  const { startFakeOD } = require("./fake-od");
+  for (const demo of [true, false]) {
+    const od = await startFakeOD({ demo });
+    t.after(() => od.close());
+    const { dir, runner, health, port } = await setupRunner(t, {}, { keys: false, baseUrl: od.url });
+    runner.start();
+    await health();
+    const key = fs.readFileSync(path.join(dir, "module-keys.txt"), "utf8").match(/^daysheet\s+(\S+)$/m)[1];
+    const r = await fetch(`http://127.0.0.1:${port}/v1/od/providers`, { headers: { Authorization: `Bearer ${key}` } });
+    let h = await health();
+    for (let i = 0; i < 50 && h.opendental === "not-set" && demo; i++) {
+      await new Promise((res) => setTimeout(res, 100));
+      h = await health();
+    }
+    if (demo) {
+      assert.equal(r.status, 200);
+      assert.deepEqual([h.opendental, h.stage, h.fake], ["demo", "design", true]);
+      assert.ok(od.requests.every((q) => q.auth === "ODFHIR tdc-demo-only/tdc-demo-only"));
+    } else {
+      assert.equal(r.status, 503);
+      assert.match((await r.json()).error.message, /isn't the demo Open Dental/);
+      assert.equal(h.opendental, "not-set");
+    }
+    runner.stop();
+  }
 });

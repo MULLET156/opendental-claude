@@ -8,7 +8,7 @@ const path = require("node:path");
 const { createControl, parseEnv, updateEnvFile } = require("../gateway/control");
 const { ODError } = require("../core/odclient");
 
-function setup(t, { answer = async () => [{ ProvNum: 1 }], envText = "OD_BASE_URL=http://192.0.2.1:30223/api/v1\nLAB_SYNC_SECRET=keepme\n" } = {}) {
+function setup(t, { answer = async () => [{ ProvNum: 1 }], envText = "OD_BASE_URL=http://192.0.2.1:30223/api/v1\nLAB_SYNC_SECRET=keepme\n", isDemo = () => false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "odg-control-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const configDir = path.join(root, "config");
@@ -27,7 +27,13 @@ function setup(t, { answer = async () => [{ ProvNum: 1 }], envText = "OD_BASE_UR
     log: (m) => logs.push(m),
     getRunning: () => ({ version: "9.9.9", stage: "live" }),
     onKeysChanged: async () => restarts++,
-    createClient: (opts) => ({ request: async (m, p) => (calls.push({ m, p, opts }), answer()) }),
+    createClient: (opts) => ({
+      request: async (m, p) => {
+        calls.push({ m, p, opts });
+        if (opts.onResponse) opts.onResponse(new Headers(isDemo(opts.baseUrl) ? { "X-TDC-OpenDental": "demo" } : {}), 200);
+        return answer(m, p);
+      },
+    }),
   });
   const box = path.join(modulesDir, "gateway");
   const status = () => JSON.parse(fs.readFileSync(path.join(box, "status.json"), "utf8"));
@@ -162,4 +168,55 @@ test("odColor: Open Dental's comma string, an ARGB number, or nothing", () => {
   assert.equal(odColor(""), null);
   assert.equal(odColor("300,0,0"), null);
   assert.equal(odColor("blue"), null);
+});
+
+const DEMO_URL = "http://127.0.0.1:30223/api/v1";
+const REAL_KEYS = "OD_BASE_URL=http://192.0.2.1:30223/api/v1\nOD_DEVELOPER_KEY=DeveloperKey1234abcd\nOD_CUSTOMER_KEY=CustomerKey5678wxyz\n";
+
+test("demo switch (#145): address only + it answers as the demo = real keys removed, never sent to it; status demo", async (t) => {
+  const s = setup(t, { envText: REAL_KEYS, isDemo: (u) => u === DEMO_URL });
+  fs.writeFileSync(path.join(s.box, "inbox", "opendental.env"), `OD_BASE_URL=${DEMO_URL}\n`);
+  assert.equal(await s.c.poll(), "keys");
+  const env = parseEnv(fs.readFileSync(path.join(s.configDir, ".env"), "utf8"));
+  assert.deepEqual(env, { OD_BASE_URL: DEMO_URL });
+  assert.ok(s.calls.every((x) => x.opts.developerKey === "tdc-demo-only" && x.opts.customerKey === "tdc-demo-only"), "the real keys never went to the demo");
+  assert.deepEqual([s.status().opendental, s.status().stage], ["demo", "design"]);
+  assert.ok(fs.existsSync(path.join(s.box, "providers.json")));
+
+  // Back to the real one: address and keys, as before.
+  fs.writeFileSync(path.join(s.box, "inbox", "opendental.env"), REAL_KEYS);
+  assert.equal(await s.c.poll(), "keys");
+  assert.deepEqual([s.status().opendental, s.status().stage], ["ok", "live"]);
+});
+
+test("demo switch: an address that isn't the demo is just a new address; the keys stay", async (t) => {
+  const s = setup(t, { envText: REAL_KEYS });
+  fs.writeFileSync(path.join(s.box, "inbox", "opendental.env"), "OD_BASE_URL=http://192.0.2.9:30223/api/v1\n");
+  assert.equal(await s.c.poll(), "keys");
+  const env = parseEnv(fs.readFileSync(path.join(s.configDir, ".env"), "utf8"));
+  assert.equal(env.OD_BASE_URL, "http://192.0.2.9:30223/api/v1");
+  assert.equal(env.OD_DEVELOPER_KEY, "DeveloperKey1234abcd");
+  assert.equal(s.status().opendental, "ok");
+});
+
+test("Reset demo data (#145): only on the demo; a real Open Dental is never asked to reset", async (t) => {
+  const demo = setup(t, { envText: `OD_BASE_URL=${DEMO_URL}\n`, isDemo: () => true });
+  fs.writeFileSync(path.join(demo.box, "inbox", "demo-reset"), "");
+  assert.equal(await demo.c.poll(), "demo-reset");
+  assert.ok(!fs.existsSync(path.join(demo.box, "inbox", "demo-reset")));
+  assert.ok(demo.calls.some((x) => x.m === "POST" && x.p === "/tdc-demo/reset"));
+  assert.equal(demo.status().demoReset.result, "ok");
+  await demo.c.test();
+  assert.equal(demo.status().demoReset.result, "ok", "kept across tests");
+
+  const real = setup(t, { envText: REAL_KEYS });
+  fs.writeFileSync(path.join(real.box, "inbox", "demo-reset"), "");
+  assert.equal(await real.c.poll(), "demo-reset");
+  assert.equal(real.status().demoReset.result, "not-demo");
+  assert.ok(real.calls.every((x) => x.m === "GET" && x.p === "/providers"), "only the harmless provider list");
+
+  const broken = setup(t, { envText: `OD_BASE_URL=${DEMO_URL}\n`, isDemo: () => true, answer: async (m) => { if (m === "POST") throw new Error("nope"); return []; } });
+  fs.writeFileSync(path.join(broken.box, "inbox", "demo-reset"), "");
+  await broken.c.poll();
+  assert.equal(broken.status().demoReset.result, "failed");
 });

@@ -17,7 +17,7 @@ const path = require("node:path");
 const { createClient } = require("../core/odclient");
 const { loadConfig, loadEnvFile, ConfigError } = require("./config");
 const { createGateway } = require("./app");
-const { createDetector, startProbe } = require("./detect");
+const { createDetector, startProbe, odSettings } = require("./detect");
 const { startLabSync } = require("./lab-sync");
 const { version } = require("../package.json");
 
@@ -54,6 +54,27 @@ function waitingForKeys(od) {
   });
 }
 
+/**
+ * Only an address and no keys (the Dashboard chose the demo Open Dental, #145): the
+ * stand-in keys work only on the demo. Until Open Dental has answered as the demo, every
+ * call checks first, and a real Open Dental gets "keys not set" (503).
+ */
+function demoOnly(od, detector) {
+  const { ODError } = require("../core/odclient");
+  return new Proxy(od, {
+    get(target, prop) {
+      if (!["request", "getAll", "shortQuery", "runReport"].includes(prop) || typeof target[prop] !== "function") return target[prop];
+      return async (...args) => {
+        if (detector.value() !== "demo") await target.request("GET", "/providers").catch(() => {});
+        if (detector.value() !== "demo") {
+          throw new ODError("Open Dental keys aren't set, and this address isn't the demo Open Dental. Enter the keys in the Dental Dashboard (Settings → Connections).", { code: "not_configured" });
+        }
+        return target[prop](...args);
+      };
+    },
+  });
+}
+
 function main() {
   watchParent(process.env.GATEWAY_PARENT_PID);
   const configPath = path.resolve(process.argv[2] || process.env.GATEWAY_CONFIG || "gateway.config.json");
@@ -70,13 +91,15 @@ function main() {
   if (process.env.GATEWAY_HOST) config.listen.host = process.env.GATEWAY_HOST;
 
   const detector = createDetector();
+  // Real keys, or (only an address) the demo stand-ins; null when nothing is set.
+  const settings = odSettings(process.env);
   let od;
   try {
     od = createClient({
       onResponse: (headers) => detector.observe(headers),
       baseUrl: process.env.OD_BASE_URL,
-      developerKey: process.env.OD_DEVELOPER_KEY,
-      customerKey: process.env.OD_CUSTOMER_KEY,
+      developerKey: settings ? settings.developerKey : process.env.OD_DEVELOPER_KEY,
+      customerKey: settings ? settings.customerKey : process.env.OD_CUSTOMER_KEY,
       maxRows: config.maxRows,
       plan: process.env.OD_API_PLAN || config.openDental.plan,
       minIntervalMs: process.env.OD_MIN_INTERVAL_MS ?? config.openDental.minIntervalMs,
@@ -88,13 +111,18 @@ function main() {
   // No keys yet (a new install: they're entered in the Dental Dashboard): keep running so
   // /health answers, and say so on every Open Dental call. The runner restarts us when the
   // keys arrive.
-  const keysSet = !!(process.env.OD_DEVELOPER_KEY && process.env.OD_CUSTOMER_KEY);
-  if (!keysSet) {
+  const keysSet = !!settings;
+  if (!settings) {
     console.error("Open Dental keys aren't set yet: enter them in the Dental Dashboard (Settings → Connections), or set OD_DEVELOPER_KEY and OD_CUSTOMER_KEY in the .env next to the config. Waiting.");
     od = waitingForKeys(od);
+  } else if (settings.demoKeys) {
+    console.log("No Open Dental keys: using this address only if it's the demo Open Dental.");
+    od = demoOnly(od, detector);
   }
+  // With the stand-in keys, a real Open Dental counts as "not set".
+  const detect = !settings ? null : settings.demoKeys ? () => (detector.value() === "demo" ? "demo" : "not-set") : detector.value;
 
-  const handler = createGateway({ config, od, version, detect: keysSet ? detector.value : null });
+  const handler = createGateway({ config, od, version, detect });
   let stopProbe = () => {};
   if (keysSet) {
     stopProbe = startProbe({ od, detector, log: (m) => console.error(m) });
@@ -123,14 +151,26 @@ function main() {
 
   // Lab tracker sync (optional): pushes lab cases out and writes "ready"/"sent" back.
   let stopSync = () => {};
-  if (config.labSync && !keysSet) console.log("Lab tracker sync: waiting for the Open Dental keys.");
+  // Never with the demo Open Dental: invented cases must not reach the real Lab Tracker.
+  // So it waits until Open Dental has answered as a real one.
+  if (config.labSync && (!keysSet || settings.demoKeys)) console.log("Lab tracker sync: waiting for the Open Dental keys.");
   else if (config.labSync) {
-    try {
-      stopSync = startLabSync({ od, cfg: config.labSync, secret: process.env.LAB_SYNC_SECRET, audit: handler.audit || (() => {}) });
-      console.log(`Lab tracker sync: every ${config.labSync.intervalMinutes} min to ${new URL(config.labSync.trackerUrl).host}, cases created since ${config.labSync.syncFrom}`);
-    } catch (e) {
-      console.error(`Lab tracker sync not started: ${e.message}`);
-    }
+    const startSync = () => {
+      try {
+        stopSync = startLabSync({ od, cfg: config.labSync, secret: process.env.LAB_SYNC_SECRET, audit: handler.audit || (() => {}) });
+        console.log(`Lab tracker sync: every ${config.labSync.intervalMinutes} min to ${new URL(config.labSync.trackerUrl).host}, cases created since ${config.labSync.syncFrom}`);
+      } catch (e) {
+        console.error(`Lab tracker sync not started: ${e.message}`);
+      }
+    };
+    const wait = setInterval(() => {
+      const v = detector.value();
+      if (v === "not-set") return;
+      clearInterval(wait);
+      if (v === "demo") console.log("Lab tracker sync: off while connected to the demo Open Dental.");
+      else startSync();
+    }, 1000);
+    stopSync = () => clearInterval(wait);
   }
 
   const stop = () => {

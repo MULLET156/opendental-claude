@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.25.2 — 2026-11-30
+
+The gateway's side of TDC-Office-Plan #145 (approved): demo or real Open Dental, picked in the Dental Dashboard.
+
+- **Demo with only an address.** When the Dashboard drops `opendental.env` with only `OD_BASE_URL` (the demo, `http://127.0.0.1:30223/api/v1`), the gateway first checks that address. If it answers as the demo, it switches and **removes the real keys**, so they're never sent to the demo; it uses stand-in keys the demo accepts. If the address isn't the demo, it's treated as a plain address change and the keys stay. Back to real: the Dashboard sends the address and both keys, as before.
+- **`status.json`**: `"opendental"` can now be `"demo"`, with `"stage": "design"` (and `"live"` for a working real one). With no keys and an address that isn't the demo, it says `"not-set"`, and every Open Dental call through the gateway answers "keys not set" (503).
+- **Reset demo data**: an empty `inbox/demo-reset` makes the gateway tell the demo to start over (`POST …/tdc-demo/reset`), then write `"demoReset": { "at", "result": "ok" | "failed" | "not-demo" }`. It refuses with `"not-demo"` unless the Open Dental answers as the demo; a real Open Dental is only ever asked for the provider list.
+- **Lab tracker sync never runs against the demo**: it starts only once Open Dental has answered as a real one, so invented cases can't reach the real Lab Tracker.
+
 ## 0.25.1 — 2026-11-30
 
 Second step of the shared demo Open Dental (issue #42).

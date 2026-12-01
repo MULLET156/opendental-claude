@@ -22,6 +22,7 @@ const { createClient } = load("odclient");
 const { buildTools } = load("tools");
 const { buildClinicalTools } = load("clinical-tools");
 const { buildLabTools } = load("lab-tools");
+const { buildMedicationTools } = load("medication-tools");
 const { createMcpHandler, serveStdio } = load("mcp-stdio");
 const { createUpdateChecker, withUpdateNotice } = load("update-check");
 
@@ -51,7 +52,7 @@ function buildAll() {
   }
   const allowWrites = setting("OD_ALLOW_WRITES", "false").toLowerCase() === "true";
   const allowChartChanges = setting("OD_ALLOW_CHART_CHANGES", "false").toLowerCase() === "true";
-  let tools = [...buildTools(od, { allowWrites, allowChartChanges }), ...buildClinicalTools(od, { allowChartChanges }), ...buildLabTools(od, { allowWrites })];
+  let tools = [...buildTools(od, { allowWrites, allowChartChanges }), ...buildClinicalTools(od, { allowChartChanges }), ...buildMedicationTools(od, { allowChartChanges }), ...buildLabTools(od, { allowWrites })];
   if (configError) {
     tools = tools.map((t) => ({ ...t, run: async () => { throw configError; } }));
   }

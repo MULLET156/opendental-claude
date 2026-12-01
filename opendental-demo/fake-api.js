@@ -316,6 +316,46 @@ function createFakeApi(office) {
       return ok({ ok: true });
     }
 
+    // ---- medications (Lists > Medications) and patients' medication entries
+    if (p === "/medications" && M === "GET") return page(o.medication, q);
+    if (p === "/medications" && M === "POST") {
+      if (!b.MedName) return bad("MedName is required.");
+      const num = next("medication", "MedicationNum") || 1;
+      const med = { MedicationNum: num, MedName: String(b.MedName), GenericNum: Number(b.GenericNum) || num, Notes: b.Notes || "", RxCui: 0, IsHidden: "false" };
+      o.medication.push(med);
+      return ok(med, 201);
+    }
+    if ((m = p.match(/^\/medications\/(\d+)$/))) {
+      const med = o.medication.find((r) => r.MedicationNum === Number(m[1]));
+      if (!med) return notFound("Medication");
+      if (M === "GET") return ok(med);
+      if (M === "PUT") {
+        if (b.IsHidden !== undefined) med.IsHidden = String(b.IsHidden);
+        if (b.Notes !== undefined && med.GenericNum === med.MedicationNum) med.Notes = String(b.Notes);
+        return ok(med);
+      }
+    }
+    if (p === "/medicationpats" && M === "GET") return ok(o.medicationpat.filter((r) => !q.PatNum || String(r.PatNum) === q.PatNum));
+    if (p === "/medicationpats" && M === "POST") {
+      if (!o.medication.some((r) => r.MedicationNum === Number(b.MedicationNum))) return notFound("Medication");
+      const mp = { MedicationPatNum: next("medicationpat", "MedicationPatNum") || 1, PatNote: "", DateStart: "0001-01-01", DateStop: "0001-01-01", ProvNum: 0, ...b, PatNum: Number(b.PatNum), MedicationNum: Number(b.MedicationNum) };
+      o.medicationpat.push(mp);
+      return ok(mp, 201);
+    }
+    if ((m = p.match(/^\/medicationpats\/(\d+)$/))) {
+      const mp = o.medicationpat.find((r) => r.MedicationPatNum === Number(m[1]));
+      if (!mp) return notFound("MedicationPat");
+      if (M === "GET") return ok(mp);
+      if (M === "PUT") {
+        for (const k of ["PatNote", "DateStart", "DateStop", "ProvNum"]) if (b[k] !== undefined) mp[k] = b[k];
+        return ok(mp);
+      }
+      if (M === "DELETE") {
+        o.medicationpat = o.medicationpat.filter((r) => r !== mp);
+        return ok({ ok: true });
+      }
+    }
+
     // ---- lab cases
     if (p === "/labcases" && M === "GET") return page(o.labcase.filter((l) => !q.PatNum || String(l.PatNum) === q.PatNum), q);
     if ((m = p.match(/^\/labcases\/(\d+)$/))) {

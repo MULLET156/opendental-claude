@@ -1,6 +1,6 @@
 ---
 name: od-clinical
-description: Use when the user wants to read or change the clinical chart in Open Dental — "write today's note for Jane Smith", "add the group note for this visit", "what did we do last visit", "add an addendum", "treatment plan a crown on 30", "plan MOD composite on 3 and 14", "put the implant workup in phase 2", "complete the crown on 30", "chart an existing PFM on 19 from another dentist", "chart a fracture on 14", "referred the 3rd molars to the oral surgeon", "mark 1, 16, 17 and 32 missing", "K has exfoliated, change it to permanent", "check her meds and allergies", "add to her treatment notes that she wants to wait until January". Covers progress notes, group notes, addenda, the Treatment Notes box, treatment planning, procedure status, and the tooth chart (missing, hidden, primary/permanent).
+description: Use when the user wants to read or change the clinical chart in Open Dental — "write today's note for Jane Smith", "add the group note for this visit", "what did we do last visit", "add an addendum", "treatment plan a crown on 30", "plan MOD composite on 3 and 14", "put the implant workup in phase 2", "complete the crown on 30", "chart an existing PFM on 19 from another dentist", "chart a fracture on 14", "referred the 3rd molars to the oral surgeon", "mark 1, 16, 17 and 32 missing", "K has exfoliated, change it to permanent", "check her meds and allergies", "add aspirin 81 mg to his medications", "she stopped taking metformin", "add a generic for lovastatin to the medication list", "add to her treatment notes that she wants to wait until January". Covers medications (the office list and each patient's), progress notes, group notes, addenda, the Treatment Notes box, treatment planning, procedure status, and the tooth chart (missing, hidden, primary/permanent).
 ---
 
 # Open Dental chart notes and treatment planning
@@ -79,3 +79,11 @@ The **Treatment Notes** box in the Chart (Open Dental 25.2.14 or newer) holds ru
 - Primary teeth A-J sit in permanent positions 4-13 and K-T in 20-29 (A = 4, J = 13, K = 20, T = 29). Teeth 1-3, 14-19 and 30-32 have no primary tooth. "Change K to permanent" (exfoliated, permanent tooth erupted) removes the primary marking on position 20.
 - Marking a tooth missing records the chart only; if it was extracted here, also chart the extraction (`od_chart_procedure` complete, or complete the planned extraction).
 - Confirm the teeth, using both numbers for primary ("K / #20"), before changing.
+
+## Medications
+
+- **The office list** (Lists > Medications): `od_list_medications` (search by words; shows generic or brand, the linked generic, hidden). Generics are named "Generic (Brand)", brands "Brand (Generic)".
+- **A patient's medications:** `od_get_patient_medications`. To add one, find the current entry with `od_list_medications` (never a hidden one), then `od_add_patient_medication` with the patient's note (e.g. "81 mg daily"). If they stopped taking it, set `date_stop` with `od_update_patient_medication` instead of removing it; remove (`od_remove_patient_medication`) only entries made in error.
+- **Adding to the list:** `od_create_medication` (a generic, or a brand with `generic_num`). The name and the generic link can never be changed afterwards, in Open Dental or here: check spelling and the generic first and show the exact name.
+- **Fixing a wrong name, a wrong generic link, or duplicates:** create the correct entry, then the user merges the old one into it in Open Dental (Tools > Misc Tools > Merge Medications). The merge moves every patient's entry with its note and dates, and can't be undone; a patient who had both ends up with the medication twice. These tools never delete or merge medications. `od_set_medication_hidden` takes a retired entry off the pick list until it is merged.
+- Confirm every change (patient, medication, note) and get a clear yes first.

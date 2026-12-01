@@ -112,7 +112,7 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p));
 
 // ------------------------------------------------------------------ build
 
-const CONNECTOR_CORE = ["odclient.js", "reports.js", "tools.js", "clinical-tools.js", "lab-tools.js", "mcp-stdio.js", "update-check.js"];
+const CONNECTOR_CORE = ["odclient.js", "reports.js", "tools.js", "clinical-tools.js", "lab-tools.js", "medication-tools.js", "mcp-stdio.js", "update-check.js"];
 
 function buildExtension() {
   const manifest = JSON.parse(read("extension/manifest.json"));

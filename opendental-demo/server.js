@@ -83,6 +83,9 @@ function createDemoOpenDental({ dataDir = null, today: fixedToday = null, seed =
       const s = JSON.parse(fs.readFileSync(stateFile, "utf8"));
       if (s && s.format === FORMAT && s.seed === seed && s.office && s.office.today) {
         log(`demo data loaded (${s.savedAt || "unknown time"})`);
+        // Lists added in a newer demo (e.g. medications) start from the built-in data.
+        const base = fresh();
+        for (const k of Object.keys(base)) if (!(k in s.office)) s.office[k] = base[k];
         return s.office;
       }
       log("demo data from another version: starting over");

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.29.0 — 2026-12-01
+
+- **Medication tools** (`core/medication-tools.js`), all chart changes behind "Allow chart changes", each read back from Open Dental:
+  - `od_list_medications`: search Lists > Medications with each entry's generic link and hidden flag.
+  - `od_get_patient_medications`: one patient's medication entries (note, start/stop dates, discontinued).
+  - `od_create_medication`: add a generic, or a brand linked to a generic (refuses an existing name and a link to a brand; reports an older Open Dental that ignores the link as NOT made).
+  - `od_set_medication_hidden`: hide a retired entry from the pick list, or show it again.
+  - `od_add_patient_medication`, `od_update_patient_medication` (note, dates, provider), `od_remove_patient_medication`: one patient's entries, checked to belong to that patient; hidden medications can't be added.
+- Found in a live test on the office Open Dental (test patient 8133, 2026-12-01): a medication's name and generic link can never be changed once saved, and the API has no merge. Fixes are "create the correct entry, then merge the old one into it" with Open Dental's Tools > Misc Tools > Merge Medications, which keeps every patient's entry, note and dates. These tools never delete or merge medications.
+- Demo Open Dental: an invented medication list and patient medication entries; saved demo data from an older version gets the new lists.
+
 ## 0.28.1 — 2026-12-01
 
 - **Fix: the Claude connector couldn't update itself inside Claude desktop.** Before using a download, it test-starts it as a separate program using the runtime it's running on. Inside Claude desktop that runtime is the app itself, not Node, so the test failed with no message and every update was refused (seen on the office PC: 0.24.1 refused 0.28.0). Now the test asks that runtime to act as Node, and if a separate start can't run at all it loads the new code in place and builds its tools without connecting. A real problem in the new code still refuses the update, with the error. **This fix lives in the part that doesn't update itself, so install this version by hand once;** after that, updates arrive by themselves again.

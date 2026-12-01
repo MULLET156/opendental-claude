@@ -52,6 +52,17 @@ function startFakeOD({ port = 0, onRequest, demo = false } = {}) {
       54: { AptNum: 54, PatNum: 2, AptStatus: "Scheduled", AptDateTime: "2026-12-01 09:00:00" },
       55: { AptNum: 55, PatNum: 1, AptStatus: "Planned", AptDateTime: "0001-01-01 00:00:00" },
     },
+    nextMed: 20,
+    nextMedPat: 90,
+    medications: [
+      { MedicationNum: 11, MedName: "Atorvastatin (Lipitor)", GenericNum: 11, Notes: "Statin", RxCui: 0, IsHidden: "false" },
+      { MedicationNum: 12, MedName: "Lipitor (Atorvastatin)", GenericNum: 11, Notes: "", RxCui: 0, IsHidden: "false" },
+      { MedicationNum: 13, MedName: "lipitor", GenericNum: 13, Notes: "", RxCui: 0, IsHidden: "true" },
+    ],
+    medicationpats: [
+      { MedicationPatNum: 81, PatNum: 1, MedicationNum: 11, PatNote: "10 mg", DateStart: "2026-01-05", DateStop: "0001-01-01", ProvNum: 0 },
+      { MedicationPatNum: 82, PatNum: 2, MedicationNum: 12, PatNote: "", DateStart: "0001-01-01", DateStop: "0001-01-01", ProvNum: 0 },
+    ],
     procs: {
       101: { ProcNum: 101, PatNum: 1, ProcStatus: "C", procCode: "D2391", ToothNum: "3" },
       102: { ProcNum: 102, PatNum: 1, ProcStatus: "C", procCode: "D0120" },
@@ -227,6 +238,39 @@ function startFakeOD({ port = 0, onRequest, demo = false } = {}) {
       if ((m = p.match(/^\/toothinitials\/(\d+)$/)) && req.method === "DELETE") {
         state.toothinitials = state.toothinitials.filter((x) => String(x.ToothInitialNum) !== m[1]);
         return json(200, { ok: true });
+      }
+      // ---- medications
+      if (p === "/medications" && req.method === "GET") return json(200, state.medications);
+      if (p === "/medications" && req.method === "POST") {
+        const num = state.nextMed++;
+        const med = { MedicationNum: num, MedName: rec.body.MedName, GenericNum: state.ignoreGenericNum ? num : rec.body.GenericNum || num, Notes: rec.body.Notes || "", RxCui: 0, IsHidden: "false" };
+        state.medications.push(med);
+        return json(201, med);
+      }
+      if ((m = p.match(/^\/medications\/(\d+)$/)) && req.method === "PUT") {
+        const med = state.medications.find((x) => String(x.MedicationNum) === m[1]);
+        if (!med) return json(404, { message: "Medication not found" });
+        if (!state.ignoreMedPut && rec.body.IsHidden !== undefined) med.IsHidden = rec.body.IsHidden;
+        return json(200, med);
+      }
+      if (p === "/medicationpats" && req.method === "GET") return json(200, state.medicationpats.filter((x) => String(x.PatNum) === rec.query.PatNum));
+      if (p === "/medicationpats" && req.method === "POST") {
+        const mp = { MedicationPatNum: state.nextMedPat++, PatNote: "", DateStart: "0001-01-01", DateStop: "0001-01-01", ProvNum: 0, ...rec.body };
+        state.medicationpats.push(mp);
+        return json(201, mp);
+      }
+      if ((m = p.match(/^\/medicationpats\/(\d+)$/))) {
+        const mp = state.medicationpats.find((x) => String(x.MedicationPatNum) === m[1]);
+        if (!mp) return json(404, { message: "MedicationPat not found" });
+        if (req.method === "GET") return json(200, mp);
+        if (req.method === "PUT") {
+          if (!state.ignoreMedPatPut) for (const k of ["PatNote", "DateStart", "DateStop", "ProvNum"]) if (rec.body[k] !== undefined) mp[k] = rec.body[k];
+          return json(200, mp);
+        }
+        if (req.method === "DELETE") {
+          if (!state.ignoreMedPatDelete) state.medicationpats = state.medicationpats.filter((x) => x !== mp);
+          return json(200, { ok: true });
+        }
       }
       if (p === "/boom") return json(500, { message: `server error with key ${req.headers.authorization}` });
       json(404, { message: "not found" });

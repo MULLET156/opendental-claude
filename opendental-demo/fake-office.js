@@ -183,6 +183,15 @@ function buildOffice({ today = localToday(), seed = 7 } = {}) {
     treatplan: [],
     treatplanattach: [],
     toothinitial: [],
+    // Medication list: generics name themselves "Generic (Brand)" and link to themselves;
+    // brands link to their generic. Invented, like everything in the demo.
+    medication: [
+      { MedicationNum: 1, MedName: "Atorvastatin (Lipitor)", GenericNum: 1, Notes: "Statin", RxCui: 0, IsHidden: "false" },
+      { MedicationNum: 2, MedName: "Lipitor (Atorvastatin)", GenericNum: 1, Notes: "", RxCui: 0, IsHidden: "false" },
+      { MedicationNum: 3, MedName: "Amoxicillin (Amoxil)", GenericNum: 3, Notes: "Antibiotic", RxCui: 0, IsHidden: "false" },
+      { MedicationNum: 4, MedName: "Aspirin", GenericNum: 4, Notes: "", RxCui: 0, IsHidden: "false" },
+    ],
+    medicationpat: [],
     patientnote: {}, // PatNum -> { Treatment, ... }; empty unless written
     commlog: [],
   };

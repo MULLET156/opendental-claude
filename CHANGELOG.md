@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.30.0 — 2026-12-01
+
+Insurance module, part 1 (issue #55): three read-only reports, as recorded in Open Dental (never a live check with the insurer). Each has a demo answer and was checked on the office Open Dental with count-only queries.
+
+- **`insurance_coverage`** `{ patient }`: one row per plan the patient has (every ordinal): patplan (ordinal, relationship, patient ID), subscriber (number, "Last, First", ID, effective and term dates), plan (group name and number, renewal month, type, first 500 characters of the note), carrier (name, payer ID, phone, address), how many patients share the plan, this benefit year's start, annual maximum, used and remaining (the `insurance_remaining` rules, for this subscriber), and the individual general deductible with how much is met this benefit year.
+- **`insurance_benefits`** `{ plans, patplans }`: the plans' benefit rows and patient-level overrides, with coverage category, procedure code and code group names. Raw rows.
+- **`insurance_verified`** `{ patients }` or `{ date }` (everyone on that day's schedule): the date of the newest commlog whose note starts with "Benefits verified".
+- Demo Open Dental: carriers with payer IDs, phones and addresses; coverage categories with coinsurance percentages; individual deductibles and deductibles applied on claims; a code group; a few "Benefits verified" notes. All invented.
+
 ## 0.29.1 — 2026-12-01
 
 - Same tools as 0.29.0, with a new version number so Claude desktop will install it over the 0.29.0 test build installed by hand. This brings the 0.28.1 self-update fix to that computer; after this install, updates arrive by themselves again.

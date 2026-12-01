@@ -169,6 +169,104 @@ const FAKES = {
     return rows.sort((a, b) => cmp("LName", "FName", "PatNum")(a, b) || order.indexOf(a.Category) - order.indexOf(b.Category)).slice(0, p.limit);
   },
 
+  insurance_coverage(o, ix, p, today) {
+    const [y, m] = today.split("-").map(Number);
+    const pick = (rows) => rows.sort((a, b) => b.PatPlanNum - a.PatPlanNum || a.BenefitNum - b.BenefitNum)[0];
+    return o.patplan
+      .filter((pp) => pp.PatNum === p.patient)
+      .sort((a, b) => a.Ordinal - b.Ordinal || a.PatPlanNum - b.PatPlanNum)
+      .map((pp) => {
+        const sub = ix.sub.get(pp.InsSubNum);
+        const plan = ix.plan.get(sub.PlanNum);
+        const ca = ix.carrier.get(plan.CarrierNum);
+        const subscriber = ix.pat.get(sub.Subscriber);
+        const mr = plan.MonthRenew <= 1 ? 1 : plan.MonthRenew;
+        const start = `${m >= mr ? y : y - 1}-${String(mr).padStart(2, "0")}-01`;
+        const end = addMonths(start, 12);
+        const mine = (b) => b.PlanNum === plan.PlanNum || b.PatPlanNum === pp.PatPlanNum;
+        const maxRow = pick(o.benefit.filter((b) => mine(b) && b.BenefitType === 5 && b.CovCatNum === 0 && b.CodeNum === 0 && b.MonetaryAmt > 0 && b.QuantityQualifier === 0 && [1, 2].includes(b.TimePeriod) && b.CoverageLevel !== 2));
+        const dedRow = pick(o.benefit.filter((b) => mine(b) && b.BenefitType === 2 && b.CovCatNum === 0 && b.CodeNum === 0 && b.MonetaryAmt >= 0 && b.CoverageLevel === 1 && [1, 2].includes(b.TimePeriod)));
+        const cps = o.claimproc.filter((cp) => cp.PatNum === pp.PatNum && cp.InsSubNum === pp.InsSubNum && [0, 1, 3, 4, 9].includes(cp.Status) && cp.ProcDate >= start && cp.ProcDate < end);
+        const subsOnPlan = new Set(o.inssub.filter((s) => s.PlanNum === plan.PlanNum).map((s) => s.InsSubNum));
+        return {
+          PatNum: pp.PatNum,
+          PatPlanNum: pp.PatPlanNum,
+          Ordinal: pp.Ordinal,
+          Relationship: pp.Relationship,
+          PatID: pp.PatID || "",
+          InsSubNum: sub.InsSubNum,
+          Subscriber: sub.Subscriber,
+          SubscriberName: subscriber ? `${subscriber.LName}, ${subscriber.FName}` : null,
+          SubscriberID: sub.SubscriberID,
+          DateEffective: sub.DateEffective,
+          DateTerm: sub.DateTerm || MIN_DATE,
+          PlanNum: plan.PlanNum,
+          GroupName: plan.GroupName,
+          GroupNum: plan.GroupNum,
+          MonthRenew: plan.MonthRenew,
+          PlanType: plan.PlanType || "",
+          PlanNote: String(plan.PlanNote || "").slice(0, 500),
+          CarrierNum: ca.CarrierNum,
+          CarrierName: ca.CarrierName,
+          ElectID: ca.ElectID || "",
+          Phone: ca.Phone || "",
+          Address: ca.Address || "",
+          City: ca.City || "",
+          State: ca.State || "",
+          Zip: ca.Zip || "",
+          PatientsOnPlan: new Set(o.patplan.filter((x) => subsOnPlan.has(x.InsSubNum)).map((x) => x.PatNum)).size,
+          BenefitYearStart: start,
+          AnnualMax: maxRow ? maxRow.MonetaryAmt : null,
+          DeductibleInd: dedRow ? dedRow.MonetaryAmt : null,
+          AsOf: today,
+          Used: sum(cps.map((cp) => (cp.Status === 0 ? cp.InsPayEst : cp.InsPayAmt))),
+          DeductibleMet: sum(cps.map((cp) => cp.DedApplied || 0)),
+        };
+      });
+  },
+
+  insurance_benefits(o, ix, p) {
+    const plans = new Set(p.plans || []);
+    const pps = new Set(p.patplans || []);
+    const cat = new Map((o.covcat || []).map((c) => [c.CovCatNum, c]));
+    const grp = new Map((o.codegroup || []).map((g) => [g.CodeGroupNum, g]));
+    return o.benefit
+      .filter((b) => plans.has(b.PlanNum) || pps.has(b.PatPlanNum))
+      .sort((a, b) => a.PlanNum - b.PlanNum || a.PatPlanNum - b.PatPlanNum || a.BenefitNum - b.BenefitNum)
+      .slice(0, p.limit)
+      .map((b) => ({
+        BenefitNum: b.BenefitNum,
+        PlanNum: b.PlanNum,
+        PatPlanNum: b.PatPlanNum,
+        CovCatNum: b.CovCatNum,
+        CovCatName: cat.has(b.CovCatNum) ? cat.get(b.CovCatNum).Description : null,
+        EbenefitCat: cat.has(b.CovCatNum) ? cat.get(b.CovCatNum).EbenefitCat : null,
+        BenefitType: b.BenefitType,
+        Percent: b.Percent,
+        MonetaryAmt: b.MonetaryAmt,
+        TimePeriod: b.TimePeriod,
+        QuantityQualifier: b.QuantityQualifier,
+        Quantity: b.Quantity,
+        CodeNum: b.CodeNum,
+        ProcCode: b.CodeNum ? ix.code.get(b.CodeNum).ProcCode : null,
+        CodeGroupNum: b.CodeGroupNum || 0,
+        CodeGroupName: grp.has(b.CodeGroupNum) ? grp.get(b.CodeGroupNum).GroupName : null,
+        CoverageLevel: b.CoverageLevel,
+      }));
+  },
+
+  insurance_verified(o, ix, p) {
+    const who = new Set(p.patients || []);
+    const onDay = p.date ? new Set(o.appointment.filter((a) => day(a.AptDateTime) === p.date && [1, 2].includes(aptStatus(a))).map((a) => a.PatNum)) : null;
+    return o.patient
+      .filter((pt) => (!p.patients || who.has(pt.PatNum)) && (!onDay || onDay.has(pt.PatNum)))
+      .sort((a, b) => a.PatNum - b.PatNum)
+      .map((pt) => {
+        const d = (o.commlog || []).filter((c) => c.PatNum === pt.PatNum && /^Benefits verified/.test(c.Note || "")).map((c) => day(c.CommDateTime)).sort();
+        return { PatNum: pt.PatNum, LastVerified: d.length ? d[d.length - 1] : null };
+      });
+  },
+
   insurance_remaining(o, ix, p, today) {
     const pats = p.patients ? new Set(p.patients) : null;
     const [y, m] = today.split("-").map(Number);

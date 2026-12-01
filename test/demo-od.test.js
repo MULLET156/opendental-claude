@@ -68,7 +68,7 @@ test("demo Open Dental: every report in core/reports.js answers through the real
   for (const [name, def] of Object.entries(REPORTS)) {
     const input = {};
     for (const [k, s] of Object.entries(def.params)) if (s.required) input[k] = k === "patient" ? 1003 : SAMPLE[k];
-    if (def.check) input.date = TODAY;
+    if (def.check) def.params.date ? (input.date = TODAY) : (input.plans = [1, 2, 3]);
     const { rows } = await gw.runReport(name, input);
     assert.ok(Array.isArray(rows), name);
     if (def.columns) for (const row of rows) assert.deepEqual(Object.keys(row), (def.columnsFor && def.columnsFor(input)) || def.columns, name);
@@ -145,4 +145,31 @@ test("finder_patients (#51): age, provider, last and next visit for any active p
   const { TEST_KEYS } = require("../opendental-demo/stack");
   assert.ok(require("../gateway/presets").PRESETS.finder.reports.includes("finder_patients"));
   assert.ok(TEST_KEYS.finder);
+});
+
+test("insurance reports (#55): coverage, benefits and verified, from the demo through the real gateway", async (t) => {
+  const { gw, demo } = await stack(t);
+  const o = demo.demo.office();
+  const two = o.patplan.find((pp) => pp.Ordinal === 2);
+  const cov = (await gw.runReport("insurance_coverage", { patient: two.PatNum })).rows;
+  assert.equal(cov.length, 2);
+  assert.deepEqual(cov.map((r) => r.Ordinal), [1, 2]);
+  const c = cov[0];
+  assert.ok(c.CarrierName && c.ElectID && c.Phone && c.SubscriberName && c.PatientsOnPlan >= 1);
+  assert.ok(c.AnnualMax > 0 && c.DeductibleInd > 0 && c.Remaining <= c.AnnualMax && c.IsEstimate === true);
+  assert.ok(!("PatNum" in c), "the patient is the input; no PatNum column");
+  assert.ok((await gw.runReport("insurance_coverage", { patient: o.patient.find((p) => !o.patplan.some((pp) => pp.PatNum === p.PatNum)).PatNum })).rows.length === 0);
+
+  const ben = (await gw.runReport("insurance_benefits", { plans: [c.PlanNum] })).rows;
+  assert.ok(ben.some((b) => b.BenefitType === 1 && b.CovCatName && b.Percent >= 0), "coinsurance by category");
+  assert.ok(ben.some((b) => b.BenefitType === 2 && b.CoverageLevel === 1), "individual deductible");
+  assert.ok(ben.some((b) => b.BenefitType === 5 && b.MonetaryAmt > 0), "annual max");
+  assert.ok(ben.every((b) => b.PlanNum === c.PlanNum));
+  await assert.rejects(gw.runReport("insurance_benefits", {}), /plans and\/or patplans/);
+
+  const ver = (await gw.runReport("insurance_verified", { patients: o.patplan.slice(0, 10).map((pp) => pp.PatNum) })).rows;
+  assert.ok(ver.some((r) => r.LastVerified) && ver.some((r) => r.LastVerified === null));
+  const day = (await gw.runReport("insurance_verified", { date: TODAY })).rows;
+  assert.ok(day.length >= 5);
+  await assert.rejects(gw.runReport("insurance_verified", {}), /patients or date/);
 });

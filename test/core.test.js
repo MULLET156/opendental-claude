@@ -130,7 +130,7 @@ test("reports: every report builds valid read-only SQL", () => {
   for (const [name, def] of Object.entries(REPORTS)) {
     const params = {};
     for (const [k, s] of Object.entries(def.params)) if (s.required) params[k] = sample[k];
-    if (def.check) params.patients = [1, 2];
+    if (def.check) def.params.patients ? (params.patients = [1, 2]) : (params.plans = [1, 2]);
     const sql = buildReport(name, params);
     assert.doesNotThrow(() => guardReadOnlySql(sql), name);
     // Every report carries its label (issue #42) right after SELECT, with its checked parameters.

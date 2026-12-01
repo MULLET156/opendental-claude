@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **License changed to "All rights reserved"** (Ryan, 2026-12-01). From the next release on, the code may be read but not copied, changed, sold or used without written permission. Earlier releases keep the MIT license they were published with.
+
 ## 0.27.1 — 2026-12-01
 
 - **Demo Open Dental, for Voice Charting (#167):** procedure default notes (`DefaultNote`) on D0120, D0150, D1110, D1120, D2391–D2393, D2740, D2950 and D7140, with blanks like `Shade ___.`; two more Auto Notes (Composite, Periodic exam) with their prompts.

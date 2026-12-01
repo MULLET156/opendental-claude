@@ -8,10 +8,18 @@
  *                                           the API Service address). We move the values into
  *                                           our own /config/.env and delete the file. The
  *                                           Dashboard keeps no copy and can't read /config.
+ *                                           Only OD_BASE_URL and no keys = "use the demo Open
+ *                                           Dental" (#145): if that address answers as the demo,
+ *                                           the real keys are removed (never sent to the demo);
+ *                                           if not, it's just a new address and the keys stay.
  *   /module-settings/gateway/inbox/test-now         empty; we run a harmless check and delete it.
- *   /module-settings/gateway/status.json            we write it: { opendental: "ok" | "wrong-key" |
- *                                           "unreachable" | "not-set", testedAt, keysSetAt,
- *                                           stage, version }. Never key values or patient data.
+ *   /module-settings/gateway/inbox/demo-reset       empty; we tell the demo Open Dental to start over
+ *                                           (only when connected to the demo) and delete it.
+ *   /module-settings/gateway/status.json            we write it: { opendental: "ok" | "demo" |
+ *                                           "wrong-key" | "unreachable" | "not-set", testedAt,
+ *                                           keysSetAt, stage, version, demoReset: { at, result:
+ *                                           "ok" | "failed" | "not-demo" } }. Never key values or
+ *                                           patient data.
  *
  *   /module-settings/gateway/providers.json we write it at start and hourly (CONTRACT §8, plan #87):
  *                                           { updatedAt, providers: [{ provNum, abbr, name, odColor,
@@ -25,6 +33,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { odSettings, probeDemo } = require("./detect");
 
 const KEY_NAMES = ["OD_DEVELOPER_KEY", "OD_CUSTOMER_KEY"];
 const MAX_INBOX_BYTES = 4096;
@@ -146,23 +155,16 @@ function providerList(rows) {
     .sort((a, b) => a.provNum - b.provNum);
 }
 
-/** "ok" | "wrong-key" | "unreachable" | "not-set" for one harmless Open Dental call. */
-async function testOpenDental({ env, createClient }) {
-  if (!env.OD_DEVELOPER_KEY || !env.OD_CUSTOMER_KEY) return "not-set";
-  try {
-    const od = createClient({
-      baseUrl: env.OD_BASE_URL,
-      developerKey: env.OD_DEVELOPER_KEY,
-      customerKey: env.OD_CUSTOMER_KEY,
-      plan: env.OD_API_PLAN || "standard",
-      maxRows: 50,
-    });
-    await od.request("GET", "/providers");
-    return "ok";
-  } catch (e) {
-    if (e && (e.status === 401 || e.status === 403 || e.code === "auth")) return "wrong-key";
-    return "unreachable";
-  }
+/** "ok" | "demo" | "wrong-key" | "unreachable" | "not-set" for one harmless Open Dental call. */
+async function testOpenDental({ env, createClient, demoChosen = false }) {
+  const s = odSettings(env);
+  if (!s) return "not-set";
+  const r = await probeDemo(s, createClient);
+  if (r.ok) return r.demo ? "demo" : s.demoKeys ? "not-set" : "ok";
+  const e = r.error;
+  if (e && (e.status === 401 || e.status === 403 || e.code === "auth")) return s.demoKeys ? "not-set" : "wrong-key";
+  // No keys: "unreachable" only when the Dashboard chose the demo (it's down); else keys are missing.
+  return s.demoKeys && !demoChosen ? "not-set" : "unreachable";
 }
 
 /**
@@ -190,6 +192,7 @@ function createControl({
   const inbox = path.join(box, "inbox");
   const keysFile = path.join(inbox, "opendental.env");
   const testFile = path.join(inbox, "test-now");
+  const resetFile = path.join(inbox, "demo-reset");
   const statusFile = path.join(box, "status.json");
   const envFile = path.join(configDir, ".env");
   const metaFile = path.join(configDir, "control.json"); // our own: { keysSetAt }
@@ -209,10 +212,11 @@ function createControl({
 
   /** Write providers.json from Open Dental (staff only). True if written. */
   async function writeProviders() {
-    const e = effectiveEnv();
-    if (!e.OD_DEVELOPER_KEY || !e.OD_CUSTOMER_KEY) return false;
+    const s = odSettings(effectiveEnv());
+    if (!s) return false;
     try {
-      const od = createClient({ baseUrl: e.OD_BASE_URL, developerKey: e.OD_DEVELOPER_KEY, customerKey: e.OD_CUSTOMER_KEY, plan: e.OD_API_PLAN || "standard", maxRows: 1000 });
+      const { demoKeys, ...opts } = s;
+      const od = createClient({ ...opts, maxRows: 1000 });
       const rows = od.getAll ? await od.getAll("/providers") : await od.request("GET", "/providers");
       writeJson(path.join(box, "providers.json"), { updatedAt: now().toISOString(), providers: providerList(rows) });
       return true;
@@ -223,7 +227,7 @@ function createControl({
   }
 
   async function test() {
-    const result = await testOpenDental({ env: effectiveEnv(), createClient });
+    const result = await testOpenDental({ env: effectiveEnv(), createClient, demoChosen: !!readJson(metaFile, {}).demo });
     const meta = readJson(metaFile, {});
     const r = getRunning() || {};
     last = {
@@ -231,7 +235,7 @@ function createControl({
       opendental: result,
       testedAt: now().toISOString(),
       keysSetAt: meta.keysSetAt || null,
-      stage: r.stage || null,
+      stage: result === "demo" ? "design" : result === "ok" ? "live" : r.stage || null,
       version: r.version || null,
     };
     try {
@@ -246,7 +250,7 @@ function createControl({
   function keep() {
     const cur = readJson(statusFile, {});
     const out = {};
-    for (const k of ["backup", "restore"]) if (cur[k]) out[k] = cur[k];
+    for (const k of ["backup", "restore", "demoReset"]) if (cur[k]) out[k] = cur[k];
     return out;
   }
 
@@ -261,7 +265,7 @@ function createControl({
   }
 
   /** Move the keys from the drop box into /config/.env. True if they changed. */
-  function takeKeys() {
+  async function takeKeys() {
     let text;
     try {
       text = readSmallFile(keysFile);
@@ -297,9 +301,21 @@ function createControl({
       log("Open Dental keys from the Dashboard not used: the file had no OD_DEVELOPER_KEY, OD_CUSTOMER_KEY or OD_BASE_URL");
       return false;
     }
-    updateEnvFile(envFile, values);
+    // Only an address: "use the demo Open Dental" (#145). Drop the real keys only if that
+    // address really is the demo, so they're never sent to it; otherwise it's a new address.
+    let remove = [];
+    if (values.OD_BASE_URL && !values.OD_DEVELOPER_KEY && !values.OD_CUSTOMER_KEY) {
+      const r = await probeDemo(odSettings({ OD_BASE_URL: values.OD_BASE_URL }), createClient);
+      if (r.demo) {
+        remove = KEY_NAMES;
+        log("Switching to the demo Open Dental; the real Open Dental keys are removed from this gateway");
+      }
+    }
+    updateEnvFile(envFile, values, { remove });
+    for (const k of remove) delete env[k];
     Object.assign(env, values);
-    writeJson(metaFile, { ...readJson(metaFile, {}), keysSetAt: now().toISOString() });
+    const demo = remove.length > 0 || (!!readJson(metaFile, {}).demo && !values.OD_DEVELOPER_KEY);
+    writeJson(metaFile, { ...readJson(metaFile, {}), keysSetAt: now().toISOString(), demo });
     log(`Open Dental keys updated from the Dashboard (${Object.keys(values).join(", ")})`);
     return true;
   }
@@ -311,11 +327,16 @@ function createControl({
       if (!fs.existsSync(box) && !fs.existsSync(modulesDir)) return "no-box";
       fs.mkdirSync(inbox, { recursive: true });
       const keysChanged = syncKeys ? syncKeys() : false;
-      if (takeKeys()) {
+      if (await takeKeys()) {
         await onKeysChanged();
-        if ((await test()) === "ok") await writeProviders();
+        if (["ok", "demo"].includes(await test())) await writeProviders();
         removeQuietly(testFile);
         return "keys";
+      }
+      if (fs.existsSync(resetFile)) {
+        removeQuietly(resetFile);
+        await demoReset();
+        return "demo-reset";
       }
       if (extraInbox) {
         const done = await extraInbox({ test, setStatus });
@@ -338,15 +359,41 @@ function createControl({
     }
   }
 
+  /**
+   * Reset demo data (#145): only when the Open Dental in use answers as the demo. The demo
+   * takes POST <address>/tdc-demo/reset. A real Open Dental is never asked anything but
+   * the harmless provider list.
+   */
+  async function demoReset() {
+    const s = odSettings(effectiveEnv());
+    let result = "not-demo";
+    if (s) {
+      const r = await probeDemo(s, createClient);
+      if (r.demo) {
+        try {
+          const { demoKeys, ...opts } = s;
+          await createClient({ ...opts, maxRows: 5 }).request("POST", "/tdc-demo/reset", { body: {} });
+          result = "ok";
+        } catch (e) {
+          log(`demo reset failed: ${e.message}`);
+          result = "failed";
+        }
+      }
+    }
+    log(`Reset demo data: ${result}`);
+    setStatus({ demoReset: { at: now().toISOString(), result } });
+    return result;
+  }
+
   function start() {
     const t1 = setInterval(() => poll().catch((e) => log(`settings check failed: ${e.message}`)), pollMs);
-    const t2 = setInterval(() => !busy && test().then((r) => r === "ok" && writeProviders()).catch(() => {}), testEveryMs);
+    const t2 = setInterval(() => !busy && test().then((r) => (r === "ok" || r === "demo") && writeProviders()).catch(() => {}), testEveryMs);
     for (const t of [t1, t2]) if (t.unref) t.unref();
     setTimeout(
       () =>
         poll()
           .then((r) => (r !== "keys" ? test() : last.opendental))
-          .then((r) => r === "ok" && writeProviders())
+          .then((r) => (r === "ok" || r === "demo") && writeProviders())
           .catch(() => {}),
       1000
     ).unref();
@@ -356,7 +403,7 @@ function createControl({
     };
   }
 
-  return { poll, test, setStatus, writeProviders, start, status: () => last, paths: { box, inbox, keysFile, testFile, statusFile, envFile } };
+  return { poll, test, setStatus, writeProviders, demoReset, start, status: () => last, paths: { box, inbox, keysFile, testFile, resetFile, statusFile, envFile } };
 }
 
 module.exports = { createControl, parseEnv, updateEnvFile, testOpenDental, providerList, odColor };

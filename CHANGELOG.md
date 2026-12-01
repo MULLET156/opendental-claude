@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.1 — 2026-12-01
+
+- **Fix: the Claude connector couldn't update itself inside Claude desktop.** Before using a download, it test-starts it as a separate program using the runtime it's running on. Inside Claude desktop that runtime is the app itself, not Node, so the test failed with no message and every update was refused (seen on the office PC: 0.24.1 refused 0.28.0). Now the test asks that runtime to act as Node, and if a separate start can't run at all it loads the new code in place and builds its tools without connecting. A real problem in the new code still refuses the update, with the error. **This fix lives in the part that doesn't update itself, so install this version by hand once;** after that, updates arrive by themselves again.
+
 ## 0.28.0 — 2026-12-01
 
 - **New report `finder_patients`** (Treatment Finder, issue #51): every active patient with `Age` (whole years today, never the birthdate), `PriProv`/`Provider`, `LastVisit` (last completed appointment) and `NextVisit` (next scheduled from today). Filters: `patients` (up to 500), `provider`, `min_age`/`max_age`, `last_visit_after`/`last_visit_before`, `limit` (2000). No phone, email or address. In the `finder` preset, with a demo answer. Checked on the office Open Dental with a count only.

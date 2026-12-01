@@ -164,6 +164,36 @@ function createSelfUpdater({
     } catch {}
   }
 
+  /**
+   * Test-start a downloaded main.js; null when it works, else why not.
+   * Inside Claude desktop the connector may run on the app's own runtime, where
+   * process.execPath is the app, not Node (0.24.x failed every update that way): so ask
+   * that runtime to act as Node (ELECTRON_RUN_AS_NODE), and if a separate start can't run
+   * at all, load the new code here and build its tools without connecting instead.
+   */
+  function selfTest(mainJs) {
+    const t = spawnSync(nodeBin, [mainJs, "--selftest"], {
+      encoding: "utf8",
+      timeout: 30000,
+      windowsHide: true,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", OD_BASE_URL: "" },
+    });
+    if (t.status === 0 && /^ok \d+/.test(String(t.stdout).trim())) return null;
+    const out = `${t.stderr || ""}${t.stdout || ""}`.trim();
+    // A real failure of the new code shows as a Node error; anything else means the separate start couldn't run here.
+    if (t.status !== null && !t.error && /Error|Cannot find module/.test(out)) return out.slice(0, 300);
+    try {
+      const m = require(mainJs);
+      if (typeof m.run !== "function" || typeof m.buildAll !== "function") return "main.js doesn't export run() and buildAll()";
+      const { tools } = m.buildAll();
+      if (!Array.isArray(tools) || !tools.length || tools.some((x) => !x.name || typeof x.run !== "function")) return "its tools didn't build";
+      log(`v-test: separate start unavailable here (${t.error ? t.error.code || t.error.message : `exit ${t.status}${t.signal ? " " + t.signal : ""}`}); checked in-process instead`);
+      return null;
+    } catch (e) {
+      return e.message.slice(0, 300);
+    }
+  }
+
   async function download(url) {
     const res = await fetchImpl(url, { headers: { "User-Agent": `opendental-connector/${running}` }, signal: AbortSignal.timeout(120000) });
     if (!res.ok) throw new Error(`download failed (${res.status})`);
@@ -208,13 +238,13 @@ function createSelfUpdater({
           fs.writeFileSync(path.join(tmp, rel2), f.data);
         }
         if (versionIn(tmp) !== v) throw new Error("the download's version doesn't match the release");
-        const t = spawnSync(nodeBin, [path.join(tmp, "server", "main.js"), "--selftest"], { encoding: "utf8", timeout: 30000, windowsHide: true, env: { ...process.env, OD_BASE_URL: "" } });
-        if (t.status !== 0) {
+        const failed = selfTest(path.join(tmp, "server", "main.js"));
+        if (failed) {
           fs.rmSync(tmp, { recursive: true, force: true });
           const s = readState();
           s.bad = [...new Set([...s.bad, v])];
           writeState(s);
-          throw new Error(`v${v} failed its test start: ${(t.stderr || t.stdout || "").trim().slice(0, 300)}`);
+          throw new Error(`v${v} failed its test start: ${failed}`);
         }
         fs.rmSync(dest, { recursive: true, force: true });
         fs.renameSync(tmp, dest);

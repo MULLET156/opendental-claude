@@ -82,7 +82,8 @@ test("self-update: refuses a bad checksum, a test build, and a version that fail
   for (const [name, opts, want] of [
     ["checksum", { version: "9.9.9", tgz: connectorTgz("9.9.9"), badSum: true }, /checksum mismatch/],
     ["prerelease", { version: "9.9.9", tgz: connectorTgz("9.9.9"), prerelease: true }, /up to date/],
-    ["selftest", { version: "9.9.9", tgz: connectorTgz("9.9.9", "process.exit(3)") }, /failed its test start/],
+    ["selftest", { version: "9.9.9", tgz: connectorTgz("9.9.9", "throw new Error('broken on purpose')") }, /failed its test start: [\s\S]*broken on purpose/],
+    ["selftest exports", { version: "9.9.9", tgz: connectorTgz("9.9.9", "module.exports = {};") }, /failed its test start/],
     ["wrong version inside", { version: "9.9.9", tgz: connectorTgz("9.9.8") }, /doesn't match/],
   ]) {
     const dir = tmpDir(t);
@@ -95,6 +96,20 @@ test("self-update: refuses a bad checksum, a test build, and a version that fail
     assert.equal(u.choose().version, "0.1.0", name);
     assert.ok(!fs.existsSync(path.join(dir, "9.9.9")), name);
   }
+});
+
+test("self-update: when a separate test start can't run (inside Claude desktop), the new code is checked in-process", async (t) => {
+  const dir = tmpDir(t);
+  const gh = await fakeGitHub({ version: "9.9.9", tgz: connectorTgz("9.9.9") });
+  t.after(gh.close);
+  // nodeBin that isn't Node (like Claude desktop's own program): exits 1 with no output.
+  const u = createSelfUpdater({ installedVersion: "0.1.0", bakedDir: BAKED, updateDir: dir, api: gh.api, nodeBin: process.platform === "win32" ? "cmd.exe" : "/bin/false" });
+  const s = await u.check();
+  assert.equal(s.next, "9.9.9", s.last_result);
+  // A missing program counts the same.
+  const dir2 = tmpDir(t);
+  const u2 = createSelfUpdater({ installedVersion: "0.1.0", bakedDir: BAKED, updateDir: dir2, api: gh.api, nodeBin: path.join(dir2, "no-such-program") });
+  assert.equal((await u2.check()).next, "9.9.9");
 });
 
 test("self-update: a new version that doesn't start twice is dropped; failed() goes back", (t) => {

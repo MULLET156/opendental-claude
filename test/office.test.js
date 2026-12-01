@@ -265,8 +265,11 @@ test("no_future_appointment, insurance_remaining, daysheet, unsigned_notes behav
   assert.ok(raw.some((r) => r.BenefitYearStart.endsWith("-07-01")), "a July benefit year");
   for (const r of ins) {
     const x = raw.find((y) => y.PatNum === r.PatNum);
-    assert.equal(r.Remaining, Math.max(0, Math.round((x.AnnualMax - x.Used) * 100) / 100));
+    if (x.AnnualMax === null) assert.equal(r.Remaining, null, "no annual max on file");
+    else assert.equal(r.Remaining, Math.max(0, Math.round((x.AnnualMax - x.Used) * 100) / 100));
   }
+  assert.ok(ins.some((r) => r.Remaining > 0), "someone has benefits left");
+  assert.ok(raw.some((r) => r.AnnualMax === null), "a plan with no annual max on file");
   const rich = (await dev.runReport("insurance_remaining", { min_remaining: 1500 })).rows;
   assert.ok(rich.every((r) => r.Remaining >= 1500));
 

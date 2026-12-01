@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.26.1 — 2026-12-01
+
+- **Demo Open Dental, for the Daysheet's list (#42):** insurance now pays up to each plan's annual maximum per benefit year, so most patients have benefits left and some have used them up; a savings plan with **no annual maximum on file**; an unscheduled **crown with its buildup** on one tooth and an **implant crown with its abutment**.
+- **Backup and restore, after the demo change (TDC-Office-Plan #77):** the gateway's part records `"opendental": "demo" | "real" | "not-set"` (from `status.json`; `"stage"` still written for older readers). A restore is **no longer refused** for demo vs real: the gateway detects which Open Dental it's on afterwards anyway. When they differ, `status.json`'s `restore` says `"warning": "demo-real-mismatch"` with `"opendental": { "backup", "now" }`. The `"wrong-stage"` result is gone.
+
 ## 0.26.0 — 2026-12-01
 
 Third step of the shared demo Open Dental (issue #42): **the demo itself**.

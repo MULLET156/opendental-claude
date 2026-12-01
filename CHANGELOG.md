@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.27.0 — 2026-12-01
+
+Last steps of the shared demo Open Dental (issue #42).
+
+- **`npm run demo`** (also `npm run dev`, `npm start`, and **start-demo.cmd**): the demo Open Dental and the **real gateway** in front of it, on this computer only, connected exactly as in the office (the demo's address, stand-in keys, demo detected). Same published test keys as before, plus `lab` (`odg_test_lab_key_0006`). What's written is kept in `demo-data/`; `--fresh` starts over; `--today`, `--port`, `--od-port`. Its `/health` says `"opendental": "demo"`. For modules: `TDC_DEMO_ONLY=on`, `GATEWAY_URL=http://127.0.0.1:8787`, `GATEWAY_KEY=<test key>`.
+- **The old demo gateway is retired:** `gateway/demo/`, the root `server.js` (its Hostinger app) and `scripts/dev-gateway.js` are gone. The tests run the real gateway against the demo Open Dental.
+- **Docs:** README, docs/tdc-office.md (demo Open Dental, `TDC_DEMO_ONLY`, `checkDemoOnly`), docs/truenas.md (no `TDC_STAGE`), CLAUDE.md (every report gets a demo answer).
+
 ## 0.26.1 — 2026-12-01
 
 - **Demo Open Dental, for the Daysheet's list (#42):** insurance now pays up to each plan's annual maximum per benefit year, so most patients have benefits left and some have used them up; a savings plan with **no annual maximum on file**; an unscheduled **crown with its buildup** on one tooth and an **implant crown with its abutment**.

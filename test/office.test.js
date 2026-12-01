@@ -1,7 +1,7 @@
 "use strict";
 /**
- * TDC Office: gateway mode for core/, the demo gateway with fake data, the new
- * reports, presets and sync-core. Fake data only.
+ * TDC Office: gateway mode for core/, the real gateway in front of the demo Open Dental
+ * (invented data), the reports, presets and sync-core.
  */
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -16,7 +16,7 @@ const { createGatewayClient, normalizeGatewayUrl, checkStage, checkDemoOnly, dem
 const { createDetector } = require("../gateway/detect");
 const { REPORTS, runReport, parseReportParams, xrayRow, DEFAULT_HYGIENE_CODES } = require("../core/reports");
 const { buildClinicalTools } = require("../core/clinical-tools");
-const { startDemoGateway, TEST_KEYS } = require("../gateway/demo/demo-gateway");
+const { startDemoStack, TEST_KEYS } = require("../opendental-demo/stack");
 const { buildOffice } = require("../opendental-demo/fake-office");
 const { fakeReportRows, FAKE_REPORTS, DEMO_DATABASE_ONLY } = require("../opendental-demo/fake-reports");
 const { PRESETS } = require("../gateway/presets");
@@ -30,7 +30,7 @@ const NEW_REPORTS = ["unscheduled_treatment", "no_future_appointment", "xray_his
 
 let demo;
 test.before(async () => {
-  demo = await startDemoGateway({ keys: TEST_KEYS, port: 0, today: TODAY, log: false });
+  demo = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
 });
 test.after(() => demo && demo.close());
 
@@ -70,7 +70,7 @@ test("gateway mode: same client interface, through the gateway, key never in err
 });
 
 test("demo/real check: TDC_DEMO_ONLY needs a gateway that says demo; TDC_STAGE still works", async () => {
-  // The old demo gateway counts as the demo.
+  // The real gateway in front of the demo Open Dental.
   const h = await client("daysheet").health();
   assert.deepEqual([h.opendental, h.stage, h.fake], ["demo", "design", true]);
   assert.equal((await checkDemoOnly(client("daysheet"), { TDC_DEMO_ONLY: "on" })).opendental, "demo");
@@ -135,35 +135,6 @@ test("detector: the header decides; an error answer from the demo still says dem
   assert.equal(d.value(), "real");
   d.observe({ "x-tdc-opendental": " Demo " });
   assert.equal(d.value(), "demo");
-});
-
-test("demo gateway starts where the host takes over listen() (Hostinger/LiteSpeed, issue #5)", async () => {
-  const http = require("node:http");
-  const net = require("node:net");
-  const free = await new Promise((r) => {
-    const s = net.createServer().listen(0, "127.0.0.1", () => {
-      const p = s.address().port;
-      s.close(() => r(p));
-    });
-  });
-  const realAddress = http.Server.prototype.address;
-  http.Server.prototype.address = function () {
-    return "/tmp/lshttpd/lsnode.sock"; // what lsnode's patched server reports
-  };
-  let d;
-  try {
-    d = await startDemoGateway({ keys: { daysheet: TEST_KEYS.daysheet }, port: free, today: TODAY, log: false });
-  } finally {
-    http.Server.prototype.address = realAddress;
-  }
-  try {
-    const gw = createGatewayClient({ url: `http://127.0.0.1:${free}`, key: TEST_KEYS.daysheet });
-    assert.equal((await gw.health()).stage, "design");
-    assert.ok((await gw.runReport("daysheet", { date: TODAY })).rows.length >= 10);
-    assert.ok((await gw.request("GET", "/appointments", { params: { date: TODAY } })).length >= 10);
-  } finally {
-    await d.close();
-  }
 });
 
 test("the existing chart tools work unchanged in gateway mode (plan, priorities, status, group note, read-back)", async () => {
@@ -410,23 +381,6 @@ test("Daysheet requests #19 and #20: daysheet_goals, and the new daysheet column
 });
 
 // ------------------------------------------------------------------ demo safety and fake data
-
-test("demo gateway refuses Open Dental keys and published test keys", async () => {
-  process.env.OD_DEVELOPER_KEY = "x";
-  try {
-    await assert.rejects(startDemoGateway({ keys: TEST_KEYS, port: 0 }), /never talks to real Open Dental/);
-  } finally {
-    delete process.env.OD_DEVELOPER_KEY;
-  }
-  const run = (env) => spawnSync(process.execPath, [path.join(__dirname, "..", "gateway", "demo", "server.js")], { env: { PATH: process.env.PATH, PORT: "0", ...env }, encoding: "utf8", timeout: 10000 });
-  let r = run({ DEMO_KEY_DAYSHEET: TEST_KEYS.daysheet });
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /published test keys/);
-  r = run({});
-  assert.match(r.stderr, /Set at least one DEMO_KEY_/);
-  r = run({ DEMO_KEY_DAYSHEET: "y".repeat(40), OD_CUSTOMER_KEY: "z" });
-  assert.match(r.stderr, /never talks to real Open Dental/);
-});
 
 test("fake office: fake people only, a schedule today, deterministic", () => {
   const a = buildOffice({ today: TODAY });

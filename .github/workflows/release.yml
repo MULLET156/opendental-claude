@@ -72,3 +72,8 @@ jobs:
           docker build -t "$IMAGE:$VERSION" -t "$IMAGE:latest" .
           docker push "$IMAGE:$VERSION"
           docker push "$IMAGE:latest"
+          # The shared demo Open Dental (issue #42).
+          DEMO=ghcr.io/mullet156/opendental-demo
+          docker build -f opendental-demo/Dockerfile -t "$DEMO:$VERSION" -t "$DEMO:latest" .
+          docker push "$DEMO:$VERSION"
+          docker push "$DEMO:latest"

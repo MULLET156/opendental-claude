@@ -9,8 +9,8 @@
  * a module needs it (and say so in the report request issue).
  */
 
-const { ODError } = require("../../core/odclient");
-const { XRAY_CATEGORIES } = require("../../core/reports");
+const { ODError } = require("../core/odclient");
+const { XRAY_CATEGORIES } = require("../core/reports");
 const { addDays, addMonths } = require("./fake-office");
 
 const day = (dt) => String(dt || "").slice(0, 10);
@@ -377,21 +377,211 @@ const FAKES = {
  * Rows for one report from the fake office, shaped like the real SQL's output.
  * `params` are the parsed plain values from parseReportParams().raw.
  */
-// Practice Numbers reports with no fake data on purpose (Ryan, 2026-11-17, issue #14): they are
-// built and checked against Open Dental's demo database through the design-stage gateway.
-const DEMO_DATABASE_ONLY = [
-  "production_by_code",
-  "procedure_counts",
-  "adjustments_by_provider",
-  "writeoffs_by_provider",
-  "patient_payments_by_provider",
-  "insurance_payments_by_provider",
-  "collections_by_month",
-  "ar_aging",
-  "ar_aging_totals",
-  "outstanding_claims",
-  "unsent_claims",
-];
+// The money, billing, recall and lab-history reports (issue #42): the demo Open Dental answers
+// every report, from the two years of history in fake-office.js addHistory().
+const between = (d, p) => d >= p.from && d <= p.to;
+const daysBetween = (a, b) => Math.round((new Date(String(b).slice(0, 10)) - new Date(String(a).slice(0, 10))) / 86400000);
+const byKey = (rows, key, add) => {
+  const m = new Map();
+  for (const r of rows) {
+    const k = typeof key === "function" ? key(r) : r[key];
+    m.set(k, add(m.get(k), r));
+  }
+  return m;
+};
+const PAID = [1, 4, 7];
+const claimRow = (o, ix, c) => {
+  const pt = ix.pat.get(c.PatNum);
+  const plan = ix.plan.get(c.PlanNum);
+  const ca = plan && ix.carrier.get(plan.CarrierNum);
+  return { pt, carrier: ca ? ca.CarrierName : null };
+};
+
+Object.assign(FAKES, {
+  production_by_code(o, ix, p) {
+    const m = byKey(o.procedurelog.filter((pl) => pl.ProcStatus === 2 && between(pl.ProcDate, p)), (pl) => pl.CodeNum, (acc = { Qty: 0, Production: 0 }, pl) => ({ Qty: acc.Qty + 1, Production: acc.Production + fee(pl) }));
+    return [...m]
+      .map(([CodeNum, v]) => ({ ProcCode: ix.code.get(CodeNum).ProcCode, Descript: ix.code.get(CodeNum).Descript, Qty: v.Qty, Production: sum([v.Production]) }))
+      .sort((a, b) => b.Production - a.Production)
+      .slice(0, Math.min(Math.max(p.limit, 1), 500));
+  },
+
+  procedure_counts(o, ix, p) {
+    const codes = new Set(p.codes);
+    const m = byKey(
+      o.procedurelog.filter((pl) => pl.ProcStatus === 2 && between(pl.ProcDate, p) && codes.has(ix.code.get(pl.CodeNum).ProcCode)),
+      (pl) => `${pl.ProcDate}|${pl.CodeNum}`,
+      (n = 0) => n + 1
+    );
+    return [...m]
+      .map(([k, Qty]) => {
+        const [ProcDate, CodeNum] = k.split("|");
+        const c = ix.code.get(Number(CodeNum));
+        return { ProcDate, ProcCode: c.ProcCode, Descript: c.Descript, Qty };
+      })
+      .sort(cmp("ProcDate", "ProcCode"));
+  },
+
+  adjustments_by_provider(o, ix, p) {
+    const m = byKey(o.adjustment.filter((a) => between(a.AdjDate, p)), "ProvNum", (acc = { s: 0, n: 0 }, a) => ({ s: acc.s + a.AdjAmt, n: acc.n + 1 }));
+    return [...m].map(([ProvNum, v]) => ({ ProvNum, Adjustments: sum([v.s]), AdjCount: v.n })).sort(cmp("ProvNum"));
+  },
+
+  writeoffs_by_provider(o, ix, p) {
+    const date = p.basis === "payment" ? "DateCP" : "ProcDate";
+    const m = byKey(o.claimproc.filter((cp) => PAID.includes(cp.Status) && between(cp[date], p)), "ProvNum", (s = 0, cp) => s + cp.WriteOff);
+    return [...m].map(([ProvNum, v]) => ({ ProvNum, WriteOffs: sum([v]) })).sort(cmp("ProvNum"));
+  },
+
+  patient_payments_by_provider(o, ix, p) {
+    const m = byKey((o.paysplit || []).filter((ps) => between(ps.DatePay, p)), "ProvNum", (acc = { s: 0, n: 0 }, ps) => ({ s: acc.s + ps.SplitAmt, n: acc.n + 1 }));
+    return [...m].map(([ProvNum, v]) => ({ ProvNum, PatientPayments: sum([v.s]), SplitCount: v.n })).sort(cmp("ProvNum"));
+  },
+
+  insurance_payments_by_provider(o, ix, p) {
+    const m = byKey(o.claimproc.filter((cp) => PAID.includes(cp.Status) && between(cp.DateCP, p)), "ProvNum", (s = 0, cp) => s + cp.InsPayAmt);
+    return [...m].map(([ProvNum, v]) => ({ ProvNum, InsurancePayments: sum([v]) })).sort(cmp("ProvNum"));
+  },
+
+  collections_by_month(o, ix, p) {
+    const m = new Map();
+    const add = (month, pat, ins) => {
+      const v = m.get(month) || { pat: 0, ins: 0 };
+      m.set(month, { pat: v.pat + pat, ins: v.ins + ins });
+    };
+    for (const ps of o.paysplit || []) if (between(ps.DatePay, p)) add(ps.DatePay.slice(0, 7), ps.SplitAmt, 0);
+    for (const cp of o.claimproc) if (PAID.includes(cp.Status) && between(cp.DateCP, p)) add(cp.DateCP.slice(0, 7), 0, cp.InsPayAmt);
+    return [...m]
+      .map(([Month, v]) => ({ Month, PatientPayments: sum([v.pat]), InsurancePayments: sum([v.ins]), TotalCollections: sum([v.pat + v.ins]) }))
+      .sort(cmp("Month"));
+  },
+
+  ar_aging(o, ix, p) {
+    return o.patient
+      .filter((pt) => pt.Guarantor === pt.PatNum && pt.BalTotal && pt.PatStatus !== 4 && (!p.guarantor || pt.PatNum === p.guarantor) && (p.min_balance === undefined || pt.BalTotal >= p.min_balance))
+      .map((pt) => ({ PatNum: pt.PatNum, LName: pt.LName, FName: pt.FName, Bal_0_30: pt.Bal_0_30 || 0, Bal_31_60: pt.Bal_31_60 || 0, Bal_61_90: pt.Bal_61_90 || 0, BalOver90: pt.BalOver90 || 0, InsEst: pt.InsEst || 0, BalTotal: pt.BalTotal, PatPortion: sum([pt.BalTotal - (pt.InsEst || 0)]) }))
+      .sort((a, b) => b.BalTotal - a.BalTotal)
+      .slice(0, Math.min(Math.max(p.limit, 1), 5000));
+  },
+
+  ar_aging_totals(o) {
+    const g = o.patient.filter((pt) => pt.Guarantor === pt.PatNum && pt.PatStatus !== 4);
+    const t = (k) => sum(g.map((pt) => pt[k] || 0));
+    return [{ Bal_0_30: t("Bal_0_30"), Bal_31_60: t("Bal_31_60"), Bal_61_90: t("Bal_61_90"), BalOver90: t("BalOver90"), InsEst: t("InsEst"), BalTotal: t("BalTotal"), CreditBalances: sum(g.map((pt) => (pt.BalTotal < 0 ? pt.BalTotal : 0))) }];
+  },
+
+  outstanding_claims(o, ix, p, today) {
+    return (o.claim || [])
+      .filter((c) => c.ClaimStatus === "S" && ["P", "S"].includes(c.ClaimType) && daysBetween(c.DateSent, today) >= p.min_days)
+      .map((c) => {
+        const { pt, carrier } = claimRow(o, ix, c);
+        return { ClaimNum: c.ClaimNum, PatNum: c.PatNum, LName: pt.LName, FName: pt.FName, CarrierName: carrier, DateService: c.DateService, DateSent: c.DateSent, DaysOut: daysBetween(c.DateSent, today), ClaimFee: c.ClaimFee, InsPayEst: c.InsPayEst, ClaimType: c.ClaimType };
+      })
+      .sort((a, b) => b.DaysOut - a.DaysOut)
+      .slice(0, Math.min(Math.max(p.limit, 1), 5000));
+  },
+
+  unsent_claims(o, ix) {
+    return (o.claim || [])
+      .filter((c) => ["U", "W", "H"].includes(c.ClaimStatus))
+      .map((c) => {
+        const { pt, carrier } = claimRow(o, ix, c);
+        return { ClaimNum: c.ClaimNum, PatNum: c.PatNum, LName: pt.LName, FName: pt.FName, CarrierName: carrier, DateService: c.DateService, ClaimStatus: c.ClaimStatus, ClaimFee: c.ClaimFee, ClaimType: c.ClaimType };
+      })
+      .sort(cmp("DateService"));
+  },
+
+  recall_overdue(o, ix, p, today) {
+    const rt = new Map((o.recalltype || []).map((t) => [t.RecallTypeNum, t]));
+    return (o.recall || [])
+      .filter((r) => r.DateDue < today && realDate(r.DateDue) && !realDate(r.DateScheduled) && !r.IsDisabled && (ix.pat.get(r.PatNum) || {}).PatStatus === 0)
+      .map((r) => {
+        const pt = ix.pat.get(r.PatNum);
+        return { PatNum: r.PatNum, LName: pt.LName, FName: pt.FName, RecallType: rt.get(r.RecallTypeNum).Description, DateDue: r.DateDue, HmPhone: pt.HmPhone, WirelessPhone: pt.WirelessPhone, Email: pt.Email };
+      })
+      .sort(cmp("DateDue"))
+      .slice(0, Math.min(Math.max(p.limit, 1), 5000));
+  },
+
+  patient_recall(o, ix, p) {
+    const rt = new Map((o.recalltype || []).map((t) => [t.RecallTypeNum, t]));
+    return (o.recall || []).filter((r) => r.PatNum === p.patient).map((r) => ({ PatNum: r.PatNum, RecallType: rt.get(r.RecallTypeNum).Description, DateDue: r.DateDue, DateScheduled: r.DateScheduled, IsDisabled: r.IsDisabled }));
+  },
+
+  lab_turnaround(o, ix, p) {
+    const done = o.labcase.filter((lc) => realDate(lc.DateTimeSent) && realDate(lc.DateTimeRecd) && between(day(lc.DateTimeSent), p));
+    const m = byKey(done, "LaboratoryNum", (acc = [], lc) => [...acc, lc]);
+    return [...m]
+      .map(([labNum, cases]) => {
+        const days = cases.map((lc) => daysBetween(lc.DateTimeSent, lc.DateTimeRecd));
+        return {
+          Lab: ix.lab.get(labNum).Description,
+          Cases: cases.length,
+          AvgDays: Math.round((days.reduce((a, b) => a + b, 0) / days.length) * 10) / 10,
+          MaxDays: Math.max(...days),
+          ReturnedLate: cases.filter((lc) => realDate(lc.DateTimeDue) && lc.DateTimeRecd > lc.DateTimeDue).length,
+        };
+      })
+      .sort((a, b) => b.AvgDays - a.AvgDays);
+  },
+
+  lab_cases_unreceived_completed(o, ix, p) {
+    const rows = o.labcase
+      .map((lc) => ({ lc, a: ix.apt.get(lc.AptNum) }))
+      .filter(({ lc, a }) => a && !realDate(lc.DateTimeRecd) && aptStatus(a) === 2 && (!p.before || a.AptDateTime < p.before))
+      .sort((x, y) => (x.a.AptDateTime < y.a.AptDateTime ? -1 : x.a.AptDateTime > y.a.AptDateTime ? 1 : x.lc.LabCaseNum - y.lc.LabCaseNum));
+    if (p.count_only === "true") {
+      const d = rows.map(({ a }) => day(a.AptDateTime));
+      return [{ Cases: rows.length, NeverSent: rows.filter(({ lc }) => !realDate(lc.DateTimeSent)).length, EarliestAppt: d[0] || null, LatestAppt: d[d.length - 1] || null }];
+    }
+    return rows.slice(0, Math.min(Math.max(p.limit, 1), 5000)).map(({ lc, a }) => ({ LabCaseNum: lc.LabCaseNum, PatNum: lc.PatNum, ApptDate: day(a.AptDateTime), AptNum: lc.AptNum, NeverSent: realDate(lc.DateTimeSent) ? 0 : 1, Lab: (ix.lab.get(lc.LaboratoryNum) || {}).Description || null }));
+  },
+
+  lab_cases_received_on_appointment_date(o, ix, p) {
+    const rows = o.labcase
+      .map((lc) => ({ lc, a: ix.apt.get(lc.AptNum) }))
+      .filter(({ lc, a }) => a && lc.DateTimeRecd === a.AptDateTime && aptStatus(a) === 2 && (!p.before || a.AptDateTime < p.before))
+      .sort((x, y) => (x.a.AptDateTime < y.a.AptDateTime ? -1 : x.a.AptDateTime > y.a.AptDateTime ? 1 : x.lc.LabCaseNum - y.lc.LabCaseNum));
+    if (p.count_only === "true") {
+      const d = rows.map(({ a }) => day(a.AptDateTime));
+      return [{ Cases: rows.length, EarliestAppt: d[0] || null, LatestAppt: d[d.length - 1] || null }];
+    }
+    return rows.slice(0, Math.min(Math.max(p.limit, 1), 5000)).map(({ lc, a }) => ({ LabCaseNum: lc.LabCaseNum, PatNum: lc.PatNum, AptNum: lc.AptNum, ApptDateTime: a.AptDateTime, DateTimeRecd: lc.DateTimeRecd, Lab: (ix.lab.get(lc.LaboratoryNum) || {}).Description || null }));
+  },
+
+  lab_cases_for_sync(o, ix, p, today) {
+    const keep = `${addDays(today, -p.keep_days)} 00:00:00`;
+    return o.labcase
+      .filter((lc) => lc.DateTimeCreated >= p.since && (!realDate(lc.DateTimeChecked) || lc.DateTimeChecked >= keep))
+      .sort((a, b) => (a.DateTimeCreated < b.DateTimeCreated ? -1 : a.DateTimeCreated > b.DateTimeCreated ? 1 : a.LabCaseNum - b.LabCaseNum))
+      .slice(0, Math.min(Math.max(p.limit, 1), 5000))
+      .map((lc) => {
+        const pt = ix.pat.get(lc.PatNum);
+        const a = ix.apt.get(lc.AptNum);
+        const pr = ix.prov.get(lc.ProvNum);
+        return {
+          LabCaseNum: lc.LabCaseNum,
+          PatNum: lc.PatNum,
+          FirstInitial: String(pt.FName).trim().slice(0, 1),
+          LastName: String(pt.LName).trim(),
+          LaboratoryNum: lc.LaboratoryNum,
+          Lab: (ix.lab.get(lc.LaboratoryNum) || {}).Description || null,
+          Provider: pr ? pr.Abbr : null,
+          DateTimeCreated: lc.DateTimeCreated,
+          DateTimeSent: lc.DateTimeSent,
+          DateTimeDue: lc.DateTimeDue,
+          DateTimeRecd: lc.DateTimeRecd,
+          DateTimeChecked: lc.DateTimeChecked,
+          AptNum: lc.AptNum,
+          SeatAppt: a ? a.AptDateTime : null,
+          SeatStatus: a ? aptStatus(a) : null,
+        };
+      });
+  },
+});
+
+// Every report now has a demo answer (issue #42); kept for older callers.
+const DEMO_DATABASE_ONLY = [];
 
 function fakeReportRows(office, name, params, { limit } = {}) {
   const fn = Object.prototype.hasOwnProperty.call(FAKES, name) ? FAKES[name] : null;

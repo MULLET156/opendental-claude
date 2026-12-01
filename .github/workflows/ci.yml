@@ -60,3 +60,15 @@ jobs:
           curl -fsS http://127.0.0.1:8787/health | grep -q '"stage":"design"'
           docker logs odgw
           docker rm -f odgw
+      - run: docker build -f opendental-demo/Dockerfile -t oddemo-test .
+      - name: The demo Open Dental image starts, says it's the demo, and answers a report
+        run: |
+          mkdir -p demo && sudo chown 568:568 demo
+          docker run -d --name oddemo --network host -v "$PWD/demo:/config" oddemo-test
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:30223/health && break; sleep 1; done
+          curl -fsSi -H 'Authorization: ODFHIR a/b' http://127.0.0.1:30223/api/v1/providers | grep -qi '^x-tdc-opendental: demo'
+          curl -fsS -X PUT -H 'Authorization: ODFHIR a/b' -H 'Content-Type: application/json' \
+            -d '{"SqlCommand":"SELECT /* tdc-report:new_patients v1 {\"from\":\"2024-01-01\",\"to\":\"2030-01-01\"} */ 1"}' \
+            http://127.0.0.1:30223/api/v1/queries/ShortQuery | grep -q NewPatients
+          docker logs oddemo
+          docker rm -f oddemo

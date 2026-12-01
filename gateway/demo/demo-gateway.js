@@ -17,9 +17,9 @@ const { createClient } = require("../../core/odclient");
 const { validateConfig, hashKey } = require("../config");
 const { createGateway } = require("../app");
 const { presetApp } = require("../presets");
-const { buildOffice, localToday } = require("./fake-office");
-const { createFakeApi } = require("./fake-api");
-const { fakeReportRows } = require("./fake-reports");
+const { buildOffice, localToday } = require("../../opendental-demo/fake-office");
+const { createFakeApi } = require("../../opendental-demo/fake-api");
+const { fakeReportRows } = require("../../opendental-demo/fake-reports");
 const { version } = require("../../package.json");
 
 const FAKE_OD_URL = "http://127.0.0.1/api/v1"; // never contacted: fakeFetch answers instead

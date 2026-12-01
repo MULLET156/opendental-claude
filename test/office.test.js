@@ -17,8 +17,8 @@ const { createDetector } = require("../gateway/detect");
 const { REPORTS, runReport, parseReportParams, xrayRow, DEFAULT_HYGIENE_CODES } = require("../core/reports");
 const { buildClinicalTools } = require("../core/clinical-tools");
 const { startDemoGateway, TEST_KEYS } = require("../gateway/demo/demo-gateway");
-const { buildOffice } = require("../gateway/demo/fake-office");
-const { fakeReportRows, FAKE_REPORTS, DEMO_DATABASE_ONLY } = require("../gateway/demo/fake-reports");
+const { buildOffice } = require("../opendental-demo/fake-office");
+const { fakeReportRows, FAKE_REPORTS, DEMO_DATABASE_ONLY } = require("../opendental-demo/fake-reports");
 const { PRESETS } = require("../gateway/presets");
 const { validateConfig, hashKey } = require("../gateway/config");
 const { createGateway } = require("../gateway/app");
@@ -223,10 +223,10 @@ test("every new report returns exactly its declared columns from the demo gatewa
   }
 });
 
-test("every report with declared columns has fake data or comes from the demo database, and every fake report exists", () => {
-  for (const [name, def] of Object.entries(REPORTS)) if (def.columns) assert.ok(FAKE_REPORTS.includes(name) || DEMO_DATABASE_ONLY.includes(name), name);
-  for (const name of DEMO_DATABASE_ONLY) assert.ok(REPORTS[name] && !FAKE_REPORTS.includes(name), name);
+test("every report in core/reports.js has a demo answer, and every demo answer is a report (issue #42)", () => {
+  for (const name of Object.keys(REPORTS)) assert.ok(FAKE_REPORTS.includes(name), name);
   for (const name of FAKE_REPORTS) assert.ok(REPORTS[name], name);
+  assert.deepEqual(DEMO_DATABASE_ONLY, []);
 });
 
 test("unscheduled_treatment: leaves out hygiene and anything on a future scheduled appointment; filters", async () => {
@@ -429,7 +429,7 @@ test("fake office: fake people only, a schedule today, deterministic", () => {
   const a = buildOffice({ today: TODAY });
   assert.deepEqual(a, buildOffice({ today: TODAY }));
   assert.ok(!a.patient.some((p) => p.PatNum === 8133));
-  assert.ok(a.patient.every((p) => /555-01\d\d/.test(p.WirelessPhone) && p.Email.endsWith("@example.com")));
+  assert.ok(a.patient.every((p) => /555-0[12]\d\d/.test(p.WirelessPhone) && p.Email.endsWith("@example.com")));
   assert.equal(new Set(a.patient.map((p) => `${p.FName} ${p.LName}`)).size, a.patient.length);
   assert.ok(a.appointment.filter((x) => x.AptDateTime.startsWith(TODAY)).length >= 10);
   const sunday = buildOffice({ today: "2026-11-15" });
@@ -515,7 +515,7 @@ test("sync-core: copies core/ into vendor/opendental-core with VERSION and CHECK
   }
 });
 
-test("Practice Numbers (issue #14): its key runs exactly its reports, writes nothing, and the fake demo points to the demo database", async () => {
+test("Practice Numbers (issue #14): its key runs exactly its reports, writes nothing, and the demo answers all of them", async () => {
   const p = PRESETS.numbers;
   assert.deepEqual([...p.reports].sort(), [
     "adjustments_by_provider", "ar_aging", "ar_aging_totals", "collections_by_month", "insurance_payments_by_provider",
@@ -530,7 +530,12 @@ test("Practice Numbers (issue #14): its key runs exactly its reports, writes not
   assert.ok(months.length);
   assert.deepEqual(Object.keys(months[0]), ["Month", "ProvNum", "GrossProduction", "ProcCount"]);
   assert.match(months[0].Month, /^\d{4}-\d{2}$/);
-  await assert.rejects(od.runReport("ar_aging_totals", {}), (e) => e.status === 501 && /demo database/.test(e.message));
+  for (const name of p.reports) {
+    const params = { from: "2026-01-01", to: "2026-11-30", codes: ["D2740"] };
+    const { rows } = await od.runReport(name, Object.fromEntries(Object.entries(params).filter(([k]) => REPORTS[name].params[k])));
+    for (const r of rows) assert.deepEqual(Object.keys(r), REPORTS[name].columns, name);
+  }
+  assert.ok((await od.runReport("ar_aging_totals", {})).rows[0].BalTotal > 0);
   await assert.rejects(od.request("POST", "/commlogs", { body: {} }), (e) => e.status === 403);
 });
 

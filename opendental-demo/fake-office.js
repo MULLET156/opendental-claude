@@ -508,12 +508,220 @@ function buildOffice({ today = localToday(), seed = 7 } = {}) {
     labCount++;
   }
 
+  addHistory(o, { today, seed, code, appt, proc, pats });
+
   for (const p of o.patient) {
     delete p.age;
     delete p.plan;
     delete p.lastVisit;
   }
   return o;
+}
+
+/**
+ * Two years of invented practice money and follow-up (issue #42), added after everything
+ * above with its own random numbers so the rest of the office is unchanged: restorative
+ * work most clinic days, insurance claims and payments, patient payments, adjustments,
+ * balances by age, recalls, and past lab cases (some never marked received).
+ */
+function addHistory(o, { today, seed, code, appt, proc, pats }) {
+  const rnd = mulberry32(seed * 7919 + 17);
+  const pick = (list) => list[Math.floor(rnd() * list.length)];
+  const int = (lo, hi) => lo + Math.floor(rnd() * (hi - lo + 1));
+  const chance = (p) => rnd() < p;
+  const money = (v) => Math.round(v * 100) / 100;
+  const active = pats.filter((p) => p.PatStatus === 0);
+  const codeOf = (pl) => o.procedurecode.find((c) => c.CodeNum === pl.CodeNum).ProcCode;
+
+  o.adjustment = [];
+  o.paysplit = [];
+  o.claim = [];
+  o.recalltype = [
+    { RecallTypeNum: 1, Description: "Prophy", DefaultInterval: "6m" },
+    { RecallTypeNum: 2, Description: "Perio", DefaultInterval: "3m" },
+  ];
+  o.recall = [];
+  const n = { claim: 110001, claimproc: 140001, split: 150001, adj: 160001, recall: 170001, lab: 190001 };
+  const WORK = [
+    ["D2391", 6, "O"], ["D2392", 6, "MO"], ["D2393", 3, "MOD"], ["D2740", 3, ""], ["D2950", 2, ""], ["D7140", 2, ""], ["D7210", 1, ""],
+    ["D3330", 1, ""], ["D6010", 1, ""], ["D6058", 1, ""], ["D4341", 2, ""], ["D9944", 1, ""], ["D0140", 2, ""], ["D2140", 1, "O"],
+  ].flatMap(([c, w, s]) => Array(w).fill([c, s]));
+
+  // ---- new patients: about one every two to three weeks (comprehensive exam, x-rays, cleaning)
+  let np = 2001;
+  for (let d = addDays(today, -728); d < today; d = addDays(d, int(10, 24))) {
+    if (weekday(d) === 0 || weekday(d) >= 5) continue;
+    const i = np - 2001;
+    const taken = new Set(o.patient.map((x) => `${x.FName} ${x.LName}`));
+    let FName, LName;
+    for (let j = 0; ; j++) {
+      FName = FIRST[(i * 5 + 11 + j) % FIRST.length];
+      LName = LAST[(i * 11 + 7 + j * 3) % LAST.length];
+      if (!taken.has(`${FName} ${LName}`)) break;
+    }
+    const p = {
+      PatNum: np++, LName, FName, MiddleI: "", Preferred: "", PatStatus: 0, Gender: i % 2,
+      Birthdate: `${Number(today.slice(0, 4)) - int(18, 75)}-${String(int(1, 12)).padStart(2, "0")}-${String(int(1, 28)).padStart(2, "0")}`,
+      PriProv: 1, SecProv: chance(0.5) ? 2 : 3, DateFirstVisit: d, Guarantor: 0, HmPhone: "",
+      WirelessPhone: `(541) 555-02${String(i % 100).padStart(2, "0")}`, Email: `${FName.toLowerCase()}.${LName.toLowerCase()}${i}@example.com`,
+      Address: `${300 + i} Sample Ave`, City: "Newport", State: "OR", Zip: "97365", ChartNumber: "", BalTotal: 0, InsEst: 0,
+    };
+    p.Guarantor = p.PatNum;
+    o.patient.push(p);
+    pats.push(p);
+    active.push(p);
+    const a = appt({ PatNum: p.PatNum, AptStatus: 2, AptDateTime: `${d} 13:00:00`, minutes: 90, ProvNum: 1, ProvHyg: p.SecProv, Op: p.SecProv === 2 ? 3 : 4, IsHygiene: true, IsNewPatient: true, Confirmed: 22 });
+    for (const c of ["D0150", "D0210", "D1110"]) proc({ PatNum: p.PatNum, AptNum: a.AptNum, ProcDate: d, ProcStatus: 2, code: c, ProvNum: c === "D1110" ? p.SecProv : 1 });
+    a.ProcDescript = "D0150, D0210, D1110";
+  }
+
+  // ---- restorative work, Monday to Thursday, for two years up to yesterday
+  const work = [];
+  for (let d = addDays(today, -730); d < today; d = addDays(d, 1)) {
+    const wd = weekday(d);
+    if (wd === 0 || wd >= 5) continue;
+    for (let k = int(wd === 4 ? 1 : 2, wd === 4 ? 3 : 6); k > 0; k--) {
+      const p = pick(active);
+      if (p.DateFirstVisit > d) continue;
+      const [c, surf] = pick(WORK);
+      const area = code(c).TreatArea;
+      work.push(proc({ PatNum: p.PatNum, ProcDate: d, DateTP: addDays(d, -int(7, 60)), ProcStatus: 2, code: c, ToothNum: area === "Tooth" || area === "Surf" ? pick(POSTERIOR) : "", Surf: area === "Surf" ? surf : "", ProvNum: 1 }));
+    }
+  }
+
+  // ---- insurance claims (one per patient per day), then what the patient paid
+  const byVisit = new Map();
+  for (const pl of work) {
+    const k = `${pl.PatNum}|${pl.ProcDate}`;
+    if (!byVisit.has(k)) byVisit.set(k, []);
+    byVisit.get(k).push(pl);
+  }
+  const owed = new Map(); // PatNum -> [{ date, amt }]
+  const owe = (PatNum, date, amt) => {
+    if (!owed.has(PatNum)) owed.set(PatNum, []);
+    owed.get(PatNum).push({ date, amt });
+  };
+  for (const procs of byVisit.values()) {
+    const p = pats.find((x) => x.PatNum === procs[0].PatNum);
+    const date = procs[0].ProcDate;
+    const age = (new Date(today) - new Date(date)) / 86400000;
+    let patPart = 0;
+    if (p.plan) {
+      const status = age > 45 ? "R" : age > 10 ? "S" : pick(["U", "W", "H", "S"]);
+      const sent = status === "R" || status === "S" ? addDays(date, int(0, 3)) : MIN_DATE;
+      const claim = { ClaimNum: n.claim++, PatNum: p.PatNum, PlanNum: p.plan.PlanNum, InsSubNum: p.plan.InsSubNum, ProvTreat: 1, DateService: date, DateSent: sent, DateReceived: MIN_DATE, ClaimStatus: status, ClaimType: "P", ClaimFee: 0, InsPayEst: 0, InsPayAmt: 0, WriteOff: 0 };
+      const paidOn = status === "R" ? addDays(sent, int(12, 35)) : MIN_DATE;
+      if (status === "R") claim.DateReceived = paidOn;
+      for (const pl of procs) {
+        const c = codeOf(pl);
+        const pct = /^D(0|1)/.test(c) ? 1 : /^D(2[1-3]|4|7)/.test(c) ? 0.8 : 0.5;
+        const writeOff = money(pl.ProcFee * (chance(0.1) ? 0 : 0.12));
+        const est = money((pl.ProcFee - writeOff) * pct);
+        const paid = status === "R" ? money(est * (chance(0.15) ? 0.8 : 1)) : 0;
+        o.claimproc.push({ ClaimProcNum: n.claimproc++, ClaimNum: claim.ClaimNum, PatNum: p.PatNum, ProcNum: pl.ProcNum, InsSubNum: p.plan.InsSubNum, PlanNum: p.plan.PlanNum, ProvNum: pl.ProvNum, Status: status === "R" ? 1 : 0, ProcDate: date, DateCP: paidOn, InsPayEst: est, InsPayAmt: paid, WriteOff: writeOff });
+        claim.ClaimFee = money(claim.ClaimFee + pl.ProcFee);
+        claim.InsPayEst = money(claim.InsPayEst + est);
+        claim.InsPayAmt = money(claim.InsPayAmt + paid);
+        claim.WriteOff = money(claim.WriteOff + writeOff);
+        patPart += pl.ProcFee - writeOff - (status === "R" ? paid : est);
+      }
+      o.claim.push(claim);
+    } else {
+      patPart = procs.reduce((a, pl) => a + pl.ProcFee, 0);
+    }
+    patPart = money(patPart);
+    if (patPart <= 0) continue;
+    // Most pay at the visit or within six weeks; a few recent ones still owe.
+    const late = age < 120 && chance(0.18);
+    if (late) {
+      owe(p.PatNum, date, patPart);
+      continue;
+    }
+    const payDay = chance(0.6) ? date : addDays(date, int(5, 40));
+    if (payDay >= today) {
+      owe(p.PatNum, date, patPart);
+      continue;
+    }
+    for (const pl of procs) {
+      const share = money(patPart * (pl.ProcFee / procs.reduce((a, x) => a + x.ProcFee, 0)));
+      if (share > 0) o.paysplit.push({ SplitNum: n.split++, PatNum: p.PatNum, ProvNum: pl.ProvNum, ProcNum: pl.ProcNum, DatePay: payDay, SplitAmt: share, PayNum: n.split });
+    }
+  }
+
+  // ---- adjustments: courtesy and family discounts, a few finance charges
+  for (let m = 23; m >= 0; m--) {
+    const first = addMonths(today.slice(0, 8) + "01", -m);
+    for (let k = int(3, 8); k > 0; k--) {
+      const d = addDays(first, int(0, 27));
+      if (d >= today) continue;
+      const p = pick(active);
+      const charge = chance(0.15);
+      o.adjustment.push({ AdjNum: n.adj++, PatNum: p.PatNum, ProvNum: 1, AdjDate: d, ProcDate: d, AdjAmt: charge ? int(5, 25) : -int(25, 180), AdjType: charge ? 2 : 1, AdjNote: charge ? "Finance charge (fake)" : "Courtesy discount (fake)" });
+    }
+  }
+
+  // ---- balances by age (Open Dental keeps them on the guarantor)
+  for (const p of o.patient) {
+    p.Bal_0_30 = 0;
+    p.Bal_31_60 = 0;
+    p.Bal_61_90 = 0;
+    p.BalOver90 = 0;
+    p.InsEst = 0;
+    for (const { date, amt } of owed.get(p.PatNum) || []) {
+      const age = (new Date(today) - new Date(date)) / 86400000;
+      const k = age <= 30 ? "Bal_0_30" : age <= 60 ? "Bal_31_60" : age <= 90 ? "Bal_61_90" : "BalOver90";
+      p[k] = money(p[k] + amt);
+    }
+    p.InsEst = money(o.claimproc.filter((cp) => cp.PatNum === p.PatNum && cp.Status === 0 && cp.ClaimNum).reduce((a, cp) => a + cp.InsPayEst, 0));
+    p.BalTotal = money(p.Bal_0_30 + p.Bal_31_60 + p.Bal_61_90 + p.BalOver90);
+  }
+  // Two credit balances (overpaid).
+  for (const p of active.slice(3, 5)) {
+    p.Bal_0_30 = -int(20, 90);
+    p.Bal_31_60 = p.Bal_61_90 = p.BalOver90 = 0;
+    p.BalTotal = p.Bal_0_30;
+  }
+
+  // ---- recalls: due six months (perio three) after the last hygiene visit
+  for (const p of pats) {
+    if (p.PatStatus === 5) continue;
+    const hyg = o.appointment.filter((a) => a.PatNum === p.PatNum && a.IsHygiene && a.AptStatus === 2).map((a) => a.AptDateTime.slice(0, 10)).sort();
+    const last = hyg[hyg.length - 1];
+    if (!last) continue;
+    const perio = o.procedurelog.some((pl) => pl.PatNum === p.PatNum && codeOf(pl) === "D4910" && pl.ProcStatus === 2);
+    const next = o.appointment.filter((a) => a.PatNum === p.PatNum && a.IsHygiene && a.AptStatus === 1 && a.AptDateTime.slice(0, 10) >= today).map((a) => a.AptDateTime.slice(0, 10)).sort()[0];
+    o.recall.push({ RecallNum: n.recall++, PatNum: p.PatNum, RecallTypeNum: perio ? 2 : 1, DateDue: addMonths(last, perio ? 3 : 6), DatePrevious: last, DateScheduled: next || MIN_DATE, IsDisabled: o.recall.length === 7 ? 1 : 0, RecallInterval: perio ? "3m" : "6m" });
+  }
+
+  // ---- past lab cases for the crowns of the last year, each with its seat appointment
+  const crowns = work.filter((pl) => ["D2740", "D6058"].includes(codeOf(pl)) && pl.ProcDate >= addDays(today, -365)).sort((a, b) => (a.ProcDate < b.ProcDate ? -1 : 1));
+  for (const [i, pl] of crowns.entries()) {
+    const inHouse = i % 3 !== 0; // most are milled in the office the same day
+    const seatDay = pl.ProcDate;
+    const seat = appt({ PatNum: pl.PatNum, AptStatus: 2, AptDateTime: `${seatDay} 10:00:00`, minutes: 60, ProvNum: 1, Op: 1, Confirmed: 22 });
+    seat.ProcDescript = codeOf(pl);
+    pl.AptNum = seat.AptNum;
+    const sent = inHouse ? seatDay : addDays(seatDay, -int(10, 16));
+    const due = inHouse ? seatDay : addDays(seatDay, -1);
+    const recd = inHouse ? seatDay : addDays(sent, int(6, 14));
+    // A few were never marked received (the cleanup list), a few marked received at the seat time.
+    const never = i % 11 === 4;
+    const atSeat = i % 13 === 6;
+    o.labcase.push({
+      LabCaseNum: n.lab++,
+      PatNum: pl.PatNum,
+      LaboratoryNum: inHouse ? 1 : 2,
+      AptNum: seat.AptNum,
+      PlannedAptNum: 0,
+      ProvNum: 1,
+      DateTimeCreated: `${addDays(sent, inHouse ? 0 : -1)} 09:00:00`,
+      DateTimeSent: `${sent} ${inHouse ? "09:30" : "15:00"}:00`,
+      DateTimeDue: `${due} 12:00:00`,
+      DateTimeRecd: never ? MIN_DATETIME : atSeat ? seat.AptDateTime : `${recd} ${inHouse ? "09:45" : "11:00"}:00`,
+      DateTimeChecked: never ? MIN_DATETIME : `${recd} ${inHouse ? "09:50" : "14:00"}:00`,
+      Instructions: `Tooth #${pl.ToothNum}, shade A2 (fake)`,
+    });
+  }
 }
 
 module.exports = { buildOffice, addDays, addMonths, localToday, MIN_DATE, MIN_DATETIME };

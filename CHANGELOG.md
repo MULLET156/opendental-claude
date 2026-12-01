@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.26.0 — 2026-12-01
+
+Third step of the shared demo Open Dental (issue #42): **the demo itself**.
+
+- **New Docker image `ghcr.io/mullet156/opendental-demo`** (`opendental-demo/`, port 30223, data in `/config`). One invented practice that answers like Open Dental's API Service, with every answer marked `X-TDC-OpenDental: demo`, so the gateway reports `"opendental": "demo"`. Any keys are accepted. See `opendental-demo/README.md`.
+- **Every report has a demo answer** (a test checks it). It reads each report's label and answers in the real report's columns. The 18 reports that had none now do: production by code, procedure counts, adjustments, write-offs, patient and insurance payments, collections by month, A/R aging and totals, outstanding and unsent claims, recalls, lab turnaround, the two lab clean-up lists, and the lab sync list.
+- **Two years of invented history:** restorative work most clinic days (about $30–35k a month), about 40 new patients, insurance claims (received, sent, waiting, unsent), patient payments, adjustments, balances by age (two credit balances), recalls (some overdue), and a year of lab cases with their seat appointments (a few never marked received).
+- **Writes work and are kept** in `/config/demo-state.json`. `POST /api/v1/tdc-demo/reset` starts over (the Dashboard's Reset demo data, through the gateway). "Today" follows the calendar: rebuilt each day until something is written, then shifted by whole weeks.
+- The invented office moved from `gateway/demo/` to `opendental-demo/` (the old demo gateway still uses it until it retires in the next step).
+- CI builds and starts the demo image; the Release workflow publishes it next to the gateway image.
+
 ## 0.25.2 — 2026-11-30
 
 The gateway's side of TDC-Office-Plan #145 (approved): demo or real Open Dental, picked in the Dental Dashboard.

@@ -291,7 +291,11 @@ const FAKES = {
             .filter((cp) => cp.PatNum === pt.PatNum && cp.InsSubNum === pp.InsSubNum && [0, 1, 3, 4, 9].includes(cp.Status) && cp.ProcDate >= start && cp.ProcDate < end)
             .map((cp) => (cp.Status === 0 ? cp.InsPayEst : cp.InsPayAmt))
         );
-        return { PatNum: pt.PatNum, LName: pt.LName, FName: pt.FName, Carrier: carrier.CarrierName, GroupName: plan.GroupName, BenefitYearStart: start, AnnualMax: maxRow ? maxRow.MonetaryAmt : null, Used: used, AsOf: today };
+        const ver = (o.insverify || [])
+          .filter((v) => v.DateLastVerified > "1880-01-01" && ((v.VerifyType === 1 && v.FKey === plan.PlanNum) || (v.VerifyType === 2 && v.FKey === pp.PatPlanNum)))
+          .map((v) => v.DateLastVerified)
+          .sort();
+        return { PatNum: pt.PatNum, LName: pt.LName, FName: pt.FName, Carrier: carrier.CarrierName, GroupName: plan.GroupName, BenefitYearStart: start, AnnualMax: maxRow ? maxRow.MonetaryAmt : null, Used: used, LastVerified: ver.length ? ver[ver.length - 1] : null, AsOf: today };
       })
       .sort(cmp("LName", "FName", "PatNum"))
       .slice(0, p.limit);

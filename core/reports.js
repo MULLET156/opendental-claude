@@ -766,12 +766,12 @@ ORDER BY p.PatNum LIMIT 5000`,
     description:
       "ESTIMATE of each patient's primary dental plan for the current benefit year: annual maximum, insurance used so far (paid plus pending estimates) and remaining. Based on what's recorded in Open Dental, not a live check with the insurer.",
     params: { patients: { type: "ids" }, carrier: { type: "id" }, min_remaining: { type: "money" }, limit: { type: "int", default: 2000 } },
-    columns: ["PatNum", "LName", "FName", "Carrier", "BenefitYearStart", "AnnualMax", "Used", "Remaining", "IsEstimate", "AsOf"],
+    columns: ["PatNum", "LName", "FName", "Carrier", "BenefitYearStart", "AnnualMax", "Used", "Remaining", "IsEstimate", "LastVerified", "AsOf"],
     sql: (p) => `SELECT t.PatNum, t.LName, t.FName, t.Carrier, t.GroupName, t.BenefitYearStart, t.AnnualMax,
   (SELECT ROUND(IFNULL(SUM(CASE WHEN cp.Status = 0 THEN cp.InsPayEst ELSE cp.InsPayAmt END), 0), 2) FROM claimproc cp
     WHERE cp.PatNum = t.PatNum AND cp.InsSubNum = t.InsSubNum AND cp.Status IN (0, 1, 3, 4, 9)
       AND cp.ProcDate >= t.BenefitYearStart AND cp.ProcDate < DATE_ADD(t.BenefitYearStart, INTERVAL 1 YEAR)) AS Used,
-  t.AsOf
+  t.LastVerified, t.AsOf
 FROM (SELECT pp.PatNum, p.LName, p.FName, pp.InsSubNum, ca.CarrierName AS Carrier, ip.GroupName,
     CASE WHEN ip.MonthRenew IN (0, 1) THEN MAKEDATE(YEAR(CURDATE()), 1)
          WHEN ip.MonthRenew <= MONTH(CURDATE()) THEN STR_TO_DATE(CONCAT(YEAR(CURDATE()), '-', ip.MonthRenew, '-01'), '%Y-%m-%d')
@@ -780,6 +780,9 @@ FROM (SELECT pp.PatNum, p.LName, p.FName, pp.InsSubNum, ca.CarrierName AS Carrie
       WHERE b.BenefitType = 5 AND b.CovCatNum = 0 AND b.CodeNum = 0 AND b.MonetaryAmt > 0 AND b.QuantityQualifier = 0
         AND b.TimePeriod IN (1, 2) AND b.CoverageLevel <> 2 AND (b.PlanNum = ip.PlanNum OR b.PatPlanNum = pp.PatPlanNum)
       ORDER BY b.PatPlanNum DESC, b.BenefitNum LIMIT 1) AS AnnualMax,
+    NULLIF(GREATEST(
+      IFNULL((SELECT DATE(MAX(iv.DateLastVerified)) FROM insverify iv WHERE iv.FKey = pp.PatPlanNum AND iv.VerifyType = 2), '0001-01-01'),
+      IFNULL((SELECT DATE(MAX(iv.DateLastVerified)) FROM insverify iv WHERE iv.FKey = ip.PlanNum AND iv.VerifyType = 1), '0001-01-01')), '0001-01-01') AS LastVerified,
     CURDATE() AS AsOf
   FROM patplan pp
   JOIN patient p ON p.PatNum = pp.PatNum
@@ -800,6 +803,7 @@ ORDER BY t.LName, t.FName, t.PatNum LIMIT ${cap(p.limit)}`,
             Used: used,
             Remaining: max === null ? null : Math.max(0, round2(max - used)),
             IsEstimate: true,
+            LastVerified: dateOnly(r.LastVerified),
             AsOf: dateOnly(r.AsOf),
           };
         })

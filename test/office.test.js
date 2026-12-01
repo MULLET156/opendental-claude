@@ -346,7 +346,7 @@ test("direct mode runs the same post step on Open Dental's rows", async () => {
   const od = { shortQuery: async (sql) => (assert.match(sql, /FROM patplan pp/), { rows: sqlRows, truncated: false }) };
   const { rows } = await runReport(od, "insurance_remaining", {});
   // The post step works out Remaining; only the page's columns come back.
-  assert.deepEqual(rows[0], { PatNum: 1, LName: "A", FName: "B", Carrier: "C", BenefitYearStart: "2026-01-01", AnnualMax: 1000, Used: 250.5, Remaining: 749.5, IsEstimate: true, AsOf: "2026-11-16" });
+  assert.deepEqual(rows[0], { PatNum: 1, LName: "A", FName: "B", Carrier: "C", BenefitYearStart: "2026-01-01", AnnualMax: 1000, Used: 250.5, Remaining: 749.5, IsEstimate: true, LastVerified: null, AsOf: "2026-11-16" });
 });
 
 test("Daysheet requests #19 and #20: daysheet_goals, and the new daysheet columns (age, never the birthdate)", async () => {

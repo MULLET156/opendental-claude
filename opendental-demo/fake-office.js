@@ -798,6 +798,21 @@ function addHistory(o, { today, seed, code, appt, proc, pats }) {
     o.commlog.push({ CommlogNum: cn++, PatNum: pp.PatNum, CommDateTime: `${addDays(today, -int(5, 200))} 10:15:00`, CommType: 0, Mode_: 2, SentOrReceived: 0, Note: "Benefits verified with the carrier (invented). Max and deductible as on file.", UserNum: 0 });
   }
 
+  // ---- Open Dental's own insurance verification (insverify, issue #60): VerifyType 2 =
+  // the patient's enrollment (FKey PatPlanNum), 1 = the plan's benefits (FKey PlanNum).
+  // One patient verified recently, one long ago, the rest never; no plan-level ones.
+  {
+    const primaries = o.patplan.filter((x) => x.Ordinal === 1);
+    o.insverify = primaries.map((pp, i) => ({
+      InsVerifyNum: 400001 + i,
+      VerifyType: 2,
+      FKey: pp.PatPlanNum,
+      DateLastVerified: i === 0 ? addDays(today, -5) : i === 1 ? addDays(today, -200) : MIN_DATE,
+      DateLastAssigned: MIN_DATE,
+      Note: "",
+    }));
+  }
+
   // ---- past lab cases for the crowns of the last year, each with its seat appointment
   const crowns = work.filter((pl) => ["D2740", "D6058"].includes(codeOf(pl)) && pl.ProcDate >= addDays(today, -365)).sort((a, b) => (a.ProcDate < b.ProcDate ? -1 : 1));
   for (const [i, pl] of crowns.entries()) {

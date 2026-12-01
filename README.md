@@ -312,4 +312,4 @@ Thanks to [sanjibani/open-dental-mcp](https://github.com/sanjibani/open-dental-m
 
 ## License
 
-[MIT](LICENSE) © 2026 Ryan Millet
+Copyright © 2026 Ryan A. Millet. **All rights reserved.** The code is public so it can be read, but it may not be copied, changed, sold or used without written permission. See [LICENSE](LICENSE).

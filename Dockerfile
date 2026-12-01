@@ -14,7 +14,7 @@
 FROM node:22-alpine
 LABEL org.opencontainers.image.source="https://github.com/MULLET156/opendental-claude" \
       org.opencontainers.image.description="Open Dental app gateway for TDC Office (built-ins only, self-updating)" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="LicenseRef-Proprietary"
 WORKDIR /app
 COPY package.json LICENSE ./
 COPY core ./core

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.28.0 — 2026-12-01
+
+- **New report `finder_patients`** (Treatment Finder, issue #51): every active patient with `Age` (whole years today, never the birthdate), `PriProv`/`Provider`, `LastVisit` (last completed appointment) and `NextVisit` (next scheduled from today). Filters: `patients` (up to 500), `provider`, `min_age`/`max_age`, `last_visit_after`/`last_visit_before`, `limit` (2000). No phone, email or address. In the `finder` preset, with a demo answer. Checked on the office Open Dental with a count only.
+- The Docker images' license label now matches the repository's license (all rights reserved).
+
 ## Unreleased
 
 - **License changed to "All rights reserved"** (Ryan, 2026-12-01). From the next release on, the code may be read but not copied, changed, sold or used without written permission. Earlier releases keep the MIT license they were published with.

@@ -554,6 +554,35 @@ ORDER BY p.LName, p.FName, pl.PatNum, pl.DateTP, pl.ProcNum LIMIT ${cap(p.limit)
     },
   },
 
+  finder_patients: {
+    category: "patients",
+    description:
+      "Active patients for the Treatment Finder (issue #51): age today (never the birthdate), primary provider, last completed visit and next scheduled visit. Filters: patients, provider, min_age/max_age, last_visit_after/last_visit_before. No phone, email or address.",
+    params: {
+      patients: { type: "ids" },
+      provider: { type: "id" },
+      min_age: { type: "int" },
+      max_age: { type: "int" },
+      last_visit_after: { type: "date" },
+      last_visit_before: { type: "date" },
+      limit: { type: "int", default: 2000 },
+    },
+    columns: ["PatNum", "LName", "FName", "Age", "PriProv", "Provider", "LastVisit", "NextVisit", "AsOf"],
+    sql: (p) => `SELECT p.PatNum, p.LName, p.FName,
+  IF(p.Birthdate < '1880-01-01', NULL, TIMESTAMPDIFF(YEAR, p.Birthdate, CURDATE())) AS Age,
+  p.PriProv, pr.Abbr AS Provider,
+  (SELECT DATE(MAX(a.AptDateTime)) FROM appointment a WHERE a.PatNum = p.PatNum AND a.AptStatus = 2) AS LastVisit,
+  (SELECT DATE(MIN(a.AptDateTime)) FROM appointment a WHERE a.PatNum = p.PatNum AND a.AptStatus = 1 AND a.AptDateTime >= CURDATE()) AS NextVisit,
+  CURDATE() AS AsOf
+FROM patient p
+LEFT JOIN provider pr ON pr.ProvNum = p.PriProv
+WHERE p.PatStatus = 0${and(p.patients && `p.PatNum IN (${p.patients})`)}${and(p.provider && `p.PriProv = ${p.provider}`)}
+HAVING 1 = 1${and(p.min_age !== undefined && `Age >= ${p.min_age}`)}${and(p.max_age !== undefined && `Age <= ${p.max_age}`)}${and(p.last_visit_after && `LastVisit >= ${p.last_visit_after}`)}${and(p.last_visit_before && `LastVisit < ${p.last_visit_before}`)}
+ORDER BY p.LName, p.FName, p.PatNum LIMIT ${cap(p.limit)}`,
+    post: (rows) =>
+      rows.map((r) => ({ ...r, Age: r.Age === null || r.Age === undefined ? null : Number(r.Age), PriProv: Number(r.PriProv), LastVisit: dateOnly(r.LastVisit), NextVisit: dateOnly(r.NextVisit), AsOf: dateOnly(r.AsOf) })),
+  },
+
   no_future_appointment: {
     category: "patients",
     description:

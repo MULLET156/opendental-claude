@@ -127,3 +127,22 @@ test("demo Open Dental: moves with the calendar by whole weeks, keeping what was
   const x = shiftDates({ Birthdate: "1980-01-01", AptDateTime: "2026-01-01 08:00:00", DateTimeRecd: "0001-01-01 00:00:00" }, 7);
   assert.deepEqual(x, { Birthdate: "1980-01-01", AptDateTime: "2026-01-08 08:00:00", DateTimeRecd: "0001-01-01 00:00:00" });
 });
+
+test("finder_patients (#51): age, provider, last and next visit for any active patient; filters; no birthdate or contact details", async (t) => {
+  const { gw } = await stack(t);
+  const all = (await gw.runReport("finder_patients", {})).rows;
+  assert.ok(all.length >= 40);
+  for (const r of all) assert.deepEqual(Object.keys(r), ["PatNum", "LName", "FName", "Age", "PriProv", "Provider", "LastVisit", "NextVisit", "AsOf"]);
+  assert.ok(all.some((r) => r.NextVisit && r.LastVisit), "patients with both a last and a next visit");
+  assert.ok(all.some((r) => !r.NextVisit), "and some with no next visit");
+  const kids = (await gw.runReport("finder_patients", { max_age: 17 })).rows;
+  assert.ok(kids.length && kids.every((r) => r.Age <= 17));
+  const lapsed = (await gw.runReport("finder_patients", { last_visit_before: "2026-01-01" })).rows;
+  assert.ok(lapsed.every((r) => r.LastVisit && r.LastVisit < "2026-01-01"));
+  const two = (await gw.runReport("finder_patients", { patients: [all[0].PatNum, all[1].PatNum] })).rows;
+  assert.deepEqual(two.map((r) => r.PatNum).sort(), [all[0].PatNum, all[1].PatNum].sort());
+  // The Treatment Finder's own key may run it.
+  const { TEST_KEYS } = require("../opendental-demo/stack");
+  assert.ok(require("../gateway/presets").PRESETS.finder.reports.includes("finder_patients"));
+  assert.ok(TEST_KEYS.finder);
+});

@@ -575,6 +575,27 @@ function addHistory(o, { today, seed, code, appt, proc, pats }) {
     a.ProcDescript = "D0150, D0210, D1110";
   }
 
+  // ---- planned treatment the Daysheet groups: a crown with its buildup on one tooth, and
+  // an implant crown with its abutment (neither scheduled)
+  {
+    const unscheduled = active.filter((p) => !o.appointment.some((a) => a.PatNum === p.PatNum && a.AptStatus === 1 && a.AptDateTime.slice(0, 10) >= today));
+    const [a, b] = unscheduled.slice(-2);
+    if (a) for (const c of ["D2950", "D2740"]) proc({ PatNum: a.PatNum, ProcDate: today, DateTP: addDays(today, -21), ProcStatus: 1, code: c, ToothNum: "19", ProvNum: 1 });
+    if (b) for (const c of ["D6057", "D6058"]) proc({ PatNum: b.PatNum, ProcDate: today, DateTP: addDays(today, -35), ProcStatus: 1, code: c, ToothNum: "30", ProvNum: 1 });
+  }
+
+  // ---- a discount plan with no annual maximum on file, for one uninsured patient
+  {
+    o.carrier.push({ CarrierNum: 5, CarrierName: "Demo Savings Plan" });
+    o.insplan.push({ PlanNum: 6, CarrierNum: 5, GroupName: "Member savings", GroupNum: "FAKE-600", MonthRenew: 0, PlanType: "" });
+    const p = active.find((x) => !x.plan && !o.patplan.some((pp) => pp.PatNum === x.PatNum));
+    if (p) {
+      const InsSubNum = 79001;
+      o.inssub.push({ InsSubNum, PlanNum: 6, Subscriber: p.PatNum, DateEffective: addMonths(today, -8), SubscriberID: `FAKE${p.PatNum}D` });
+      o.patplan.push({ PatPlanNum: 89001, PatNum: p.PatNum, InsSubNum, Ordinal: 1, Relationship: 0 });
+    }
+  }
+
   // ---- restorative work, Monday to Thursday, for two years up to yesterday
   const work = [];
   for (let d = addDays(today, -730); d < today; d = addDays(d, 1)) {
@@ -596,6 +617,19 @@ function addHistory(o, { today, seed, code, appt, proc, pats }) {
     if (!byVisit.has(k)) byVisit.set(k, []);
     byVisit.get(k).push(pl);
   }
+  // Insurance pays up to the plan's annual maximum each benefit year (what the office's
+  // own current-year claims already used counts too), so most patients have benefits left.
+  const annualMax = (PlanNum) => (o.benefit.find((b) => b.PlanNum === PlanNum && b.MonetaryAmt > 0 && b.CodeNum === 0) || {}).MonetaryAmt || Infinity;
+  const yearOf = (PlanNum, date) => {
+    const mr = (o.insplan.find((x) => x.PlanNum === PlanNum) || {}).MonthRenew || 1;
+    const [y, m] = date.split("-").map(Number);
+    return `${m >= mr ? y : y - 1}-${mr}`;
+  };
+  const used = new Map();
+  for (const cp of o.claimproc) {
+    const k = `${cp.InsSubNum}|${yearOf(cp.PlanNum, cp.ProcDate)}`;
+    used.set(k, (used.get(k) || 0) + (cp.Status === 0 ? cp.InsPayEst : cp.InsPayAmt));
+  }
   const owed = new Map(); // PatNum -> [{ date, amt }]
   const owe = (PatNum, date, amt) => {
     if (!owed.has(PatNum)) owed.set(PatNum, []);
@@ -612,11 +646,14 @@ function addHistory(o, { today, seed, code, appt, proc, pats }) {
       const claim = { ClaimNum: n.claim++, PatNum: p.PatNum, PlanNum: p.plan.PlanNum, InsSubNum: p.plan.InsSubNum, ProvTreat: 1, DateService: date, DateSent: sent, DateReceived: MIN_DATE, ClaimStatus: status, ClaimType: "P", ClaimFee: 0, InsPayEst: 0, InsPayAmt: 0, WriteOff: 0 };
       const paidOn = status === "R" ? addDays(sent, int(12, 35)) : MIN_DATE;
       if (status === "R") claim.DateReceived = paidOn;
+      const yk = `${p.plan.InsSubNum}|${yearOf(p.plan.PlanNum, date)}`;
       for (const pl of procs) {
         const c = codeOf(pl);
         const pct = /^D(0|1)/.test(c) ? 1 : /^D(2[1-3]|4|7)/.test(c) ? 0.8 : 0.5;
         const writeOff = money(pl.ProcFee * (chance(0.1) ? 0 : 0.12));
-        const est = money((pl.ProcFee - writeOff) * pct);
+        const left = Math.max(0, annualMax(p.plan.PlanNum) - (used.get(yk) || 0));
+        const est = money(Math.min((pl.ProcFee - writeOff) * pct, left));
+        used.set(yk, (used.get(yk) || 0) + est);
         const paid = status === "R" ? money(est * (chance(0.15) ? 0.8 : 1)) : 0;
         o.claimproc.push({ ClaimProcNum: n.claimproc++, ClaimNum: claim.ClaimNum, PatNum: p.PatNum, ProcNum: pl.ProcNum, InsSubNum: p.plan.InsSubNum, PlanNum: p.plan.PlanNum, ProvNum: pl.ProvNum, Status: status === "R" ? 1 : 0, ProcDate: date, DateCP: paidOn, InsPayEst: est, InsPayAmt: paid, WriteOff: writeOff });
         claim.ClaimFee = money(claim.ClaimFee + pl.ProcFee);

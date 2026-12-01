@@ -53,7 +53,23 @@ function openPart(part, key, { aad = AAD } = {}) {
 }
 
 /** What goes in the gateway's part. */
-function partContents({ configDir, version }) {
+/** "demo" | "real" | "not-set" from the gateway's status.json "opendental" (or an old part's stage). */
+function whichOpenDental(v, stage) {
+  if (v === "demo" || v === "real" || v === "not-set") return v;
+  if (v === "ok" || v === "wrong-key") return "real";
+  if (v === undefined && stage) return stage === "design" ? "demo" : "real";
+  return "not-set";
+}
+
+function readStatusOpenDental(box) {
+  try {
+    return whichOpenDental(JSON.parse(fs.readFileSync(path.join(box, "status.json"), "utf8")).opendental);
+  } catch {
+    return "not-set";
+  }
+}
+
+function partContents({ configDir, version, opendental = "not-set" }) {
   const cfg = JSON.parse(fs.readFileSync(path.join(configDir, "gateway.config.json"), "utf8"));
   let env = {};
   try {
@@ -62,7 +78,8 @@ function partContents({ configDir, version }) {
   const keys = {};
   for (const k of ENV_KEYS) if (env[k]) keys[k] = env[k];
   const config = { ...cfg, apps: (cfg.apps || []).map(({ keyHash, ...a }) => a) };
-  return { part: "gateway", formatVersion: 1, version, stage: cfg.stage || "live", config, keys };
+  // "opendental": which Open Dental it was on (#77, after #140); "stage" kept for older readers.
+  return { part: "gateway", formatVersion: 1, version, opendental, stage: opendental === "demo" ? "design" : cfg.stage || "live", config, keys };
 }
 
 /** Read the small JSON request the Dashboard left: { id, key, aad }, checked. */
@@ -118,7 +135,7 @@ async function handleBackupInbox(ctx) {
       if (!id) throw new Error("bad id");
       const { key } = readRequest(file, id);
       rm(file);
-      const part = sealPart(partContents({ configDir, version }), key);
+      const part = sealPart(partContents({ configDir, version, opendental: readStatusOpenDental(box) }), key);
       const out = path.join(box, "outbox");
       fs.mkdirSync(out, { recursive: true });
       const dest = path.join(out, `backup-${id}.part`);
@@ -143,6 +160,7 @@ async function handleBackupInbox(ctx) {
     const id = ID_RE.test(m[1]) ? m[1] : null;
     const partFile = id ? path.join(inbox, `restore-${id}.part`) : null;
     let result = "failed";
+    let warning = null;
     try {
       if (!id) throw new Error("bad id");
       const { key } = readRequest(file, id);
@@ -153,11 +171,12 @@ async function handleBackupInbox(ctx) {
       rm(partFile);
       if (!contents || contents.part !== "gateway" || !contents.config || typeof contents.config !== "object") throw new Error("not the gateway's part");
       if (contents.version && compareVersions(contents.version, version) > 0) throw new Error(`made by a newer gateway (v${contents.version}); update first`);
+      // Demo or real is no longer refused (#77, after #140): the gateway detects which Open
+      // Dental it's on after the restore anyway. A difference is reported as a warning.
       const ours = ctx.stage();
-      if ((contents.stage || "live") !== ours) {
-        result = "wrong-stage";
-        throw new Error(`the backup is from the ${contents.stage} stage and this gateway is ${ours}`);
-      }
+      const was = whichOpenDental(contents.opendental, contents.stage);
+      const now = readStatusOpenDental(box);
+      if (was !== "not-set" && now !== "not-set" && was !== now) warning = { warning: "demo-real-mismatch", opendental: { backup: was, now } };
       // Every app gets a key nobody has; the modules switched on get fresh ones next (syncModuleKeys).
       const cfg = { ...contents.config, stage: ours };
       cfg.apps = (cfg.apps || []).map((a) => ({ ...a, keyHash: hashKey(newKey()) }));
@@ -173,7 +192,7 @@ async function handleBackupInbox(ctx) {
       if (ctx.env) Object.assign(ctx.env, keys);
       result = "ok";
     } catch (e) {
-      if (result !== "wrong-stage") result = "failed";
+      result = "failed";
       log(`restore ${id || "(bad id)"}: ${result} (${String(e.message).replace(/[A-Za-z0-9+/=]{24,}/g, "…")})`);
     } finally {
       rm(file);
@@ -187,7 +206,8 @@ async function handleBackupInbox(ctx) {
         log(`restore ${id}: restored, but restarting failed (${e.message})`);
       }
     }
-    ctx.setStatus({ restore: { id, result, at: at() } });
+    if (warning) log(`restore ${id}: the backup was on the ${warning.opendental.backup} Open Dental, this gateway is on the ${warning.opendental.now} one`);
+    ctx.setStatus({ restore: { id, result, at: at(), ...(result === "ok" && warning ? warning : {}) } });
     return "restore";
   }
 

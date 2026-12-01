@@ -104,20 +104,24 @@ test("backup then restore onto a fresh install: config and keys back, every app 
   assert.ok(!b.logs.join("\n").includes(DEV));
 });
 
-test("restore refuses another stage, a newer gateway's part, a wrong key, and bad requests; files are deleted anyway", async (t) => {
+test("restore: demo/real only warns (#77); refuses a newer gateway's part, a wrong key, and bad requests; files are deleted anyway", async (t) => {
   const a = install(t);
+  fs.writeFileSync(path.join(a.box, "status.json"), JSON.stringify({ opendental: "ok" }));
   const key = crypto.randomBytes(32);
   fs.writeFileSync(path.join(a.box, "inbox", "backup-b2.json"), request("b2", key));
   await handleBackupInbox(a.ctx);
   const part = fs.readFileSync(path.join(a.box, "outbox", "backup-b2.part"), "utf8");
+  assert.equal(openPart(JSON.parse(part), key).opendental, "real");
 
-  const design = install(t, { stage: "design", withConfig: false });
-  fs.writeFileSync(path.join(design.box, "inbox", "restore-r2.part"), part);
-  fs.writeFileSync(path.join(design.box, "inbox", "restore-r2.json"), request("r2", key));
-  await handleBackupInbox(design.ctx);
-  assert.equal(design.statuses.at(-1).restore.result, "wrong-stage");
-  assert.ok(!fs.existsSync(path.join(design.configDir, "gateway.config.json")), "nothing written");
-  assert.deepEqual(fs.readdirSync(path.join(design.box, "inbox")), []);
+  // A backup made on the real Open Dental, restored onto a gateway now on the demo: done, with a warning.
+  const demo = install(t, { stage: "design", withConfig: false });
+  fs.writeFileSync(path.join(demo.box, "status.json"), JSON.stringify({ opendental: "demo" }));
+  fs.writeFileSync(path.join(demo.box, "inbox", "restore-r2.part"), part);
+  fs.writeFileSync(path.join(demo.box, "inbox", "restore-r2.json"), request("r2", key));
+  await handleBackupInbox(demo.ctx);
+  const st = demo.statuses.at(-1).restore;
+  assert.deepEqual([st.result, st.warning, st.opendental], ["ok", "demo-real-mismatch", { backup: "real", now: "demo" }]);
+  assert.deepEqual(fs.readdirSync(path.join(demo.box, "inbox")), []);
 
   const older = install(t, { withConfig: false });
   older.ctx.version = "0.1.0";

@@ -58,7 +58,7 @@ function createFakeApi(office) {
       if (v === undefined) continue;
       const f = fields[k];
       if (!f) return bad(`${k} is not a field you can set here.`);
-      if (f === "text") row[k] = String(v);
+      if (f === "text") row[k] = k === "Phone" ? String(v).replace(/\)\s+/, ")") : String(v); // Open Dental drops the space after ")"
       else if (f === "int") {
         if (!Number.isFinite(Number(v))) return bad(`${k} must be a number.`);
         row[k] = Number(v);
@@ -509,6 +509,24 @@ function createFakeApi(office) {
 
     // ---- commlogs
     if (p === "/commlogs" && M === "GET") return ok(o.commlog.filter((c) => !q.PatNum || String(c.PatNum) === q.PatNum));
+    // Open Dental's own Insurance Verification (issue #56): PUT sets the date for one patplan
+    // (PatientEnrollment) or plan (InsuranceBenefit), adding the row when there is none.
+    if (p === "/insverifies" && M === "PUT") {
+      const type = { InsuranceBenefit: 1, PatientEnrollment: 2 }[b.VerifyType];
+      if (!type) return bad('VerifyType must be "PatientEnrollment" or "InsuranceBenefit".');
+      const key = Number(b.FKey);
+      const exists = type === 2 ? o.patplan.some((r) => r.PatPlanNum === key) : o.insplan.some((r) => r.PlanNum === key);
+      if (!exists) return bad(type === 2 ? "FKey must be a valid PatPlanNum." : "FKey must be a valid PlanNum.");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.DateLastVerified || ""))) return bad("DateLastVerified must be yyyy-MM-dd.");
+      o.insverify = o.insverify || [];
+      let v = o.insverify.find((x) => x.VerifyType === type && x.FKey === key);
+      if (!v) {
+        v = { InsVerifyNum: next("insverify", "InsVerifyNum"), VerifyType: type, FKey: key, DateLastAssigned: "0001-01-01", Note: "" };
+        o.insverify.push(v);
+      }
+      v.DateLastVerified = String(b.DateLastVerified);
+      return ok({});
+    }
     if (p === "/commlogs" && M === "POST") {
       const c = { CommlogNum: next("commlog", "CommlogNum") || 1, CommDateTime: now(), ...b };
       o.commlog.push(c);

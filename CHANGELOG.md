@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.31.0 — 2026-12-01
+
+Insurance module, part 3 (issue #56): the write tools, tested live on test patient 8133.
+
+- **`core/insurance-tools.js`, `buildInsuranceTools(client, { allowWrites })`**, for the Insurance module (vendored with `sync-core`), called only after a staff member taps Confirm. Claude in chat doesn't get them. `od_ins_find_plans` (read), `od_ins_create_plan`, `od_ins_update_plan`, `od_ins_add_coverage`, `od_ins_update_coverage`, `od_ins_set_benefits`, `od_add_commlog` (type "Insurance" by default) and **`od_ins_mark_verified`** (Open Dental's own Insurance Verification date, enrollment or benefits). Every tool checks the patient and that the coverage belongs to them, validates every input and refuses unknown fields, never deletes, never touches claims, payments or the ledger, refuses with `code: "changed"` when Open Dental no longer holds what the person saw (`expect`), and reads back what it wrote. Benefit changes are all checked before any is saved.
+- **The `insurance` preset gets its writes**: POST `/carriers`, `/insplans`, `/inssubs`, `/patplans`, `/benefits`, `/commlogs`; PUT on the first five and `/insverifies`. Never DELETE.
+- **New reports** for the tools' read-back: `insurance_verify_dates` (enrollment and benefits verification dates per patplan) and `insurance_plan_usage` (subscribers and patients per plan). **`insurance_verified`** now returns the newer of the "Benefits verified" commlog and Open Dental's verification dates.
+- **Live test on 8133 (2026-12-01, after hours):** created carrier "ZZ TDC TEST Carrier" and plan 4951, refused a duplicate plan, refused stale updates, updated plan and carrier, added 8133's coverage (refused a duplicate), updated subscriber ID and dates, added and updated benefits (annual max, deductible, cleaning limit), added an Insurance commlog, set both verification dates, and checked the reports. 8133's test coverage now ends 2026-12-01; the test carrier and plan stay (the API can't delete them). Found and fixed: Open Dental reformats phone numbers ("(541) 555-0100" → "(541)555-0100"), so phones are now compared by their digits; the demo stores them the same way.
+- The demo Open Dental: `PUT /insverifies`, commlog types (category 27).
+- The 0.30.3 test build had these tools in the Claude connector for the live test; this release takes them out again.
+
 ## 0.30.2 — 2026-12-01
 
 Insurance module, part 2 (issue #54).

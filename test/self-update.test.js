@@ -14,7 +14,7 @@ const { startFakeOD } = require("./fake-od");
 
 const ROOT = path.join(__dirname, "..");
 const BAKED = path.join(ROOT, "extension", "server");
-const CORE = ["odclient.js", "reports.js", "tools.js", "clinical-tools.js", "lab-tools.js", "medication-tools.js", "mcp-stdio.js", "update-check.js"];
+const CORE = ["odclient.js", "reports.js", "tools.js", "clinical-tools.js", "lab-tools.js", "medication-tools.js", "insurance-tools.js", "mcp-stdio.js", "update-check.js"];
 
 /** A connector download for version v; mainJs replaces main.js (e.g. a broken one). */
 function connectorTgz(v, mainJs) {

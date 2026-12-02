@@ -52,6 +52,7 @@ function buildAll() {
   }
   const allowWrites = setting("OD_ALLOW_WRITES", "false").toLowerCase() === "true";
   const allowChartChanges = setting("OD_ALLOW_CHART_CHANGES", "false").toLowerCase() === "true";
+  // The Insurance tools (core/insurance-tools.js) are for the Insurance module only; Claude doesn't get them.
   let tools = [...buildTools(od, { allowWrites, allowChartChanges }), ...buildClinicalTools(od, { allowChartChanges }), ...buildMedicationTools(od, { allowChartChanges }), ...buildLabTools(od, { allowWrites })];
   if (configError) {
     tools = tools.map((t) => ({ ...t, run: async () => { throw configError; } }));

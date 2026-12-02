@@ -40,12 +40,11 @@ const PRESETS = {
   },
   insurance: {
     description: "Insurance: read patients' coverage, plans, carriers and benefits; add and update carriers, plans, subscribers, coverage and benefits, and add commlogs. Never deletes; no claims, payments or ledger (issue #54).",
-    // Reads only, for now: the writes (INSURANCE_WRITES below) join this preset in the release
-    // that has been tested live on test patient 8133 (CLAUDE.md), with the write tools (#56).
+    // Writes: INSURANCE_WRITES below, tested live on test patient 8133 with the write tools (2026-12-01, #56).
     allow: [
       { methods: ["GET"], paths: [...READ_PATIENT, "/carriers", "/carriers/*", "/covcats", "/procedurecodes", "/commlogs", "/insplans", "/insplans/*", "/inssubs", "/inssubs/*", "/patplans", "/benefits", "/benefits/*", "/codegroups", "/definitions"] },
     ],
-    reports: ["insurance_coverage", "insurance_benefits", "insurance_verified", "insurance_remaining", "xray_history", "patient_treatment_plan", "daysheet"],
+    reports: ["insurance_coverage", "insurance_benefits", "insurance_verified", "insurance_verify_dates", "insurance_plan_usage", "insurance_remaining", "xray_history", "patient_treatment_plan", "daysheet"],
     maxBodyBytes: 64 * 1024,
   },
   lab: {
@@ -83,12 +82,14 @@ const PRESETS = {
 
 /**
  * Insurance's writes (issue #54): exactly these, never DELETE, no claims, payments or
- * ledger. Not in the insurance preset until tested live on 8133; the demo's dev key has them.
+ * ledger. Tested live on test patient 8133 (2026-12-01).
  */
 const INSURANCE_WRITES = [
   { methods: ["POST"], paths: ["/carriers", "/insplans", "/inssubs", "/patplans", "/benefits", "/commlogs"] },
-  { methods: ["PUT"], paths: ["/carriers/*", "/insplans/*", "/inssubs/*", "/patplans/*", "/benefits/*"] },
+  { methods: ["PUT"], paths: ["/carriers/*", "/insplans/*", "/inssubs/*", "/patplans/*", "/benefits/*", "/insverifies"] },
 ];
+
+PRESETS.insurance.allow.push(...INSURANCE_WRITES);
 
 /** Everything every module may do (local development only). */
 PRESETS.dev = {

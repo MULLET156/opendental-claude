@@ -23,6 +23,7 @@ const { buildTools } = load("tools");
 const { buildClinicalTools } = load("clinical-tools");
 const { buildLabTools } = load("lab-tools");
 const { buildMedicationTools } = load("medication-tools");
+const { buildInsuranceTools } = load("insurance-tools");
 const { createMcpHandler, serveStdio } = load("mcp-stdio");
 const { createUpdateChecker, withUpdateNotice } = load("update-check");
 
@@ -52,7 +53,10 @@ function buildAll() {
   }
   const allowWrites = setting("OD_ALLOW_WRITES", "false").toLowerCase() === "true";
   const allowChartChanges = setting("OD_ALLOW_CHART_CHANGES", "false").toLowerCase() === "true";
-  let tools = [...buildTools(od, { allowWrites, allowChartChanges }), ...buildClinicalTools(od, { allowChartChanges }), ...buildMedicationTools(od, { allowChartChanges }), ...buildLabTools(od, { allowWrites })];
+  // TEST BUILD ONLY (0.30.3, issue #56): the Insurance tools, so they can be tested live on
+  // patient 8133 from Claude. The regular release takes them out again (Ryan, 2026-12-01).
+  const insuranceForTest = buildInsuranceTools(od, { allowWrites }).map((t) => (t.name === "od_add_commlog" ? { ...t, name: "od_ins_add_commlog" } : t));
+  let tools = [...buildTools(od, { allowWrites, allowChartChanges }), ...buildClinicalTools(od, { allowChartChanges }), ...buildMedicationTools(od, { allowChartChanges }), ...buildLabTools(od, { allowWrites }), ...insuranceForTest];
   if (configError) {
     tools = tools.map((t) => ({ ...t, run: async () => { throw configError; } }));
   }

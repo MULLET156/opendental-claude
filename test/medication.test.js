@@ -23,6 +23,7 @@ test("medication tools: names and change markings", async (t) => {
     "od_create_medication",
     "od_remove_patient_medication",
     "od_set_medication_hidden",
+    "od_set_medication_notes",
     "od_update_patient_medication",
   ]);
   for (const x of Object.values(tools).filter((x) => !x.annotations.readOnlyHint)) assert.match(x.description, /^CHART CHANGE\./);
@@ -49,6 +50,7 @@ test("every medication change is refused while chart changes are off", async (t)
   const calls = [
     ["od_create_medication", { med_name: "Lovastatin (Mevacor)" }],
     ["od_set_medication_hidden", { medication_num: 11, hidden: true }],
+    ["od_set_medication_notes", { medication_num: 11, notes: "x" }],
     ["od_add_patient_medication", { pat_num: 1, medication_num: 11 }],
     ["od_update_patient_medication", { pat_num: 1, medication_pat_num: 81, note: "x" }],
     ["od_remove_patient_medication", { pat_num: 1, medication_pat_num: 81 }],
@@ -115,4 +117,19 @@ test("patient entries: add, update, remove, with ownership checks", async (t) =>
   assert.ok(!od.state.medicationpats.some((x) => x.MedicationPatNum === added.results.MedicationPatNum));
   od.state.ignoreMedPatDelete = true;
   await assert.rejects(run("od_remove_patient_medication", { pat_num: 1, medication_pat_num: 81 }), /NOT made/);
+});
+
+test("notes: generics only, read back, unchanged notes left alone", async (t) => {
+  const { run, od, writes } = await setup(t);
+  const r = await run("od_set_medication_notes", { medication_num: 11, notes: " Statin for treatment of high cholesterol " });
+  assert.equal(r.results.before, "Statin");
+  assert.equal(r.results.after.Notes, "Statin for treatment of high cholesterol");
+  const n = writes().length;
+  assert.match((await run("od_set_medication_notes", { medication_num: 11, notes: "Statin for treatment of high cholesterol" })).note, /already match/);
+  await assert.rejects(run("od_set_medication_notes", { medication_num: 12, notes: "x" }), /is a brand.*medication 11/);
+  await assert.rejects(run("od_set_medication_notes", { medication_num: 11, notes: 5 }), /must be text/);
+  await assert.rejects(run("od_set_medication_notes", { medication_num: 11, notes: "x".repeat(1001) }), /too long/);
+  assert.equal(writes().length, n);
+  od.state.ignoreMedPut = true;
+  await assert.rejects(run("od_set_medication_notes", { medication_num: 11, notes: "Other" }), /NOT made/);
 });

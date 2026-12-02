@@ -251,6 +251,7 @@ function startFakeOD({ port = 0, onRequest, demo = false } = {}) {
         const med = state.medications.find((x) => String(x.MedicationNum) === m[1]);
         if (!med) return json(404, { message: "Medication not found" });
         if (!state.ignoreMedPut && rec.body.IsHidden !== undefined) med.IsHidden = rec.body.IsHidden;
+        if (!state.ignoreMedPut && rec.body.Notes !== undefined && med.GenericNum === med.MedicationNum) med.Notes = rec.body.Notes;
         return json(200, med);
       }
       if (p === "/medicationpats" && req.method === "GET") return json(200, state.medicationpats.filter((x) => String(x.PatNum) === rec.query.PatNum));

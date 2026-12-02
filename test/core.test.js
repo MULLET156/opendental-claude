@@ -222,3 +222,16 @@ test("odclient: up to 4 requests at once on a local Open Dental; one at a time w
   assert.deepEqual(await flaky.request("GET", "/providers"), []);
   assert.throws(() => createClient({ baseUrl: "http://192.168.50.2:30223/api/v1", developerKey: "dev1", customerKey: "cust1", concurrency: 20 }), /1 to 8/);
 });
+
+test("listAll reads every page, and refuses a capped list (#71)", async () => {
+  const { listAll } = require("../core/odclient");
+  const pages = [Array.from({ length: 100 }, (_, i) => ({ N: i })), [{ N: 100 }]];
+  const direct = { request: async (m, p, { params }) => pages[(Number(params.Offset) || 0) / 100] || [] };
+  const { createClient } = require("../core/odclient");
+  assert.equal((await listAll(direct, "/commlogs", { PatNum: 1 })).length, 100, "no getAll: one plain GET (fallback for bare fakes)");
+  const full = { getAll: async () => ({ rows: [...pages[0], ...pages[1]], truncated: false }) };
+  assert.equal((await listAll(full, "/commlogs", { PatNum: 1, ProcNum: undefined })).length, 101);
+  const capped = { getAll: async () => ({ rows: pages[0], truncated: true }) };
+  await assert.rejects(listAll(capped, "/carriers"), (e) => e.code === "too_many" && /Nothing was changed/.test(e.message));
+  assert.ok(createClient);
+});

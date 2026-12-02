@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.33.1 — 2026-12-02
+
+**Urgent fix** (issue #71, found on the live install with PatNum 8133).
+
+- **Every list is now read to the end.** Open Dental hands out lists 100 rows at a time, oldest first. Several tools read only the first 100, so:
+  - after saving a commlog (Insurance, Treatment Finder call notes, Claude), the check couldn't find it for any patient with over 100 commlogs (896 patients at TDC; up to 546 for one). The save worked, but the tool said *not applied*, and a retry would have written a duplicate;
+  - the insurance plan tools saw only the first 100 of the office's 297 carriers, so a plan for a later carrier could have created a **second carrier** with the same name.
+  The same fix covers treatment plans and their items, tooth chart marks, procedure notes, medications, commlog types and labs.
+- **No tool acts on part of a list.** If a list is bigger than the connection reads at once (the gateway's row limit, 1,000 by default), the tool stops and says so, and nothing is changed. A plan search by group number alone (1,727 plans at TDC) now asks for the carrier name or payer ID.
+- **The demo Open Dental pages like the real one** (100 rows at a time), so tests catch this from now on. New test: a patient with 130 commlogs and 120 extra carriers.
+
 ## 0.33.0 — 2026-12-02
 
 - `od_set_medication_notes`: replace the notes on a generic in the medication list (Open Dental keeps notes on generics only; a brand is refused with its generic's number). Behind "Allow chart changes", read back after saving, and skipped when the note already matches. Office style: one short line, drug class and what it treats.

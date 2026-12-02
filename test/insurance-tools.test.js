@@ -132,3 +132,28 @@ test("insurance tools: commlog (Insurance type) and Open Dental's verification d
   assert.equal((await gw.runReport("insurance_verified", { patients: [pp.PatNum] })).rows[0].LastVerified, TODAY);
   assert.equal((await gw.runReport("insurance_remaining", { patients: [pp.PatNum] })).rows[0].LastVerified, TODAY);
 });
+
+test("read-backs see past Open Dental's first 100 rows: >100 commlogs and >100 carriers (#71)", async (t) => {
+  const { run, gw, o } = await setup(t);
+  const { buildTools } = require("../core/tools");
+  const pat = o.patient.find((p) => p.PatStatus === 0).PatNum;
+  const already = o.commlog.filter((c) => c.PatNum === pat).length;
+  // Seed straight into the demo (the gateway would rate-limit 250 setup requests).
+  let cn = Math.max(...o.commlog.map((c) => c.CommlogNum), 300000);
+  for (let i = already; i < 130; i++) o.commlog.push({ CommlogNum: ++cn, PatNum: pat, CommDateTime: "2025-01-01 09:00:00", CommType: 0, Mode_: 0, SentOrReceived: 0, Note: `Old note ${i} (demo)`, UserNum: 0 });
+  const first = await gw.request("GET", "/commlogs", { params: { PatNum: pat } });
+  assert.equal(first.length, 100, "the demo hands out 100 at a time, like Open Dental");
+  // Insurance tool: the new commlog is on page 2 and is still found.
+  const c = (await run("od_add_commlog", { pat_num: pat, note: "Benefits verified (demo, page 2)." })).results;
+  assert.ok(c.CommlogNum > 0);
+  // Schedule tool (Treatment Finder call notes) too.
+  const tools = buildTools(gw, { allowWrites: true });
+  const made = await tools.find((x) => x.name === "od_add_commlog").run({ pat_num: pat, note: "Call note (demo, page 2)." });
+  assert.ok(made.verified);
+  // 120 more carriers: the duplicate check still finds the newest one, so no second carrier is made.
+  let car = Math.max(...o.carrier.map((x) => x.CarrierNum));
+  for (let i = 0; i < 120; i++) o.carrier.push({ CarrierNum: ++car, CarrierName: `ZZ Filler Carrier ${i}`, Phone: "", ElectID: "", IsHidden: false });
+  const p1 = (await run("od_ins_create_plan", { carrier_name: "ZZ Filler Carrier 119", group_num: "ZZ-P2" })).results;
+  assert.equal(p1.createdCarrier, false, "found the existing carrier past the first 100");
+  await rejectsCode(run("od_ins_create_plan", { carrier_name: "ZZ Filler Carrier 119", group_num: "zz-p2" }), "exists");
+});

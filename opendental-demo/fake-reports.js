@@ -98,6 +98,29 @@ const FAKES = {
       .slice(0, p.limit);
   },
 
+  // Issue #66: one row per patient, and totals, from the same procedures as unscheduled_treatment.
+  unscheduled_by_patient(o, ix, p, today) {
+    const all = FAKES.unscheduled_treatment(o, ix, { ...p, limit: 1e9 }, today);
+    const m = new Map();
+    for (const r of all) {
+      const v = m.get(r.PatNum) || { PatNum: r.PatNum, LName: r.LName, FName: r.FName, Procedures: 0, Total: 0, OldestDateTP: r.DateTP, codes: new Set(), AsOf: today };
+      v.Procedures++;
+      v.Total = sum([v.Total, r.Fee]);
+      if (r.DateTP < v.OldestDateTP) v.OldestDateTP = r.DateTP;
+      v.codes.add(r.ProcCode);
+      m.set(r.PatNum, v);
+    }
+    return [...m.values()]
+      .filter((v) => p.min_total === undefined || v.Total >= p.min_total)
+      .map(({ codes, ...v }) => ({ ...v, Codes: [...codes].sort().join(",") }))
+      .slice(0, p.limit);
+  },
+
+  unscheduled_totals(o, ix, p, today) {
+    const rows = FAKES.unscheduled_by_patient(o, ix, { ...p, limit: 1e9 }, today);
+    return [{ Patients: rows.length, Procedures: rows.reduce((a, r) => a + r.Procedures, 0), Total: sum(rows.map((r) => r.Total)), AsOf: today }];
+  },
+
   finder_patients(o, ix, p, today) {
     const pats = p.patients ? new Set(p.patients) : null;
     return o.patient

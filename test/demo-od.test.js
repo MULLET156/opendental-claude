@@ -212,3 +212,37 @@ test("insurance key (#54): reads and the listed insurance writes work on the dem
   // Module keys: the Dashboard's "insurance" module gets this preset.
   assert.equal(require("../gateway/module-keys").MODULE_PRESETS.insurance, "insurance");
 });
+
+test("unscheduled treatment (#66): a list cut at its limit says so; by-patient rows and totals agree with the full list", async (t) => {
+  const { gw } = await stack(t);
+  const full = (await gw.runReport("unscheduled_treatment", {})).rows;
+  const cut = await gw.runReport("unscheduled_treatment", { limit: 5 });
+  assert.equal(cut.rows.length, 5);
+  assert.equal(cut.truncated, true);
+  assert.equal((await gw.runReport("unscheduled_treatment", {})).truncated, false);
+  const byPat = (await gw.runReport("unscheduled_by_patient", {})).rows;
+  const tot = (await gw.runReport("unscheduled_totals", {})).rows[0];
+  const pats = new Set(full.map((r) => r.PatNum));
+  assert.equal(byPat.length, pats.size);
+  assert.equal(tot.Patients, pats.size);
+  assert.equal(tot.Procedures, full.length);
+  assert.equal(tot.Total, Math.round(full.reduce((a, r) => a + r.Fee, 0) * 100) / 100);
+  assert.ok(byPat.every((r) => Array.isArray(r.Codes) && r.Codes.length && r.OldestDateTP && r.Procedures >= 1));
+  const big = (await gw.runReport("unscheduled_totals", { min_total: 1000 })).rows[0];
+  assert.equal(big.Patients, byPat.filter((r) => r.Total >= 1000).length);
+});
+
+test("finder key (#65): adds call notes as commlogs and reads them back; nothing else writes", async (t) => {
+  const { startDemoStack, TEST_KEYS } = require("../opendental-demo/stack");
+  const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
+  t.after(() => s.close());
+  const fin = createGatewayClient({ url: s.url, key: TEST_KEYS.finder });
+  const { buildTools } = require("../core/tools");
+  const add = buildTools(fin, { allowWrites: true }).find((x) => x.name === "od_add_commlog");
+  const r = await add.run({ pat_num: 1003, note: "Treatment Finder call (by demo): Left voicemail", mode: "Phone", sent_or_received: "Sent" });
+  assert.ok(JSON.stringify(r).includes("Left voicemail"));
+  assert.ok((await fin.request("GET", "/commlogs", { params: { PatNum: 1003 } })).some((c) => /Left voicemail/.test(c.Note)));
+  for (const [m, p] of [["PUT", "/commlogs/1"], ["DELETE", "/commlogs/1"], ["POST", "/appointments"], ["PUT", "/patients/1003"]]) {
+    await assert.rejects(fin.request(m, p, { body: {} }), (e) => e.status === 403, `${m} ${p}`);
+  }
+});

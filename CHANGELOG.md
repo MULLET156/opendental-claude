@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.32.0 — 2026-12-01
+
+From Ryan's first live install (issue #66) and the Treatment Finder (issue #65).
+
+- **Reports no longer pass off part of a list as all of it.** A report that reaches its own row limit now answers `truncated: true` with the `limit`, like it already did when Open Dental cut it off, so pages can say "showing the first N". On the office Open Dental, `unscheduled_treatment` stopped at 2,000 procedures out of 9,839 (about the first tenth of the alphabet).
+- **New `unscheduled_by_patient`**: one row per patient (procedures, total, oldest plan date, codes), same filters as `unscheduled_treatment`, up to 5,000 patients. For whole-office lists.
+- **New `unscheduled_totals`**: patients, procedures and dollars, never cut off. On the office Open Dental: 1,590 patients, 9,839 procedures, $6,507,296, matching the issue's own count; `unscheduled_by_patient` returns the same 1,590 patients and total (both checked live, after hours, with totals only).
+- Both are in the Daysheet and Finder presets and have demo answers; a test checks that list, patient rows and totals agree.
+- **Up to 4 requests at once** to a local Open Dental or API Service (was one at a time, so one slow page made everything wait; a cold Practice Numbers page took 93 s). Still one at a time, spaced, for Open Dental's cloud API. `concurrency` option (1-8); the gateway reads `OD_CONCURRENCY`. A failed request frees its place.
+- **Finder preset adds call notes** (#65, TDC-Office-Plan #248, approved by Ryan): `POST /commlogs` and `GET /commlogs`, nothing else (no PUT, no DELETE). Written with core `od_add_commlog`, read back.
+
 ## 0.31.0 — 2026-12-01
 
 Insurance module, part 3 (issue #56): the write tools, tested live on test patient 8133.

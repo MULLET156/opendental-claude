@@ -17,12 +17,16 @@ const PRESETS = {
   daysheet: {
     description: "Dental Daysheet: read today's schedule, x-rays, unscheduled treatment and lab cases.",
     allow: [{ methods: ["GET"], paths: [...READ_PATIENT, "/appointments", "/appointments/*", "/providers", "/operatories", "/definitions", "/procedurelogs", "/labcases", "/labcases/*", "/laboratories"] }],
-    reports: ["daysheet", "daysheet_goals", "xray_history", "unscheduled_treatment", "insurance_remaining", "lab_cases_open", "patient_treatment_plan", "operatories"],
+    reports: ["daysheet", "daysheet_goals", "xray_history", "unscheduled_treatment", "unscheduled_by_patient", "unscheduled_totals", "insurance_remaining", "lab_cases_open", "patient_treatment_plan", "operatories"],
   },
   finder: {
-    description: "Treatment Finder: read-only patient filters and lists.",
-    allow: [{ methods: ["GET"], paths: [...READ_PATIENT, "/appointments", "/providers", "/carriers", "/definitions"] }],
-    reports: ["unscheduled_treatment", "no_future_appointment", "finder_patients", "insurance_remaining", "xray_history", "recall_overdue", "patient_treatment_plan", "patient_recall"],
+    description: "Treatment Finder: read-only patient filters and lists; adds call notes as commlogs (never edits or deletes).",
+    // POST /commlogs: call notes (issue #65, TDC-Office-Plan #248, approved by Ryan 2026-12-01).
+    allow: [
+      { methods: ["GET"], paths: [...READ_PATIENT, "/appointments", "/providers", "/carriers", "/definitions", "/commlogs"] },
+      { methods: ["POST"], paths: ["/commlogs"] },
+    ],
+    reports: ["unscheduled_treatment", "unscheduled_by_patient", "unscheduled_totals", "no_future_appointment", "finder_patients", "insurance_remaining", "xray_history", "recall_overdue", "patient_treatment_plan", "patient_recall"],
   },
   voice: {
     description: "Voice Charting: read the chart, procedure default notes, Auto Notes and the tooth-numbering setting; plan procedures, set priorities and status, add notes and group notes, write the Treatment Notes box (never signs).",

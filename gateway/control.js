@@ -217,7 +217,9 @@ function createControl({
     try {
       const { demoKeys, ...opts } = s;
       const od = createClient({ ...opts, maxRows: 1000 });
-      const rows = od.getAll ? await od.getAll("/providers") : await od.request("GET", "/providers");
+      // getAll returns { rows, truncated }; request returns the plain list.
+      const got = od.getAll ? await od.getAll("/providers") : await od.request("GET", "/providers");
+      const rows = Array.isArray(got) ? got : (got && got.rows) || [];
       writeJson(path.join(box, "providers.json"), { updatedAt: now().toISOString(), providers: providerList(rows) });
       return true;
     } catch (err) {

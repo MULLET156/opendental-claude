@@ -145,7 +145,7 @@ test("providers.json (plan #87): staff only, six fields, Open Dental's colour as
     { ProvNum: 4, Abbr: "HYG2", FName: "Fake", LName: "Hygienist", PreferredName: "", IsSecondary: "true", provColor: "164,164,255", IsHidden: "false", SSN: "000-00-0000", Birthdate: "1980-01-01", StateLicense: "X1" },
     { ProvNum: 1, Abbr: "DOC1", FName: "Pat", LName: "Example", PreferredName: "Dr. Example", IsSecondary: "false", provColor: "0,0,255", IsHidden: "true", SSN: "000-00-0001" },
   ];
-  const c = createControl({ configDir, modulesDir, env: {}, createClient: () => ({ getAll: async (p) => (assert.equal(p, "/providers"), rows) }) });
+  const c = createControl({ configDir, modulesDir, env: {}, createClient: () => ({ getAll: async (p) => (assert.equal(p, "/providers"), { rows, truncated: false }) }) });
   assert.equal(await c.writeProviders(), false, "no keys, no call");
   assert.ok(!fs.existsSync(path.join(modulesDir, "gateway", "providers.json")));
   fs.writeFileSync(path.join(configDir, ".env"), "OD_DEVELOPER_KEY=DeveloperKey1234abcd\nOD_CUSTOMER_KEY=CustomerKey5678wxyz\n");

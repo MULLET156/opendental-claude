@@ -16,6 +16,18 @@ const APT_STATUS = { 1: "Scheduled", 2: "Complete", 3: "UnschedList", 4: "ASAP",
 const PAT_STATUS = { 0: "Patient", 1: "NonPatient", 2: "Inactive", 3: "Archived", 4: "Deceased", 5: "Prospective" };
 const tf = (v) => (v ? "true" : "false");
 
+// Open Dental API words for coded insurance values (their position is the database number).
+const RELATIONSHIP = ["Self", "Spouse", "Child", "Employee", "HandicapDep", "SignifOther", "InjuredPlantiff", "LifePartner", "Dependent"];
+const BENEFIT_TYPE = ["ActiveCoverage", "CoInsurance", "Deductible", "CoPayment", "Exclusions", "Limitations", "WaitingPeriod"];
+const TIME_PERIOD = ["None", "ServiceYear", "CalendarYear", "Lifetime", "Years", "NumberInLast12Months"];
+const QUANTITY_QUALIFIER = ["None", "NumberOfServices", "AgeLimit", "Visits", "Years", "Months"];
+const COVERAGE_LEVEL = ["None", "Individual", "Family"];
+const CARRIER_FIELDS = { CarrierName: "text", ElectID: "text", Phone: "text", Address: "text", Address2: "text", City: "text", State: "text", Zip: "text" };
+const PLAN_FIELDS = { GroupName: "text", GroupNum: "text", PlanNote: "text", MonthRenew: "int", PlanType: "plantype", CarrierNum: "int" };
+const SUB_FIELDS = { PlanNum: "int", Subscriber: "int", SubscriberID: "text", DateEffective: "date", DateTerm: "date", BenefitNotes: "text", SubscNote: "text" };
+const PATPLAN_FIELDS = { InsSubNum: "int", Ordinal: "int", Relationship: RELATIONSHIP, PatID: "text" };
+const BENEFIT_FIELDS = { PlanNum: "int", PatPlanNum: "int", CovCatNum: "int", BenefitType: BENEFIT_TYPE, Percent: "int", MonetaryAmt: "int", TimePeriod: TIME_PERIOD, QuantityQualifier: QUANTITY_QUALIFIER, Quantity: "int", CodeNum: "int", procCode: "proccode", CodeGroupNum: "int", CoverageLevel: COVERAGE_LEVEL };
+
 function createFakeApi(office) {
   const o = office;
   const next = (table, key) => Math.max(0, ...o[table].map((r) => r[key])) + 1;
@@ -39,6 +51,46 @@ function createFakeApi(office) {
   const ok = (body, st = 200) => ({ status: st, body });
   const notFound = (what) => ({ status: 404, body: { message: `${what} not found` } });
   const bad = (message) => ({ status: 400, body: { message } });
+  // Copy the allowed fields of a POST/PUT body onto a row; word enums become numbers. Returns an error answer, or null.
+  const put = (target, body, fields) => {
+    const row = { ...target }; // all or nothing, like Open Dental
+    for (const [k, v] of Object.entries(body || {})) {
+      if (v === undefined) continue;
+      const f = fields[k];
+      if (!f) return bad(`${k} is not a field you can set here.`);
+      if (f === "text") row[k] = String(v);
+      else if (f === "int") {
+        if (!Number.isFinite(Number(v))) return bad(`${k} must be a number.`);
+        row[k] = Number(v);
+      } else if (f === "date") {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return bad(`${k} must be yyyy-MM-dd.`);
+        row[k] = String(v);
+      } else if (Array.isArray(f)) {
+        const i = f.indexOf(String(v));
+        if (i < 0) return bad(`${k} must be one of ${f.join(", ")}.`);
+        row[k] = i;
+      } else if (f === "plantype") {
+        if (!["", "p", "f", "c"].includes(String(v))) return bad('PlanType must be "", "p", "f" or "c".');
+        row[k] = String(v);
+      } else if (f === "proccode") {
+        const c = o.procedurecode.find((x) => x.ProcCode === String(v));
+        if (!c) return bad(`procCode ${v} not found.`);
+        row.CodeNum = c.CodeNum;
+      }
+    }
+    Object.assign(target, row);
+    return null;
+  };
+  const planOut = (x) => ({ ...x, IsHidden: "false" });
+  const patplanOut = (x) => ({ ...x, Relationship: RELATIONSHIP[x.Relationship] || "Self", IsPending: "false" });
+  const benefitOut = (x) => ({
+    ...x,
+    BenefitType: BENEFIT_TYPE[x.BenefitType],
+    TimePeriod: TIME_PERIOD[x.TimePeriod],
+    QuantityQualifier: QUANTITY_QUALIFIER[x.QuantityQualifier],
+    CoverageLevel: COVERAGE_LEVEL[x.CoverageLevel],
+    procCode: x.CodeNum ? (o.procedurecode.find((c) => c.CodeNum === x.CodeNum) || {}).ProcCode || "" : "",
+  });
   const page = (rows, q) => {
     const off = Number(q.Offset || 0);
     return ok(rows.slice(off, off + 1000));
@@ -111,17 +163,99 @@ function createFakeApi(office) {
       );
     }
 
-    // ---- insurance
-    if (p === "/patplans" && M === "GET") return ok(o.patplan.filter((x) => !q.PatNum || String(x.PatNum) === q.PatNum));
-    if ((m = p.match(/^\/inssubs\/(\d+)$/))) {
-      const x = o.inssub.find((r) => r.InsSubNum === Number(m[1]));
-      return x ? ok(x) : notFound("InsSub");
+    // ---- insurance (issue #54): like Open Dental's API, coded values are words
+    // ("Self", "ActiveCoverage", ...); the office keeps them as numbers, like the database.
+    if (p === "/covcats" && M === "GET") return ok((o.covcat || []).map((c) => ({ ...c, DefaultPercent: -1, IsHidden: "false" })));
+    if ((m = p.match(/^\/carriers\/(\d+)$/))) {
+      const x = o.carrier.find((r) => r.CarrierNum === Number(m[1]));
+      if (!x) return notFound("Carrier");
+      if (M === "GET") return ok(x);
+      if (M === "PUT") return put(x, b, CARRIER_FIELDS) || ok(x);
     }
+    if (p === "/carriers" && M === "POST") {
+      if (!String(b.CarrierName || "").trim()) return bad("CarrierName is required.");
+      const x = { CarrierNum: next("carrier", "CarrierNum"), CarrierName: "", ElectID: "", Phone: "", Address: "", Address2: "", City: "", State: "", Zip: "" };
+      const err = put(x, b, CARRIER_FIELDS);
+      if (err) return err;
+      o.carrier.push(x);
+      return ok(x, 201);
+    }
+    if (p === "/insplans" && M === "GET") return ok(o.insplan.filter((x) => !q.CarrierNum || String(x.CarrierNum) === q.CarrierNum).map(planOut));
     if ((m = p.match(/^\/insplans\/(\d+)$/))) {
       const x = o.insplan.find((r) => r.PlanNum === Number(m[1]));
-      return x ? ok(x) : notFound("InsPlan");
+      if (!x) return notFound("InsPlan");
+      if (M === "GET") return ok(planOut(x));
+      if (M === "PUT") {
+        if (b.CarrierNum !== undefined && !o.carrier.some((c) => c.CarrierNum === Number(b.CarrierNum))) return bad("CarrierNum is invalid.");
+        return put(x, b, PLAN_FIELDS) || ok(planOut(x));
+      }
     }
-    if (p === "/benefits" && M === "GET") return ok(o.benefit.filter((x) => (!q.PlanNum || String(x.PlanNum) === q.PlanNum) && (!q.PatPlanNum || String(x.PatPlanNum) === q.PatPlanNum)));
+    if (p === "/insplans" && M === "POST") {
+      if (!o.carrier.some((c) => c.CarrierNum === Number(b.CarrierNum))) return bad("CarrierNum is required and must exist.");
+      const x = { PlanNum: next("insplan", "PlanNum"), CarrierNum: Number(b.CarrierNum), GroupName: "", GroupNum: "", PlanNote: "", MonthRenew: 0, PlanType: "" };
+      const err = put(x, b, PLAN_FIELDS);
+      if (err) return err;
+      o.insplan.push(x);
+      return ok(planOut(x), 201);
+    }
+    if (p === "/inssubs" && M === "GET") return ok(o.inssub.filter((x) => (!q.PlanNum || String(x.PlanNum) === q.PlanNum) && (!q.Subscriber || String(x.Subscriber) === q.Subscriber)));
+    if ((m = p.match(/^\/inssubs\/(\d+)$/))) {
+      const x = o.inssub.find((r) => r.InsSubNum === Number(m[1]));
+      if (!x) return notFound("InsSub");
+      if (M === "GET") return ok(x);
+      if (M === "PUT") {
+        if (b.PlanNum !== undefined && Number(b.PlanNum) !== x.PlanNum) return bad("PlanNum cannot be changed.");
+        if (b.Subscriber !== undefined && !o.patient.some((pt) => pt.PatNum === Number(b.Subscriber))) return bad("Subscriber is invalid.");
+        return put(x, b, SUB_FIELDS) || ok(x);
+      }
+    }
+    if (p === "/inssubs" && M === "POST") {
+      if (!o.insplan.some((r) => r.PlanNum === Number(b.PlanNum))) return bad("PlanNum is required and must exist.");
+      if (!o.patient.some((pt) => pt.PatNum === Number(b.Subscriber))) return bad("Subscriber is required and must exist.");
+      if (!String(b.SubscriberID || "").trim()) return bad("SubscriberID is required.");
+      const x = { InsSubNum: next("inssub", "InsSubNum"), PlanNum: Number(b.PlanNum), Subscriber: Number(b.Subscriber), SubscriberID: "", DateEffective: "0001-01-01", DateTerm: "0001-01-01", BenefitNotes: "", SubscNote: "" };
+      const err = put(x, b, SUB_FIELDS);
+      if (err) return err;
+      o.inssub.push(x);
+      return ok(x, 201);
+    }
+    if (p === "/patplans" && M === "GET") return ok(o.patplan.filter((x) => (!q.PatNum || String(x.PatNum) === q.PatNum) && (!q.InsSubNum || String(x.InsSubNum) === q.InsSubNum)).map(patplanOut));
+    if ((m = p.match(/^\/patplans\/(\d+)$/)) && M === "PUT") {
+      const x = o.patplan.find((r) => r.PatPlanNum === Number(m[1]));
+      if (!x) return notFound("PatPlan");
+      if (b.PatNum !== undefined) return bad("PatNum cannot be changed.");
+      if (b.InsSubNum !== undefined && !o.inssub.some((r) => r.InsSubNum === Number(b.InsSubNum))) return bad("InsSubNum is invalid.");
+      return put(x, b, PATPLAN_FIELDS) || ok(patplanOut(x));
+    }
+    if (p === "/patplans" && M === "POST") {
+      if (!o.patient.some((pt) => pt.PatNum === Number(b.PatNum))) return notFound("Patient");
+      if (!o.inssub.some((r) => r.InsSubNum === Number(b.InsSubNum))) return bad("InsSubNum is required and must exist.");
+      const x = { PatPlanNum: next("patplan", "PatPlanNum"), PatNum: Number(b.PatNum), InsSubNum: Number(b.InsSubNum), Ordinal: 1, Relationship: 0, PatID: "" };
+      const err = put(x, { ...b, PatNum: undefined }, PATPLAN_FIELDS);
+      if (err) return err;
+      o.patplan.push(x);
+      return ok(patplanOut(x), 201);
+    }
+    if (p === "/benefits" && M === "GET") return ok(o.benefit.filter((x) => (!q.PlanNum || String(x.PlanNum) === q.PlanNum) && (!q.PatPlanNum || String(x.PatPlanNum) === q.PatPlanNum)).map(benefitOut));
+    if ((m = p.match(/^\/benefits\/(\d+)$/))) {
+      const x = o.benefit.find((r) => r.BenefitNum === Number(m[1]));
+      if (!x) return notFound("Benefit");
+      if (M === "GET") return ok(benefitOut(x));
+      if (M === "PUT") return put(x, b, BENEFIT_FIELDS) || ok(benefitOut(x));
+    }
+    if (p === "/benefits" && M === "POST") {
+      const plan = Number(b.PlanNum || 0);
+      const pp = Number(b.PatPlanNum || 0);
+      if (!plan === !pp) return bad("PlanNum or PatPlanNum is required (one of them).");
+      if (plan && !o.insplan.some((r) => r.PlanNum === plan)) return bad("PlanNum is invalid.");
+      if (pp && !o.patplan.some((r) => r.PatPlanNum === pp)) return bad("PatPlanNum is invalid.");
+      if (b.BenefitType === undefined || b.CoverageLevel === undefined) return bad("BenefitType and CoverageLevel are required.");
+      const x = { BenefitNum: next("benefit", "BenefitNum"), PlanNum: plan, PatPlanNum: pp, CovCatNum: 0, BenefitType: 0, Percent: -1, MonetaryAmt: -1, TimePeriod: 0, QuantityQualifier: 0, Quantity: 0, CodeNum: 0, CodeGroupNum: 0, CoverageLevel: 0 };
+      const err = put(x, b, BENEFIT_FIELDS);
+      if (err) return err;
+      o.benefit.push(x);
+      return ok(benefitOut(x), 201);
+    }
 
     // ---- appointments
     if (p === "/appointments" && M === "GET") {

@@ -182,3 +182,35 @@ test("insurance_remaining has LastVerified from Open Dental's insverify (#60): r
   assert.ok(v.some((d) => d && d < "2026-06-01"), "verified long ago");
   assert.ok(v.some((d) => d === null), "never verified (0001-01-01 counts as never)");
 });
+
+test("insurance key (#54): reads now; the listed insurance writes work on the demo with the dev key; deletes, claims and payments are refused", async (t) => {
+  const { startDemoStack, TEST_KEYS } = require("../opendental-demo/stack");
+  const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
+  t.after(() => s.close());
+  const ins = createGatewayClient({ url: s.url, key: TEST_KEYS.insurance });
+  // Until the 8133 test (#56), the insurance key reads; the dev key carries Insurance's writes on the demo.
+  await assert.rejects(ins.request("POST", "/carriers", { body: { CarrierName: "x" } }), (e) => e.status === 403);
+  assert.ok((await ins.runReport("insurance_coverage", { patient: 1003 })).rows.length >= 1);
+  const gw = createGatewayClient({ url: s.url, key: TEST_KEYS.dev });
+  const ca = await gw.request("POST", "/carriers", { body: { CarrierName: "ZZ Demo Carrier", ElectID: "99999", Phone: "(800) 555-0199" } });
+  const plan = await gw.request("POST", "/insplans", { body: { CarrierNum: ca.CarrierNum, GroupName: "ZZ Demo Group", GroupNum: "Z-1", PlanType: "p" } });
+  const sub = await gw.request("POST", "/inssubs", { body: { PlanNum: plan.PlanNum, Subscriber: 1003, SubscriberID: "ZZ1003", DateEffective: "2026-01-01" } });
+  const pp = await gw.request("POST", "/patplans", { body: { PatNum: 1003, InsSubNum: sub.InsSubNum, Ordinal: 3, Relationship: "Self" } });
+  assert.equal(pp.Relationship, "Self");
+  const ben = await gw.request("POST", "/benefits", { body: { PlanNum: plan.PlanNum, BenefitType: "Limitations", CoverageLevel: "Individual", MonetaryAmt: 1500, TimePeriod: "CalendarYear" } });
+  assert.equal((await gw.request("PUT", `/benefits/${ben.BenefitNum}`, { body: { MonetaryAmt: 1750 } })).MonetaryAmt, 1750);
+  await gw.request("PUT", `/insplans/${plan.PlanNum}`, { body: { GroupNum: "Z-2" } });
+  await gw.request("PUT", `/patplans/${pp.PatPlanNum}`, { body: { Ordinal: 2 } });
+  await gw.request("POST", "/commlogs", { body: { PatNum: 1003, Note: "Benefits verified (demo).", CommDateTime: `${TODAY} 10:00:00` } });
+  const cov = (await gw.runReport("insurance_coverage", { patient: 1003 })).rows;
+  assert.ok(cov.some((r) => r.PlanNum === plan.PlanNum && r.AnnualMax === 1750 && r.GroupNum === "Z-2"));
+  // Refused even for dev: deletes, claims and payments.
+  for (const [m, p] of [["DELETE", `/patplans/${pp.PatPlanNum}`], ["DELETE", `/benefits/${ben.BenefitNum}`], ["POST", "/claims"], ["POST", "/payments"]]) {
+    await assert.rejects(gw.request(m, p, { body: {} }), (e) => e.status === 403, `${m} ${p}`);
+  }
+  // The demo refuses bad words and unknown fields, all or nothing.
+  await assert.rejects(gw.request("PUT", `/patplans/${pp.PatPlanNum}`, { body: { Ordinal: 1, Relationship: "Cousin" } }), (e) => e.status === 400);
+  assert.equal((await gw.request("GET", "/patplans", { query: { PatNum: 1003 } })).find((x) => x.PatPlanNum === pp.PatPlanNum).Ordinal, 2);
+  // Module keys: the Dashboard's "insurance" module gets this preset.
+  assert.equal(require("../gateway/module-keys").MODULE_PRESETS.insurance, "insurance");
+});

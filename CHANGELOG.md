@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.30.2 — 2026-12-01
+
+Insurance module, part 2 (issue #54).
+
+- **`insurance` preset**: reads patients, carriers, coverage categories, procedure codes, commlogs, plans, subscribers, patient coverage, benefits and code groups, and runs `insurance_coverage`, `insurance_benefits`, `insurance_verified`, `insurance_remaining`, `xray_history`, `patient_treatment_plan` and `daysheet`. 64 KB bodies. The Dashboard's module `insurance` gets it.
+- **Its writes come later**: exactly POST `/carriers`, `/insplans`, `/inssubs`, `/patplans`, `/benefits`, `/commlogs` and PUT on the first five, never DELETE, no claims, payments or ledger. They join the preset in the release tested live on test patient 8133, with the write tools (#56). Until then the demo's `dev` key carries them.
+- **Demo test key `insurance`: `odg_test_insurance_key_0007`** in `npm run demo`.
+- **The demo Open Dental answers and accepts those writes like Open Dental's API**: coded values as words (`"Self"`, `"Limitations"`, `"CalendarYear"`, `"Individual"`), required fields, unknown fields and bad words refused, all or nothing. Also `GET /covcats`, `/carriers/{n}`, `/insplans`, `/inssubs`, `/benefits/{n}`.
+
 ## 0.30.1 — 2026-12-01
 
 - **`insurance_remaining` gains `LastVerified`** (Daysheet, issue #60): the newest date in Open Dental's own insurance verification (`insverify`) for the patient's primary plan, from the patient's enrollment check (VerifyType 2, the patplan) or the plan's benefits check (VerifyType 1, the plan); `null` when never verified (`0001-01-01` counts as never). Two indexed lookups, not one OR, so it stays quick. Demo: one primary plan verified 5 days ago, one 200 days ago, the rest never.

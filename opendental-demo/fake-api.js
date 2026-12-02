@@ -10,6 +10,8 @@
  * "true"/"false" strings, "yyyy-MM-dd HH:mm:ss" date-times.
  */
 
+// Open Dental hands out lists 100 rows at a time, oldest first (issue #71).
+const PAGE = 100;
 const PROC_STATUS = { 1: "TP", 2: "C", 3: "EC", 4: "EO", 5: "R", 6: "D", 7: "Cn", 8: "TPi" };
 const PROC_NUM = Object.fromEntries(Object.entries(PROC_STATUS).map(([k, v]) => [v, Number(k)]));
 const APT_STATUS = { 1: "Scheduled", 2: "Complete", 3: "UnschedList", 4: "ASAP", 5: "Broken", 6: "Planned", 7: "PtNote", 8: "PtNoteCompleted" };
@@ -93,7 +95,7 @@ function createFakeApi(office) {
   });
   const page = (rows, q) => {
     const off = Number(q.Offset || 0);
-    return ok(rows.slice(off, off + 1000));
+    return ok(rows.slice(off, off + PAGE));
   };
 
   return function onRequest(rec) {
@@ -104,7 +106,7 @@ function createFakeApi(office) {
     let m;
 
     // ---- reference lists
-    if (p === "/providers" && M === "GET") return ok(o.provider);
+    if (p === "/providers" && M === "GET") return page(o.provider, q);
     // Auto Notes (templates, no patient data).
     if (p === "/autonotes" && M === "GET")
       return ok([
@@ -126,16 +128,16 @@ function createFakeApi(office) {
       const x = o.provider.find((r) => r.ProvNum === Number(m[1]));
       return x ? ok(x) : notFound("Provider");
     }
-    if (p === "/operatories" && M === "GET") return ok(o.operatory);
-    if (p === "/definitions" && M === "GET") return ok(o.definition.filter((d) => !q.Category || String(d.Category) === String(q.Category)));
+    if (p === "/operatories" && M === "GET") return page(o.operatory, q);
+    if (p === "/definitions" && M === "GET") return page(o.definition.filter((d) => !q.Category || String(d.Category) === String(q.Category)), q);
     if (p === "/procedurecodes" && M === "GET") return page(o.procedurecode, q);
-    if (p === "/laboratories" && M === "GET") return ok(o.laboratory.map((l) => ({ ...l, IsHidden: tf(l.IsHidden) })));
+    if (p === "/laboratories" && M === "GET") return page(o.laboratory.map((l) => ({ ...l, IsHidden: tf(l.IsHidden) })), q);
     if ((m = p.match(/^\/laboratories\/(\d+)$/))) {
       const x = o.laboratory.find((r) => r.LaboratoryNum === Number(m[1]));
       return x ? ok(x) : notFound("Laboratory");
     }
     if (p === "/labturnarounds") return ok([]);
-    if (p === "/carriers" && M === "GET") return ok(o.carrier);
+    if (p === "/carriers" && M === "GET") return page(o.carrier, q);
 
     // ---- patients
     if (p === "/patients" && M === "GET") {
@@ -180,7 +182,7 @@ function createFakeApi(office) {
       o.carrier.push(x);
       return ok(x, 201);
     }
-    if (p === "/insplans" && M === "GET") return ok(o.insplan.filter((x) => !q.CarrierNum || String(x.CarrierNum) === q.CarrierNum).map(planOut));
+    if (p === "/insplans" && M === "GET") return page(o.insplan.filter((x) => !q.CarrierNum || String(x.CarrierNum) === q.CarrierNum).map(planOut), q);
     if ((m = p.match(/^\/insplans\/(\d+)$/))) {
       const x = o.insplan.find((r) => r.PlanNum === Number(m[1]));
       if (!x) return notFound("InsPlan");
@@ -198,7 +200,7 @@ function createFakeApi(office) {
       o.insplan.push(x);
       return ok(planOut(x), 201);
     }
-    if (p === "/inssubs" && M === "GET") return ok(o.inssub.filter((x) => (!q.PlanNum || String(x.PlanNum) === q.PlanNum) && (!q.Subscriber || String(x.Subscriber) === q.Subscriber)));
+    if (p === "/inssubs" && M === "GET") return page(o.inssub.filter((x) => (!q.PlanNum || String(x.PlanNum) === q.PlanNum) && (!q.Subscriber || String(x.Subscriber) === q.Subscriber)), q);
     if ((m = p.match(/^\/inssubs\/(\d+)$/))) {
       const x = o.inssub.find((r) => r.InsSubNum === Number(m[1]));
       if (!x) return notFound("InsSub");
@@ -219,7 +221,7 @@ function createFakeApi(office) {
       o.inssub.push(x);
       return ok(x, 201);
     }
-    if (p === "/patplans" && M === "GET") return ok(o.patplan.filter((x) => (!q.PatNum || String(x.PatNum) === q.PatNum) && (!q.InsSubNum || String(x.InsSubNum) === q.InsSubNum)).map(patplanOut));
+    if (p === "/patplans" && M === "GET") return page(o.patplan.filter((x) => (!q.PatNum || String(x.PatNum) === q.PatNum) && (!q.InsSubNum || String(x.InsSubNum) === q.InsSubNum)).map(patplanOut), q);
     if ((m = p.match(/^\/patplans\/(\d+)$/)) && M === "PUT") {
       const x = o.patplan.find((r) => r.PatPlanNum === Number(m[1]));
       if (!x) return notFound("PatPlan");
@@ -236,7 +238,7 @@ function createFakeApi(office) {
       o.patplan.push(x);
       return ok(patplanOut(x), 201);
     }
-    if (p === "/benefits" && M === "GET") return ok(o.benefit.filter((x) => (!q.PlanNum || String(x.PlanNum) === q.PlanNum) && (!q.PatPlanNum || String(x.PatPlanNum) === q.PatPlanNum)).map(benefitOut));
+    if (p === "/benefits" && M === "GET") return page(o.benefit.filter((x) => (!q.PlanNum || String(x.PlanNum) === q.PlanNum) && (!q.PatPlanNum || String(x.PatPlanNum) === q.PatPlanNum)).map(benefitOut), q);
     if ((m = p.match(/^\/benefits\/(\d+)$/))) {
       const x = o.benefit.find((r) => r.BenefitNum === Number(m[1]));
       if (!x) return notFound("Benefit");
@@ -387,7 +389,7 @@ function createFakeApi(office) {
       }
     }
     if (p === "/procnotes" && M === "GET") {
-      return ok(o.procnote.filter((n) => (!q.PatNum || String(n.PatNum) === q.PatNum) && (!q.ProcNum || String(n.ProcNum) === q.ProcNum)).map((n) => ({ ...n, isSigned: tf(!!n.Signature) })));
+      return page(o.procnote.filter((n) => (!q.PatNum || String(n.PatNum) === q.PatNum) && (!q.ProcNum || String(n.ProcNum) === q.ProcNum)).map((n) => ({ ...n, isSigned: tf(!!n.Signature) })), q);
     }
     if (p === "/procnotes" && M === "POST") {
       const pl = o.procedurelog.find((r) => r.ProcNum === Number(b.ProcNum));
@@ -400,7 +402,7 @@ function createFakeApi(office) {
     }
 
     // ---- treatment plans
-    if (p === "/treatplans" && M === "GET") return ok(o.treatplan.filter((t) => !q.PatNum || String(t.PatNum) === q.PatNum));
+    if (p === "/treatplans" && M === "GET") return page(o.treatplan.filter((t) => !q.PatNum || String(t.PatNum) === q.PatNum), q);
     if (p === "/treatplans" && M === "POST") {
       const t = { TreatPlanNum: next("treatplan", "TreatPlanNum") || 1, PatNum: Number(b.PatNum), Heading: b.Heading || "", Note: b.Note || "", TPStatus: "Inactive", DateTP: o.today };
       o.treatplan.push(t);
@@ -412,7 +414,7 @@ function createFakeApi(office) {
       for (const k of ["Heading", "Note"]) if (b[k] !== undefined) t[k] = b[k];
       return ok(t);
     }
-    if (p === "/treatplanattaches" && M === "GET") return ok(o.treatplanattach.filter((t) => !q.TreatPlanNum || String(t.TreatPlanNum) === q.TreatPlanNum));
+    if (p === "/treatplanattaches" && M === "GET") return page(o.treatplanattach.filter((t) => !q.TreatPlanNum || String(t.TreatPlanNum) === q.TreatPlanNum), q);
     if (p === "/treatplanattaches" && M === "POST") {
       const t = { TreatPlanAttachNum: next("treatplanattach", "TreatPlanAttachNum") || 1, TreatPlanNum: Number(b.TreatPlanNum), ProcNum: Number(b.ProcNum), Priority: Number(b.Priority) || 0 };
       o.treatplanattach.push(t);
@@ -439,7 +441,7 @@ function createFakeApi(office) {
     }
 
     // ---- tooth chart
-    if (p === "/toothinitials" && M === "GET") return ok(o.toothinitial.filter((t) => !q.PatNum || String(t.PatNum) === q.PatNum));
+    if (p === "/toothinitials" && M === "GET") return page(o.toothinitial.filter((t) => !q.PatNum || String(t.PatNum) === q.PatNum), q);
     if (p === "/toothinitials" && M === "POST") {
       const t = { ToothInitialNum: next("toothinitial", "ToothInitialNum") || 1, PatNum: Number(b.PatNum), ToothNum: String(b.ToothNum), InitialType: b.InitialType };
       o.toothinitial.push(t);
@@ -469,7 +471,7 @@ function createFakeApi(office) {
         return ok(med);
       }
     }
-    if (p === "/medicationpats" && M === "GET") return ok(o.medicationpat.filter((r) => !q.PatNum || String(r.PatNum) === q.PatNum));
+    if (p === "/medicationpats" && M === "GET") return page(o.medicationpat.filter((r) => !q.PatNum || String(r.PatNum) === q.PatNum), q);
     if (p === "/medicationpats" && M === "POST") {
       if (!o.medication.some((r) => r.MedicationNum === Number(b.MedicationNum))) return notFound("Medication");
       const mp = { MedicationPatNum: next("medicationpat", "MedicationPatNum") || 1, PatNote: "", DateStart: "0001-01-01", DateStop: "0001-01-01", ProvNum: 0, ...b, PatNum: Number(b.PatNum), MedicationNum: Number(b.MedicationNum) };
@@ -508,7 +510,7 @@ function createFakeApi(office) {
     }
 
     // ---- commlogs
-    if (p === "/commlogs" && M === "GET") return ok(o.commlog.filter((c) => !q.PatNum || String(c.PatNum) === q.PatNum));
+    if (p === "/commlogs" && M === "GET") return page(o.commlog.filter((c) => !q.PatNum || String(c.PatNum) === q.PatNum), q);
     // Open Dental's own Insurance Verification (issue #56): PUT sets the date for one patplan
     // (PatientEnrollment) or plan (InsuranceBenefit), adding the row when there is none.
     if (p === "/insverifies" && M === "PUT") {

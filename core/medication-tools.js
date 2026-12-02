@@ -21,7 +21,7 @@
  *  - Every change is read back from Open Dental; a change that didn't take is reported as NOT made.
  */
 
-const { ODError, redact, checkDate, recordId } = require("./odclient");
+const { ODError, listAll, redact, checkDate, recordId } = require("./odclient");
 
 const READ = { readOnlyHint: true, openWorldHint: true };
 const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: true };
@@ -106,8 +106,7 @@ function buildMedicationTools(od, { allowChartChanges = false } = {}) {
   }
 
   async function patMeds(patNum, includeDiscontinued = true) {
-    const rows = await od.request("GET", "/medicationpats", { params: { PatNum: patNum, includeDiscontinued: includeDiscontinued ? "true" : "false" } });
-    return Array.isArray(rows) ? rows : [];
+    return listAll(od, "/medicationpats", { PatNum: patNum, includeDiscontinued: includeDiscontinued ? "true" : "false" });
   }
   async function getPatMed(medPatNum, patNum) {
     const mp = await od.request("GET", `/medicationpats/${medPatNum}`);

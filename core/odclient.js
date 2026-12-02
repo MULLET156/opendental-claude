@@ -402,7 +402,26 @@ function createClient(opts = {}) {
   return { mode: "direct", baseUrl, isCloud, maxRows, minIntervalMs, concurrency, request, getAll, shortQuery };
 }
 
+/**
+ * Every row of a list (all pages). Open Dental hands out lists 100 at a time, oldest first,
+ * so one plain GET misses anything newer (issue #71). Works with the direct and gateway clients.
+ */
+async function listAll(od, path, params = {}) {
+  const p = Object.fromEntries(Object.entries(params || {}).filter(([, v]) => v !== undefined && v !== null && v !== ""));
+  if (typeof od.getAll !== "function") {
+    const r = await od.request("GET", path, { params: p });
+    return Array.isArray(r) ? r : [];
+  }
+  const { rows, truncated } = await od.getAll(path, p, { allRows: true });
+  // Never act on part of a list: a check could miss a record and write a duplicate.
+  if (truncated) {
+    throw new ODError(`Open Dental has more than ${rows.length} rows for ${path}, more than this connection reads at once. Nothing was changed.`, { code: "too_many" });
+  }
+  return (rows || []).filter((r) => r && typeof r === "object");
+}
+
 module.exports = {
+  listAll,
   CLOUD_URL,
   PLAN_INTERVAL_MS,
   ODError,

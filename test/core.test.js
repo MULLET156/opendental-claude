@@ -194,3 +194,31 @@ test("reports: every declared column is selected by the SQL (or made by its post
   // The outer SELECT of insurance_remaining passes LastVerified through (#60).
   assert.match(buildReport("insurance_remaining", {}), /t\.LastVerified, t\.AsOf/);
 });
+
+test("odclient: up to 4 requests at once on a local Open Dental; one at a time when spaced (issue #66)", async () => {
+  const { createClient } = require("../core/odclient");
+  let now = 0;
+  let peak = 0;
+  const fetch = async () => {
+    now++;
+    peak = Math.max(peak, now);
+    await new Promise((r) => setTimeout(r, 20));
+    now--;
+    return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const local = createClient({ baseUrl: "http://192.168.50.2:30223/api/v1", developerKey: "dev1", customerKey: "cust1", fetch });
+  assert.equal(local.concurrency, 4);
+  await Promise.all(Array.from({ length: 10 }, () => local.request("GET", "/providers")));
+  assert.equal(peak, 4);
+  peak = 0;
+  const spaced = createClient({ baseUrl: "http://192.168.50.2:30223/api/v1", developerKey: "dev1", customerKey: "cust1", fetch, minIntervalMs: 5, concurrency: 4 });
+  assert.equal(spaced.concurrency, 1);
+  await Promise.all(Array.from({ length: 4 }, () => spaced.request("GET", "/providers")));
+  assert.equal(peak, 1);
+  // A failing request frees its place.
+  let n = 0;
+  const flaky = createClient({ baseUrl: "http://192.168.50.2:30223/api/v1", developerKey: "dev1", customerKey: "cust1", concurrency: 1, maxRetries: 0, fetch: async () => (++n === 1 ? new Response("{}", { status: 400 }) : new Response("[]", { status: 200 })) });
+  await assert.rejects(flaky.request("GET", "/providers"));
+  assert.deepEqual(await flaky.request("GET", "/providers"), []);
+  assert.throws(() => createClient({ baseUrl: "http://192.168.50.2:30223/api/v1", developerKey: "dev1", customerKey: "cust1", concurrency: 20 }), /1 to 8/);
+});

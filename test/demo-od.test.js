@@ -246,3 +246,20 @@ test("finder key (#65): adds call notes as commlogs and reads them back; nothing
     await assert.rejects(fin.request(m, p, { body: {} }), (e) => e.status === 403, `${m} ${p}`);
   }
 });
+
+test("providers.json lists the demo's providers after switching to the demo (#68)", async (t) => {
+  const { createControl } = require("../gateway/control");
+  const demo = await startDemoOpenDental({ port: 0, today: TODAY });
+  t.after(() => demo.close());
+  const root = tmp(t);
+  const configDir = path.join(root, "gateway");
+  const modulesDir = path.join(root, "module-settings");
+  fs.mkdirSync(configDir);
+  fs.mkdirSync(path.join(modulesDir, "gateway"), { recursive: true });
+  // The demo switch: the address only, no keys (real createClient, real demo).
+  fs.writeFileSync(path.join(configDir, ".env"), `OD_BASE_URL=${demo.url}\n`);
+  const c = createControl({ configDir, modulesDir, env: {}, log: () => {} });
+  assert.equal(await c.writeProviders(), true);
+  const out = JSON.parse(fs.readFileSync(path.join(modulesDir, "gateway", "providers.json"), "utf8"));
+  assert.deepEqual(out.providers.map((p) => p.abbr).sort(), ["DDS1", "HYG1", "HYG2"]);
+});

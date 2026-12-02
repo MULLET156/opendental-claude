@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.32.1 — 2026-12-01
+
+- **Fix: Settings → Providers was empty** (issue #68, found by the Dashboard agent, TDC-Office-Plan #257). The gateway wrote `providers.json` with no providers, on the demo and on the real Open Dental, so provider colours stopped working. It now reads the providers list correctly. A new test switches to the demo and checks that DDS1, HYG1 and HYG2 are listed. No other part of the code had the same mistake.
+
 ## 0.32.0 — 2026-12-01
 
 From Ryan's first live install (issue #66) and the Treatment Finder (issue #65).

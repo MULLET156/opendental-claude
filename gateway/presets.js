@@ -5,7 +5,8 @@
  * demo gateway, and by `node gateway/cli.js new-key <name> --preset <module>` for
  * the real one.
  *
- * Voice Charting writes to the chart, and the Lab Tracker to lab cases; nothing else writes.
+ * Voice Charting writes to the chart, the Lab Tracker to lab cases, and Insurance to
+ * insurance plans, coverage, benefits and commlogs; nothing else writes.
  * Nothing here signs notes. The Supply Room and Maintenance Tracker don't use Open Dental
  * (manifest "opendental": "none", CONTRACT §1) and get no key.
  */
@@ -36,6 +37,16 @@ const PRESETS = {
     ],
     reports: ["patient_treatment_plan", "unsigned_notes", "daysheet", "tooth_numbering"],
     maxBodyBytes: 256 * 1024,
+  },
+  insurance: {
+    description: "Insurance: read patients' coverage, plans, carriers and benefits; add and update carriers, plans, subscribers, coverage and benefits, and add commlogs. Never deletes; no claims, payments or ledger (issue #54).",
+    // Reads only, for now: the writes (INSURANCE_WRITES below) join this preset in the release
+    // that has been tested live on test patient 8133 (CLAUDE.md), with the write tools (#56).
+    allow: [
+      { methods: ["GET"], paths: [...READ_PATIENT, "/carriers", "/carriers/*", "/covcats", "/procedurecodes", "/commlogs", "/insplans", "/insplans/*", "/inssubs", "/inssubs/*", "/patplans", "/benefits", "/benefits/*", "/codegroups", "/definitions"] },
+    ],
+    reports: ["insurance_coverage", "insurance_benefits", "insurance_verified", "insurance_remaining", "xray_history", "patient_treatment_plan", "daysheet"],
+    maxBodyBytes: 64 * 1024,
   },
   lab: {
     description: "Lab Tracker: read lab cases, labs, turnarounds and the linked appointment; create and update lab cases.",
@@ -70,12 +81,24 @@ const PRESETS = {
   },
 };
 
+/**
+ * Insurance's writes (issue #54): exactly these, never DELETE, no claims, payments or
+ * ledger. Not in the insurance preset until tested live on 8133; the demo's dev key has them.
+ */
+const INSURANCE_WRITES = [
+  { methods: ["POST"], paths: ["/carriers", "/insplans", "/inssubs", "/patplans", "/benefits", "/commlogs"] },
+  { methods: ["PUT"], paths: ["/carriers/*", "/insplans/*", "/inssubs/*", "/patplans/*", "/benefits/*"] },
+];
+
 /** Everything every module may do (local development only). */
 PRESETS.dev = {
   description: "Local development only: everything the modules can do.",
-  allow: Object.entries(PRESETS)
-    .filter(([k]) => k !== "dev")
-    .flatMap(([, p]) => p.allow),
+  allow: [
+    ...Object.entries(PRESETS)
+      .filter(([k]) => k !== "dev")
+      .flatMap(([, p]) => p.allow),
+    ...INSURANCE_WRITES,
+  ],
   reports: ["*"],
 };
 
@@ -93,4 +116,4 @@ function presetApp(name, preset, keyHash) {
   };
 }
 
-module.exports = { PRESETS, presetApp };
+module.exports = { PRESETS, presetApp, INSURANCE_WRITES };

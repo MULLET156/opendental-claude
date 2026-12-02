@@ -25,6 +25,7 @@ const TEST_KEYS = {
   numbers: "odg_test_numbers_key_0004",
   dev: "odg_test_dev_key_0005",
   lab: "odg_test_lab_key_0006",
+  insurance: "odg_test_insurance_key_0007",
 };
 
 async function startDemoStack({ port = 8787, odPort = 30223, host = "127.0.0.1", today = null, dataDir = null, keys = TEST_KEYS, log = false } = {}) {

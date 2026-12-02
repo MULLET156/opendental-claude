@@ -144,6 +144,11 @@ function buildOffice({ today = localToday(), seed = 7 } = {}) {
     ],
     definition: [
       // Category 2: appointment confirmation; 20: treatment plan priorities
+      // Category 27: commlog types
+      { DefNum: 224, Category: 27, ItemName: "ApptRelated", ItemOrder: 0 },
+      { DefNum: 225, Category: 27, ItemName: "Insurance", ItemOrder: 1 },
+      { DefNum: 226, Category: 27, ItemName: "Financial", ItemOrder: 2 },
+      { DefNum: 228, Category: 27, ItemName: "Misc", ItemOrder: 3 },
       { DefNum: 21, Category: 2, ItemName: "Unconfirmed", ItemOrder: 0 },
       { DefNum: 22, Category: 2, ItemName: "Confirmed", ItemOrder: 1 },
       { DefNum: 23, Category: 2, ItemName: "Texted", ItemOrder: 2 },

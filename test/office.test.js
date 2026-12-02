@@ -406,7 +406,7 @@ test("presets: only Voice (the chart) and the Lab Tracker (lab cases) write; Ins
   const { INSURANCE_WRITES } = require("../gateway/presets");
   const listed = [...new Set(INSURANCE_WRITES.flatMap((r) => r.methods.flatMap((m) => r.paths.map((p) => `${m} ${p}`))))].sort();
   assert.ok(listed.every((w) => writesOf("dev").includes(w)), "the demo's dev key has them");
-  assert.deepEqual(listed, ["POST /benefits", "POST /carriers", "POST /commlogs", "POST /insplans", "POST /inssubs", "POST /patplans", "PUT /benefits/*", "PUT /carriers/*", "PUT /insplans/*", "PUT /inssubs/*", "PUT /patplans/*"]);
+  assert.deepEqual(listed, ["POST /benefits", "POST /carriers", "POST /commlogs", "POST /insplans", "POST /inssubs", "POST /patplans", "PUT /benefits/*", "PUT /carriers/*", "PUT /insplans/*", "PUT /inssubs/*", "PUT /insverifies", "PUT /patplans/*"]);
   assert.equal(PRESETS.insurance.maxBodyBytes, 64 * 1024);
 });
 

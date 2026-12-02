@@ -42,7 +42,7 @@ async function stack(t, { dataDir = null, today = TODAY } = {}) {
   return { demo, od, gw, close };
 }
 
-const SAMPLE = { from: "2026-01-01", to: "2026-11-30", codes: ["D2740", "D2391"], since: "2026-01-01", date: TODAY };
+const SAMPLE = { from: "2026-01-01", to: "2026-11-30", codes: ["D2740", "D2391"], since: "2026-01-01", date: TODAY, patplans: [80001, 80002], plans: [1, 2] };
 
 test("demo Open Dental: identifies itself, any keys work, no keys don't; plain SQL is refused", async (t) => {
   const { demo, od, gw } = await stack(t);

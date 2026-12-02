@@ -262,8 +262,40 @@ const FAKES = {
       .filter((pt) => (!p.patients || who.has(pt.PatNum)) && (!onDay || onDay.has(pt.PatNum)))
       .sort((a, b) => a.PatNum - b.PatNum)
       .map((pt) => {
-        const d = (o.commlog || []).filter((c) => c.PatNum === pt.PatNum && /^Benefits verified/.test(c.Note || "")).map((c) => day(c.CommDateTime)).sort();
-        return { PatNum: pt.PatNum, LastVerified: d.length ? d[d.length - 1] : null };
+        const d = (o.commlog || []).filter((c) => c.PatNum === pt.PatNum && /^Benefits verified/.test(c.Note || "")).map((c) => day(c.CommDateTime));
+        for (const pp of o.patplan.filter((x) => x.PatNum === pt.PatNum)) {
+          const sub = ix.sub.get(pp.InsSubNum);
+          for (const v of o.insverify || []) {
+            if ((v.VerifyType === 2 && v.FKey === pp.PatPlanNum) || (v.VerifyType === 1 && sub && v.FKey === sub.PlanNum)) d.push(v.DateLastVerified);
+          }
+        }
+        const real = d.filter((x) => x && x > "1880-01-01").sort();
+        return { PatNum: pt.PatNum, LastVerified: real.length ? real[real.length - 1] : null };
+      });
+  },
+
+  insurance_verify_dates(o, ix, p) {
+    const want = new Set(p.patplans);
+    const newest = (type, key) => {
+      const d = (o.insverify || []).filter((v) => v.VerifyType === type && v.FKey === key && v.DateLastVerified > "1880-01-01").map((v) => v.DateLastVerified).sort();
+      return d.length ? d[d.length - 1] : null;
+    };
+    return o.patplan
+      .filter((pp) => want.has(pp.PatPlanNum))
+      .sort((a, b) => a.PatPlanNum - b.PatPlanNum)
+      .map((pp) => {
+        const sub = ix.sub.get(pp.InsSubNum);
+        return { PatPlanNum: pp.PatPlanNum, PatNum: pp.PatNum, PlanNum: sub.PlanNum, EnrollmentVerified: newest(2, pp.PatPlanNum), BenefitsVerified: newest(1, sub.PlanNum) };
+      });
+  },
+
+  insurance_plan_usage(o, ix, p) {
+    return o.insplan
+      .filter((ip) => p.plans.includes(ip.PlanNum))
+      .sort((a, b) => a.PlanNum - b.PlanNum)
+      .map((ip) => {
+        const subs = new Set(o.inssub.filter((s) => s.PlanNum === ip.PlanNum).map((s) => s.InsSubNum));
+        return { PlanNum: ip.PlanNum, Subscribers: subs.size, PatientsOnPlan: new Set(o.patplan.filter((pp) => subs.has(pp.InsSubNum)).map((pp) => pp.PatNum)).size };
       });
   },
 

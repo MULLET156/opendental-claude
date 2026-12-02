@@ -45,7 +45,7 @@ const PRESETS = {
     allow: [
       { methods: ["GET"], paths: [...READ_PATIENT, "/carriers", "/carriers/*", "/covcats", "/procedurecodes", "/commlogs", "/insplans", "/insplans/*", "/inssubs", "/inssubs/*", "/patplans", "/benefits", "/benefits/*", "/codegroups", "/definitions"] },
     ],
-    reports: ["insurance_coverage", "insurance_benefits", "insurance_verified", "insurance_remaining", "xray_history", "patient_treatment_plan", "daysheet"],
+    reports: ["insurance_coverage", "insurance_benefits", "insurance_verified", "insurance_verify_dates", "insurance_plan_usage", "insurance_remaining", "xray_history", "patient_treatment_plan", "daysheet"],
     maxBodyBytes: 64 * 1024,
   },
   lab: {
@@ -87,7 +87,7 @@ const PRESETS = {
  */
 const INSURANCE_WRITES = [
   { methods: ["POST"], paths: ["/carriers", "/insplans", "/inssubs", "/patplans", "/benefits", "/commlogs"] },
-  { methods: ["PUT"], paths: ["/carriers/*", "/insplans/*", "/inssubs/*", "/patplans/*", "/benefits/*"] },
+  { methods: ["PUT"], paths: ["/carriers/*", "/insplans/*", "/inssubs/*", "/patplans/*", "/benefits/*", "/insverifies"] },
 ];
 
 /** Everything every module may do (local development only). */

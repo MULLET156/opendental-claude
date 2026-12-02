@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.0 — 2026-12-02
+
+- **Unscheduled treatment by category, in the database** (Report request #73, from the Treatment Finder). `unscheduled_treatment`, `unscheduled_by_patient` and `unscheduled_totals` take an optional **`code_prefixes`**, the start of procedure codes, e.g. `["D2"]` for restorative or `["D60","D61"]` for implants. Only those procedures count, so totals, procedure counts, codes and `min_total` apply to just that category. Each entry must be a letter and up to 3 digits; anything else is refused. The demo Open Dental answers it too. The Finder's Category filter can now get one row per patient instead of reading every planned procedure.
+
 ## 0.33.1 — 2026-12-02
 
 **Urgent fix** (issue #71, found on the live install with PatNum 8133).

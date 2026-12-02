@@ -65,6 +65,17 @@ const TYPES = {
       return clean.map((c) => `'${c}'`).join(",");
     },
   },
+  // Issue #73: the start of procedure codes, e.g. ["D2"] or ["D60","D61"] (a letter, then up to 3 digits).
+  code_prefixes: {
+    describe: "list of procedure code beginnings, e.g. [\"D2\"] or [\"D60\",\"D61\"]",
+    parse(v) {
+      const list = Array.isArray(v) ? v : String(v).split(",");
+      const clean = list.map((c) => String(c).trim().toUpperCase()).filter(Boolean);
+      if (!clean.length || clean.length > 20) throw new Error("must list 1-20 code beginnings");
+      for (const c of clean) if (!/^[A-Z][0-9]{0,3}$/.test(c)) throw new Error(`"${c}" is not the start of a procedure code (a letter, then up to 3 digits)`);
+      return clean.map((c) => `'${c}'`).join(",");
+    },
+  },
   ids: {
     describe: "list of positive whole numbers",
     parse(v) {
@@ -208,6 +219,9 @@ function xrayRow(r) {
  * Unscheduled treatment (issue #66): what unscheduled_treatment, unscheduled_by_patient and
  * unscheduled_totals all count, so the list, the patient rows and the totals always agree.
  */
+// 'D2','D60' (checked by the code_prefixes type) → pc.ProcCode LIKE 'D2%' OR pc.ProcCode LIKE 'D60%'
+const prefixLike = (list) => list.split(",").map((q) => `pc.ProcCode LIKE '${q.slice(1, -1)}%'`).join(" OR ");
+
 function unscheduledFromWhere(p) {
   return `FROM procedurelog pl
 JOIN patient p ON p.PatNum = pl.PatNum
@@ -215,12 +229,13 @@ JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum
 LEFT JOIN provider pr ON pr.ProvNum = pl.ProvNum
 LEFT JOIN definition d ON d.DefNum = pl.Priority
 WHERE pl.ProcStatus = 1 AND p.PatStatus = 0
-  AND NOT EXISTS (SELECT 1 FROM appointment a WHERE a.AptNum = pl.AptNum AND a.AptStatus = 1 AND a.AptDateTime >= CURDATE())${and(p.include_hygiene !== "true" && `pc.ProcCode NOT IN (${p.hygiene_codes})`)}${and(p.provider && `pl.ProvNum = ${p.provider}`)}${and(p.codes && `pc.ProcCode IN (${p.codes})`)}${and(p.min_fee && `${PROD} >= ${p.min_fee}`)}${and(p.patients && `pl.PatNum IN (${p.patients})`)}`;
+  AND NOT EXISTS (SELECT 1 FROM appointment a WHERE a.AptNum = pl.AptNum AND a.AptStatus = 1 AND a.AptDateTime >= CURDATE())${and(p.include_hygiene !== "true" && `pc.ProcCode NOT IN (${p.hygiene_codes})`)}${and(p.provider && `pl.ProvNum = ${p.provider}`)}${and(p.codes && `pc.ProcCode IN (${p.codes})`)}${and(p.code_prefixes && `(${prefixLike(p.code_prefixes)})`)}${and(p.min_fee && `${PROD} >= ${p.min_fee}`)}${and(p.patients && `pl.PatNum IN (${p.patients})`)}`;
 }
 
 const UNSCHEDULED_FILTERS = {
   provider: { type: "id" },
   codes: { type: "codes" },
+  code_prefixes: { type: "code_prefixes" },
   min_fee: { type: "money" },
   min_total: { type: "money" },
   hygiene_codes: { type: "codes", default: DEFAULT_HYGIENE_CODES },
@@ -542,10 +557,11 @@ ORDER BY lc.DateTimeCreated, lc.LabCaseNum LIMIT ${Math.min(Math.max(Number(p.li
   unscheduled_treatment: {
     category: "treatment",
     description:
-      "Treatment-planned procedures that are not on a scheduled (future) appointment, for active patients, one row per procedure. Hygiene codes are left out unless include_hygiene=true; hygiene_codes sets that list. min_fee filters single procedures, min_total filters patients by their unscheduled total. Stops at limit (truncated: true): for whole-office lists use unscheduled_by_patient, for totals unscheduled_totals.",
+      "Treatment-planned procedures that are not on a scheduled (future) appointment, for active patients, one row per procedure. Hygiene codes are left out unless include_hygiene=true; hygiene_codes sets that list. codes or code_prefixes (e.g. D2 = restorative) keep only those procedures. min_fee filters single procedures, min_total filters patients by their unscheduled total. Stops at limit (truncated: true): for whole-office lists use unscheduled_by_patient, for totals unscheduled_totals.",
     params: {
       provider: { type: "id" },
       codes: { type: "codes" },
+      code_prefixes: { type: "code_prefixes" },
       min_fee: { type: "money" },
       min_total: { type: "money" },
       hygiene_codes: { type: "codes", default: DEFAULT_HYGIENE_CODES },
@@ -1071,7 +1087,7 @@ function parseReportParams(name, input = {}, { partial = false } = {}) {
 function rawValue(type, sql) {
   if (type === TYPES.date) return sql.slice(1, -1);
   if (type === TYPES.id || type === TYPES.int || type === TYPES.money) return Number(sql);
-  if (type === TYPES.codes) return sql.split(",").map((c) => c.slice(1, -1));
+  if (type === TYPES.codes || type === TYPES.code_prefixes) return sql.split(",").map((c) => c.slice(1, -1));
   if (type === TYPES.ids) return sql.split(",").map(Number);
   return sql;
 }

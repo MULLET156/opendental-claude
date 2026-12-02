@@ -263,3 +263,25 @@ test("providers.json lists the demo's providers after switching to the demo (#68
   const out = JSON.parse(fs.readFileSync(path.join(modulesDir, "gateway", "providers.json"), "utf8"));
   assert.deepEqual(out.providers.map((p) => p.abbr).sort(), ["DDS1", "HYG1", "HYG2"]);
 });
+
+test("unscheduled reports (#73): code_prefixes keeps only those codes, in SQL and in the demo; bad prefixes are refused", async (t) => {
+  const { gw } = await stack(t);
+  const { buildReport } = require("../core/reports");
+  const full = (await gw.runReport("unscheduled_treatment", {})).rows;
+  const d2 = full.filter((r) => r.ProcCode.startsWith("D2"));
+  assert.ok(d2.length && d2.length < full.length, "the demo has restorative and other planned work");
+  const byPat = (await gw.runReport("unscheduled_by_patient", { code_prefixes: ["d2"] })).rows;
+  assert.equal(byPat.length, new Set(d2.map((r) => r.PatNum)).size);
+  assert.ok(byPat.every((r) => r.Codes.every((c) => c.startsWith("D2"))));
+  const tot = (await gw.runReport("unscheduled_totals", { code_prefixes: ["D2"] })).rows[0];
+  assert.equal(tot.Procedures, d2.length);
+  assert.equal(tot.Total, Math.round(d2.reduce((a, r) => a + r.Fee, 0) * 100) / 100);
+  const two = (await gw.runReport("unscheduled_treatment", { code_prefixes: ["D27", "D29"] })).rows;
+  assert.ok(two.every((r) => /^D2[79]/.test(r.ProcCode)));
+  // The real SQL: one LIKE per checked prefix, never the caller's text.
+  const sql = buildReport("unscheduled_by_patient", { code_prefixes: ["D60", "D61"] });
+  assert.match(sql, /\(pc\.ProcCode LIKE 'D60%' OR pc\.ProcCode LIKE 'D61%'\)/);
+  for (const bad of [["D2%"], ["D2' OR 1=1"], ["2"], ["D12345"], []]) {
+    await assert.rejects(gw.runReport("unscheduled_by_patient", { code_prefixes: bad }), (e) => /code_prefixes/.test(e.message), JSON.stringify(bad));
+  }
+});

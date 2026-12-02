@@ -52,8 +52,11 @@ test("insurance tools: create and update a plan, with expect", async (t) => {
   await rejectsCode(run("od_ins_update_plan", { plan_num: made.PlanNum, changes: { group_num: "ZZ-9" }, expect: {} }), "bad_input", /missing: group_num/);
   await rejectsCode(run("od_ins_update_plan", { plan_num: made.PlanNum, changes: { group_num: "ZZ-9" }, expect: { group_num: "ZZ-OLD" } }), "changed", /you saw "ZZ-OLD"/);
   assert.equal((await gw.request("GET", `/insplans/${made.PlanNum}`)).GroupNum, "ZZ-1");
+  // Open Dental stores "(800) 555-0199" as "(800)555-0199": phones compare by digits (seen live).
+  assert.equal((await gw.request("GET", `/carriers/${made.CarrierNum}`)).Phone, "(800)555-0199");
   const up = (await run("od_ins_update_plan", { plan_num: made.PlanNum, changes: { group_num: "ZZ-9", carrier_phone: "(800) 555-0100" }, expect: { group_num: "ZZ-1", carrier_phone: "(800) 555-0199" } })).results;
-  assert.deepEqual([up.plan.GroupNum, up.carrier.Phone, up.patientsOnPlan], ["ZZ-9", "(800) 555-0100", 0]);
+  assert.deepEqual([up.plan.GroupNum, up.carrier.Phone, up.patientsOnPlan], ["ZZ-9", "(800)555-0100", 0]);
+  await rejectsCode(run("od_ins_update_plan", { plan_num: made.PlanNum, changes: { carrier_phone: "(800) 555-0111" }, expect: { carrier_phone: "(800) 555-0199" } }), "changed");
   // pat_num: refused unless the patient is on the plan.
   await rejectsCode(run("od_ins_update_plan", { plan_num: made.PlanNum, pat_num: 1001, changes: { group_name: "X" }, expect: { group_name: "ZZ Group" } }), "forbidden", /isn't on plan/);
 });

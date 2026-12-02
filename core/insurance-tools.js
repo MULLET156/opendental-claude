@@ -43,6 +43,11 @@ const EMPTY_DATE = /^0001-01-01/;
 const dateOnly = (v) => (v && !EMPTY_DATE.test(String(v)) ? String(v).slice(0, 10) : "");
 const norm = (v) => (v === null || v === undefined ? "" : String(v).replace(/\s+/g, " ").trim());
 const same = (a, b) => norm(a).toLowerCase() === norm(b).toLowerCase();
+// Open Dental reformats phone numbers ("(541) 555-0100" is stored as "(541)555-0100", seen live
+// 2026-12-01), so phones are compared by their digits.
+const digits = (v) => String(v ?? "").replace(/\D/g, "");
+const PHONE_KEYS = new Set(["carrier_phone", "Phone"]);
+const sameField = (k, a, b) => (PHONE_KEYS.has(k) ? digits(a) === digits(b) : same(a, b));
 
 function bad(msg) {
   return new ODError(`${msg} Nothing was changed.`, { code: "bad_input" });
@@ -116,7 +121,7 @@ function checkExpect(expect, current, what) {
   const diffs = [];
   for (const [k, seen] of Object.entries(expect)) {
     const now = current[k];
-    const eq = typeof seen === "number" || typeof now === "number" ? Number(seen) === Number(now) : same(seen, now);
+    const eq = typeof seen === "number" || typeof now === "number" ? Number(seen) === Number(now) : sameField(k, seen, now);
     if (!eq) diffs.push(`${k}: you saw "${seen ?? ""}", Open Dental now has "${now ?? ""}"`);
   }
   if (diffs.length) {
@@ -340,7 +345,7 @@ function buildInsuranceTools(od, { allowWrites = false, today = localToday } = {
         const p2 = await plan(planNum);
         const c2 = await carrier(Number(p.CarrierNum));
         for (const [k, v] of Object.entries(planBody)) if (k === "MonthRenew" ? Number(p2[k]) !== v : !same(p2[k], v)) throw notApplied(`plan ${planNum}`);
-        for (const [k, v] of Object.entries(carBody)) if (!same(c2[k], v)) throw notApplied(`carrier ${c.CarrierNum}`);
+        for (const [k, v] of Object.entries(carBody)) if (!sameField(k, c2[k], v)) throw notApplied(`carrier ${c.CarrierNum}`);
         const use = (await usage([planNum])).get(planNum);
         return {
           results: { plan: planView(p2, c2, use), carrier: { CarrierNum: Number(c2.CarrierNum), Phone: c2.Phone || "", Address: c2.Address || "", City: c2.City || "", State: c2.State || "", Zip: c2.Zip || "" }, patientsOnPlan: use ? use.PatientsOnPlan : null },

@@ -58,7 +58,7 @@ function createFakeApi(office) {
       if (v === undefined) continue;
       const f = fields[k];
       if (!f) return bad(`${k} is not a field you can set here.`);
-      if (f === "text") row[k] = String(v);
+      if (f === "text") row[k] = k === "Phone" ? String(v).replace(/\)\s+/, ")") : String(v); // Open Dental drops the space after ")"
       else if (f === "int") {
         if (!Number.isFinite(Number(v))) return bad(`${k} must be a number.`);
         row[k] = Number(v);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.33.0 — 2026-12-02
+
+- `od_set_medication_notes`: replace the notes on a generic in the medication list (Open Dental keeps notes on generics only; a brand is refused with its generic's number). Behind "Allow chart changes", read back after saving, and skipped when the note already matches. Office style: one short line, drug class and what it treats.
+
 ## 0.32.1 — 2026-12-01
 
 - **Fix: Settings → Providers was empty** (issue #68, found by the Dashboard agent, TDC-Office-Plan #257). The gateway wrote `providers.json` with no providers, on the demo and on the real Open Dental, so provider colours stopped working. It now reads the providers list correctly. A new test switches to the demo and checks that DDS1, HYG1 and HYG2 are listed. No other part of the code had the same mistake.

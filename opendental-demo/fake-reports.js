@@ -71,6 +71,7 @@ const FAKES = {
   unscheduled_treatment(o, ix, p, today) {
     const hyg = new Set(p.include_hygiene === "true" ? [] : p.hygiene_codes || []);
     const codes = p.codes ? new Set(p.codes) : null;
+    const prefixes = p.code_prefixes || null;
     const pats = p.patients ? new Set(p.patients) : null;
     return o.procedurelog
       .filter((pl) => {
@@ -83,6 +84,7 @@ const FAKES = {
           !hyg.has(c) &&
           (!p.provider || pl.ProvNum === p.provider) &&
           (!codes || codes.has(c)) &&
+          (!prefixes || prefixes.some((x) => c.startsWith(x))) &&
           (p.min_fee === undefined || fee(pl) >= p.min_fee) &&
           (!pats || pats.has(pl.PatNum))
         );

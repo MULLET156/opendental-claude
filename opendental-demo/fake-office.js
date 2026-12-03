@@ -145,6 +145,9 @@ function buildOffice({ today = localToday(), seed = 7 } = {}) {
     definition: [
       // Category 2: appointment confirmation; 20: treatment plan priorities
       // Category 27: commlog types
+      { DefNum: 485, Category: 25, ItemName: "PRODUCTION", ItemOrder: 0 }, // blockout types (#75), as at TDC
+      { DefNum: 494, Category: 25, ItemName: "FILLS/EXT", ItemOrder: 1 },
+      { DefNum: 258, Category: 25, ItemName: "LUNCH", ItemOrder: 2 },
       { DefNum: 224, Category: 27, ItemName: "ApptRelated", ItemOrder: 0 },
       { DefNum: 225, Category: 27, ItemName: "Insurance", ItemOrder: 1 },
       { DefNum: 226, Category: 27, ItemName: "Financial", ItemOrder: 2 },
@@ -252,6 +255,14 @@ function buildOffice({ today = localToday(), seed = 7 } = {}) {
     o.procedurelog.push(row);
     return row;
   };
+  // When the appointment was made (#77, #80), without new random draws: most hygiene visits
+  // were booked at the visit 6 months before; one in four, and other work, 1-6 weeks ahead.
+  const made = (a) => {
+    const d = a.AptDateTime.slice(0, 10);
+    const back = a.IsHygiene && n.apt % 4 !== 0 ? 182 : 7 + (n.apt % 36);
+    const m = addDays(d, -back);
+    return m > today ? today : m;
+  };
   const appt = (a) => {
     const row = {
       AptNum: n.apt++,
@@ -265,6 +276,7 @@ function buildOffice({ today = localToday(), seed = 7 } = {}) {
       Confirmed: a.Confirmed || 21,
       IsHygiene: a.IsHygiene ? 1 : 0,
       IsNewPatient: a.IsNewPatient ? 1 : 0,
+      SecDateTEntry: `${made(a)} 10:00:00`,
       ProcDescript: "",
       Note: "",
       ClinicNum: 0,
@@ -408,6 +420,20 @@ function buildOffice({ today = localToday(), seed = 7 } = {}) {
     add(1, "13:00:00", "17:00:00");
     add(2, "08:00:00", "17:00:00");
     if (weekday(day) !== 5) add(3, "07:00:00", "15:30:00");
+  }
+  // Blockouts (SchedType 2) and the operatories they cover (scheduleop), as Ryan's block
+  // scheduling (#75): a PRODUCTION block in Op 1 most mornings, a FILLS/EXT block in Op 2 on
+  // Tuesdays and Wednesdays, and lunch across the doctor's operatories.
+  o.scheduleop = [];
+  for (const day of scheduleDays) {
+    const block = (type, StartTime, StopTime, ops) => {
+      const ScheduleNum = o.schedule.length + 1;
+      o.schedule.push({ ScheduleNum, SchedDate: day, SchedType: 2, ProvNum: 0, BlockoutType: type, StartTime, StopTime, Status: 0, Note: "" });
+      for (const OperatoryNum of ops) o.scheduleop.push({ ScheduleOpNum: o.scheduleop.length + 1, ScheduleNum, OperatoryNum });
+    };
+    if (weekday(day) !== 5) block(485, "08:00:00", "11:00:00", [1]);
+    if (weekday(day) === 2 || weekday(day) === 3) block(494, "13:00:00", "15:00:00", [2]);
+    block(258, "12:00:00", "13:00:00", [1, 2]);
   }
   let cursor = 0;
   const nextPatient = () => active[cursor++ % active.length];
@@ -847,6 +873,28 @@ function addHistory(o, { today, seed, code, appt, proc, pats }) {
       Instructions: `Tooth #${pl.ToothNum}, shade A2 (fake)`,
     });
   }
+
+  // Time clock (#79): five invented staff clock in on clinic days (Mon-Thu), with a lunch
+  // out and back in; one adjustment. Only totals ever leave the demo.
+  o.employee = ["Front A", "Front B", "Assistant A", "Assistant B", "Hygienist A"].map((name, i) => ({ EmployeeNum: i + 1, FName: name, LName: "(fake)", IsHidden: 0 }));
+  o.clockevent = [];
+  o.timeadjust = [];
+  let ce = 1;
+  const tm = (d, mins) => `${d} ${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}:00`;
+  for (let d = addDays(today, -400); d < today; d = addDays(d, 1)) {
+    const wd = weekday(d);
+    if (wd === 0 || wd >= 5) continue;
+    for (const e of o.employee) {
+      if (chance(0.08)) continue; // a day off now and then
+      const start = 7 * 60 + 30 + int(0, 4) * 5;
+      const end = wd === 4 ? 14 * 60 + int(0, 3) * 10 : 17 * 60 + int(0, 3) * 10;
+      const lunch = 12 * 60 + int(0, 2) * 10;
+      const ev = (a, b, status) => o.clockevent.push({ ClockEventNum: ce++, EmployeeNum: e.EmployeeNum, TimeEntered1: tm(d, a), TimeDisplayed1: tm(d, a), TimeEntered2: tm(d, b), TimeDisplayed2: tm(d, b), ClockStatus: status, Adjust: "00:00:00", AdjustAuto: "00:00:00", AdjustIsOverridden: 0 });
+      if (wd === 4) ev(start, end, 0);
+      else (ev(start, lunch, 1), ev(lunch + 60, end, 0));
+    }
+  }
+  o.timeadjust.push({ TimeAdjustNum: 1, EmployeeNum: 3, TimeEntry: `${addDays(today, -30)} 12:00:00`, RegHours: "01:30:00", OTimeHours: "00:00:00", Note: "Forgot to clock in (fake)" });
 }
 
 module.exports = { buildOffice, addDays, addMonths, localToday, MIN_DATE, MIN_DATETIME };

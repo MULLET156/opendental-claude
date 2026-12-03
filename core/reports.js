@@ -76,6 +76,17 @@ const TYPES = {
       return clean.map((c) => `'${c}'`).join(",");
     },
   },
+  // Issue #75: Open Dental definition names, e.g. blockout types ["PRODUCTION","FILLS/EXT"].
+  // Only compared in the post step, never put into SQL.
+  names: {
+    describe: "list of names, e.g. [\"PRODUCTION\",\"FILLS/EXT\"]",
+    parse(v) {
+      const list = (Array.isArray(v) ? v : String(v).split(",")).map((x) => String(x).trim()).filter(Boolean);
+      if (!list.length || list.length > 20) throw new Error("must list 1-20 names");
+      for (const x of list) if (!/^[A-Za-z0-9][A-Za-z0-9 /&+.-]{0,39}$/.test(x)) throw new Error(`"${x}" is not a name (letters, digits, spaces and / & + . -)`);
+      return list.map((x) => `'${x}'`).join(",");
+    },
+  },
   ids: {
     describe: "list of positive whole numbers",
     parse(v) {
@@ -242,6 +253,84 @@ const UNSCHEDULED_FILTERS = {
   include_hygiene: { type: enumType("true", "false"), default: "false" },
   patients: { type: "ids" },
 };
+
+// Hygiene recall types and visit codes (#80); constants, never caller input.
+const HYGIENE_RECALL_TYPES = ["Prophy", "Child Prophy", "Perio"].map((t) => `'${t}'`).join(",");
+const REAPPOINT_CODE_LIST = ["D1110", "D1120", "D4346", "D4910"];
+const REAPPOINT_CODES = REAPPOINT_CODE_LIST.map((c) => `'${c}'`).join(",");
+const numbers = (r, keys) => Object.fromEntries(keys.map((k) => [k, Number(r[k] || 0)]));
+
+/**
+ * next_openings (#75): free time inside production/filling blockouts, and in hygienists'
+ * scheduled hours, from rows of blockouts (B), appointments (A) and hygienist hours (H).
+ */
+function nextOpenings(rows, p) {
+  const mins = (t) => {
+    const m = /(\d{1,2}):(\d{2})/.exec(String(t || "").replace(/^.*[ T]/, ""));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  const now = rows.length ? String(rows[0].Now_ || "") : "";
+  const today = now.slice(0, 10);
+  const nowMin = mins(now.slice(11)) ?? 0;
+  const key = (r) => `${dateOnly(r.D)}|${Number(r.Op)}`;
+  const busy = new Map();
+  const blocked = new Map();
+  for (const r of rows) {
+    if (!Number(r.Op)) continue;
+    const s = mins(r.S), e = mins(r.E);
+    if (s === null || e === null || e <= s) continue;
+    if (r.T === "A") busy.set(key(r), [...(busy.get(key(r)) || []), [s, e]]);
+    if (r.T === "B") blocked.set(key(r), [...(blocked.get(key(r)) || []), [s, e]]);
+  }
+  const minus = (pieces, cuts) => {
+    for (const [cs, ce] of cuts) pieces = pieces.flatMap(([ps, pe]) => [...(cs > ps ? [[ps, Math.min(pe, cs)]] : []), ...(ce < pe ? [[Math.max(ps, ce), pe]] : [])]).filter(([a, b]) => b > a);
+    return pieces;
+  };
+  const prod = new Set((p.production_types || []).map((x) => String(x).toUpperCase()));
+  const fill = new Set((p.filling_types || []).map((x) => String(x).toUpperCase()));
+  const out = [];
+  for (const r of rows) {
+    const date = dateOnly(r.D);
+    const op = Number(r.Op);
+    let s = mins(r.S), e = mins(r.E);
+    if (!op || !date || s === null || e === null || e <= s || (today && date < today)) continue;
+    let kind = null, min = Number(p.block_minutes) || 30, cuts = busy.get(key(r)) || [];
+    if (r.T === "B") {
+      const t = String(r.BlockType || "").toUpperCase();
+      kind = prod.has(t) ? "production" : fill.has(t) ? "filling" : null;
+    } else if (r.T === "H") {
+      kind = "hygiene";
+      min = Number(p.hygiene_minutes) || 60;
+      cuts = [...cuts, ...(blocked.get(key(r)) || [])];
+    }
+    if (!kind) continue;
+    if (date === today) s = Math.max(s, Math.ceil(nowMin / 5) * 5);
+    for (const [ps, pe] of minus([[s, e]], cuts)) {
+      if (pe - ps >= min) out.push({ Kind: kind, Date: date, Start: hhmm(ps), End: hhmm(pe), Minutes: pe - ps, OpNum: op, ProvNum: Number(r.ProvNum) || null });
+    }
+  }
+  const order = { production: 0, filling: 1, hygiene: 2 };
+  out.sort((a, b) => order[a.Kind] - order[b.Kind] || a.Date.localeCompare(b.Date) || a.Start.localeCompare(b.Start) || a.OpNum - b.OpNum);
+  const n = Math.min(Math.max(Number(p.count) || 3, 1), 50);
+  const seen = {};
+  return out.filter((x) => (seen[x.Kind] = (seen[x.Kind] || 0) + 1) <= n);
+}
+
+/** One provider's goal row (daysheet_goals, goals_by_day): hourly goal x scheduled hours. */
+function goalRow(r) {
+  const hourly = round2(Number(r.HourlyGoal || 0));
+  const hours = round2(Number(r.Secs || 0) / 3600);
+  return {
+    ProvNum: Number(r.ProvNum),
+    Provider: r.Provider,
+    IsHygienist: truthy(r.IsHygienist),
+    HourlyGoal: hourly,
+    Hours: hours,
+    Goal: round2(hourly * hours),
+    ScheduledProduction: round2(Number(r.ScheduledProduction || 0)),
+  };
+}
 
 const REPORTS = {
   production_by_provider: {
@@ -442,6 +531,54 @@ WHERE r.DateDue < CURDATE() AND r.DateDue > '0001-01-01' AND r.DateScheduled = '
 ORDER BY r.DateDue LIMIT ${Math.min(Math.max(Number(p.limit), 1), 5000)}`,
   },
 
+  // Issue #80 (Practice Numbers, Hygiene page): counts only, no names.
+  recall_totals: {
+    category: "patients",
+    description:
+      "Hygiene recall counts as of today (recall types Prophy, Child Prophy, Perio; a patient's earliest due date counts): active patients with a recall, how many are due or overdue, how many of those have a future appointment, and how many are overdue by more than 6 months. Only patients seen (any completed procedure) in the last seen_within_months months, default 18, the usual 'active patient'; 0 counts every active patient, including those gone for years. Counts only.",
+    params: { seen_within_months: { type: "int", default: 18 } },
+    columns: ["AsOf", "PatientsWithRecall", "DueOrOverdue", "DueWithAppointment", "DueWithoutAppointment", "OverdueOver6Months", "WithFutureAppointment"],
+    sql: (p) => `SELECT CURDATE() AS AsOf, COUNT(*) AS PatientsWithRecall,
+  SUM(x.Due <= CURDATE()) AS DueOrOverdue,
+  SUM(x.Due <= CURDATE() AND x.Booked) AS DueWithAppointment,
+  SUM(x.Due <= CURDATE() AND NOT x.Booked) AS DueWithoutAppointment,
+  SUM(x.Due < DATE_SUB(CURDATE(), INTERVAL 6 MONTH)) AS OverdueOver6Months,
+  SUM(x.Booked) AS WithFutureAppointment
+FROM (SELECT r.PatNum, MIN(r.DateDue) AS Due,
+    EXISTS(SELECT 1 FROM appointment a WHERE a.PatNum = r.PatNum AND a.AptStatus = 1 AND a.AptDateTime >= CURDATE()) AS Booked
+  FROM recall r
+  JOIN recalltype rt ON rt.RecallTypeNum = r.RecallTypeNum
+  JOIN patient p ON p.PatNum = r.PatNum
+  WHERE rt.Description IN (${HYGIENE_RECALL_TYPES}) AND r.IsDisabled = 0 AND r.DateDue > '0001-01-01' AND p.PatStatus = 0${and(
+    Number(p.seen_within_months) > 0 &&
+      `EXISTS (SELECT 1 FROM procedurelog s WHERE s.PatNum = r.PatNum AND s.ProcStatus = 2 AND s.ProcDate >= DATE_SUB(CURDATE(), INTERVAL ${Math.min(Number(p.seen_within_months), 240)} MONTH))`,
+  )}
+  GROUP BY r.PatNum) x`,
+    post: (rows) => rows.map((r) => ({ ...r, AsOf: dateOnly(r.AsOf), ...numbers(r, ["PatientsWithRecall", "DueOrOverdue", "DueWithAppointment", "DueWithoutAppointment", "OverdueOver6Months", "WithFutureAppointment"]) })),
+  },
+
+  reappointment_rate: {
+    category: "patients",
+    description:
+      "Hygiene visits completed from 'from' to 'to' (a patient's day with D1110, D1120, D4346 or D4910 complete) and how many of those patients left with a future hygiene appointment: one made by the end of that visit day, after it, with one of those codes on it. Counts only.",
+    params: { from: { type: "date", required: true }, to: { type: "date", required: true } },
+    columns: ["From", "To", "HygieneVisits", "Reappointed", "ReappointmentRate"],
+    sql: (p) => `SELECT ${p.from} AS FromDate, ${p.to} AS ToDate, COUNT(*) AS HygieneVisits,
+  SUM(EXISTS(SELECT 1 FROM appointment a JOIN procedurelog pl2 ON pl2.AptNum = a.AptNum
+      JOIN procedurecode pc2 ON pc2.CodeNum = pl2.CodeNum AND pc2.ProcCode IN (${REAPPOINT_CODES})
+    WHERE a.PatNum = v.PatNum AND a.AptStatus IN (1, 2, 3, 5) AND a.AptDateTime >= DATE_ADD(v.D, INTERVAL 1 DAY)
+      AND a.SecDateTEntry < DATE_ADD(v.D, INTERVAL 1 DAY))) AS Reappointed
+FROM (SELECT DISTINCT pl.PatNum, pl.ProcDate AS D FROM procedurelog pl
+  JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum
+  WHERE pl.ProcStatus = 2 AND pl.ProcDate BETWEEN ${p.from} AND ${p.to} AND pc.ProcCode IN (${REAPPOINT_CODES})) v`,
+    post: (rows) =>
+      rows.map((r) => {
+        const visits = Number(r.HygieneVisits || 0);
+        const back = Number(r.Reappointed || 0);
+        return { From: dateOnly(r.FromDate), To: dateOnly(r.ToDate), HygieneVisits: visits, Reappointed: back, ReappointmentRate: visits ? Math.round((back / visits) * 1000) / 10 : null };
+      }),
+  },
+
   patient_recall: {
     category: "patients",
     description: "One patient's recall types and due dates.",
@@ -614,6 +751,68 @@ ${unscheduledFromWhere(p)}
 GROUP BY pl.PatNum${p.min_total !== undefined ? `
 HAVING t >= ${p.min_total}` : ""}) x`,
     post: (rows) => rows.map((r) => ({ Patients: Number(r.Patients), Procedures: Number(r.Procedures), Total: round2(r.Total), AsOf: dateOnly(r.AsOf) })),
+  },
+
+  // Issue #77 (Morning huddle). Ryan (2026-12-02): "to schedule" = planned before the patient's
+  // last completed visit (so it was presented); "to discuss" = planned at or after it; priority
+  // "Declined" counted on its own. Same procedures as unscheduled_treatment (doctor work only).
+  plan_status: {
+    category: "patients",
+    description:
+      "For a list of patients (e.g. today's), planned treatment not on a scheduled appointment, split by Status: 'schedule' (planned before the patient's last completed visit, so already presented), 'discuss' (planned at or after it, or never seen since), 'declined' (priority Declined). One row per patient per status: Procedures, Total, Codes, OldestDateTP, LastVisit. Hygiene codes left out unless include_hygiene=true.",
+    params: { ...UNSCHEDULED_FILTERS, patients: { type: "ids", required: true } },
+    columns: ["PatNum", "Status", "Procedures", "Total", "Codes", "OldestDateTP", "LastVisit"],
+    sql: (p) => `SELECT x.PatNum, x.Status, COUNT(*) AS Procedures, ROUND(SUM(x.Fee), 2) AS Total,
+  GROUP_CONCAT(DISTINCT x.ProcCode ORDER BY x.ProcCode SEPARATOR ',') AS Codes, MIN(x.DateTP) AS OldestDateTP, MAX(x.LastVisit) AS LastVisit
+FROM (SELECT pl.PatNum, pc.ProcCode, pl.DateTP, ${PROD} AS Fee, lv.LastVisit,
+    CASE WHEN d.ItemName = 'Declined' THEN 'declined' WHEN lv.LastVisit IS NOT NULL AND pl.DateTP < lv.LastVisit THEN 'schedule' ELSE 'discuss' END AS Status
+  ${unscheduledFromWhere(p).replace("LEFT JOIN definition d ON d.DefNum = pl.Priority", `LEFT JOIN definition d ON d.DefNum = pl.Priority
+LEFT JOIN (SELECT v.PatNum, MAX(v.ProcDate) AS LastVisit FROM procedurelog v
+  WHERE v.ProcStatus = 2 AND v.ProcDate < CURDATE() AND v.PatNum IN (${p.patients}) GROUP BY v.PatNum) lv ON lv.PatNum = pl.PatNum`)}) x
+GROUP BY x.PatNum, x.Status
+ORDER BY x.PatNum, FIELD(x.Status, 'discuss', 'schedule', 'declined')`,
+    post: (rows) =>
+      rows.map((r) => ({
+        PatNum: Number(r.PatNum),
+        Status: r.Status,
+        Procedures: Number(r.Procedures || 0),
+        Total: round2(Number(r.Total || 0)),
+        Codes: String(r.Codes || "").split(",").filter(Boolean),
+        OldestDateTP: dateOnly(r.OldestDateTP),
+        LastVisit: dateOnly(r.LastVisit),
+      })),
+  },
+
+  daily_wins: {
+    category: "production",
+    description:
+      "One day's wins, totals only (no names): gross Production completed; NewPatients (first visit that day); treatment Scheduled that day (procedures, hygiene codes left out, on appointments made that day for a later day: ScheduledProcedures, ScheduledAmount); and SameDay treatment (procedures, hygiene codes left out, planned and completed on that same day: SameDayProcedures, SameDayAmount). Production vs goal: use daysheet_goals and production_by_provider.",
+    params: { date: { type: "date", required: true }, hygiene_codes: { type: "codes", default: DEFAULT_HYGIENE_CODES } },
+    columns: ["Date", "Production", "NewPatients", "ScheduledProcedures", "ScheduledAmount", "SameDayProcedures", "SameDayAmount"],
+    sql: (p) => `SELECT ${p.date} AS Date,
+  (SELECT ROUND(IFNULL(SUM(${PROD}), 0), 2) FROM procedurelog pl WHERE pl.ProcStatus = 2 AND pl.ProcDate = ${p.date}) AS Production,
+  (SELECT COUNT(*) FROM patient p WHERE p.DateFirstVisit = ${p.date} AND p.PatStatus IN (0, 2)) AS NewPatients,
+  s.N AS ScheduledProcedures, s.Amt AS ScheduledAmount, sd.N AS SameDayProcedures, sd.Amt AS SameDayAmount
+FROM (SELECT COUNT(*) AS N, ROUND(IFNULL(SUM(${PROD}), 0), 2) AS Amt FROM appointment a
+    JOIN procedurelog pl ON pl.AptNum = a.AptNum AND pl.ProcStatus IN (1, 2)
+    JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum
+    WHERE a.SecDateTEntry >= ${p.date} AND a.SecDateTEntry < DATE_ADD(${p.date}, INTERVAL 1 DAY)
+      AND a.AptDateTime >= DATE_ADD(${p.date}, INTERVAL 1 DAY) AND a.AptStatus IN (1, 2)
+      AND pc.ProcCode NOT IN (${p.hygiene_codes})) s,
+  (SELECT COUNT(*) AS N, ROUND(IFNULL(SUM(${PROD}), 0), 2) AS Amt FROM procedurelog pl
+    JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum
+    WHERE pl.ProcStatus = 2 AND pl.ProcDate = ${p.date} AND pl.DateTP = ${p.date}
+      AND pc.ProcCode NOT IN (${p.hygiene_codes})) sd`,
+    post: (rows) =>
+      rows.map((r) => ({
+        Date: dateOnly(r.Date),
+        Production: round2(Number(r.Production || 0)),
+        NewPatients: Number(r.NewPatients || 0),
+        ScheduledProcedures: Number(r.ScheduledProcedures || 0),
+        ScheduledAmount: round2(Number(r.ScheduledAmount || 0)),
+        SameDayProcedures: Number(r.SameDayProcedures || 0),
+        SameDayAmount: round2(Number(r.SameDayAmount || 0)),
+      })),
   },
 
   finder_patients: {
@@ -960,20 +1159,98 @@ LEFT JOIN (SELECT pl.ProvNum, ROUND(SUM(${PROD}), 2) AS Prod FROM appointment a
   WHERE a.AptDateTime >= ${p.date} AND a.AptDateTime < DATE_ADD(${p.date}, INTERVAL 1 DAY) AND a.AptStatus IN (1, 2) GROUP BY pl.ProvNum) w ON w.ProvNum = pv.ProvNum
 WHERE s.ProvNum IS NOT NULL OR w.ProvNum IS NOT NULL
 ORDER BY pv.IsSecondary, pv.ItemOrder, pv.ProvNum`,
-    post: (rows) =>
-      rows.map((r) => {
-        const hourly = round2(Number(r.HourlyGoal || 0));
-        const hours = round2(Number(r.Secs || 0) / 3600);
-        return {
-          ProvNum: Number(r.ProvNum),
-          Provider: r.Provider,
-          IsHygienist: truthy(r.IsHygienist),
-          HourlyGoal: hourly,
-          Hours: hours,
-          Goal: round2(hourly * hours),
-          ScheduledProduction: round2(Number(r.ScheduledProduction || 0)),
-        };
-      }),
+    post: (rows) => rows.map(goalRow),
+  },
+
+  // Issue #76: the month's goal = the daily provider goals added up (Daysheet, Practice Numbers).
+  goals_by_day: {
+    category: "schedule",
+    description:
+      "daysheet_goals for every day from 'from' to 'to' (at most 93 days): one row per day per provider who is scheduled or has scheduled work that day, with Goal (hourly goal x scheduled hours) and ScheduledProduction (scheduled and complete appointments). Add these up for a monthly goal; with production_by_day: produced so far + scheduled for the rest = projected.",
+    params: { from: { type: "date", required: true }, to: { type: "date", required: true } },
+    check: (p) => {
+      if ((Date.parse(p.to) - Date.parse(p.from)) / 86400000 > 92) throw new Error("covers at most 93 days");
+    },
+    columns: ["Date", "ProvNum", "Provider", "IsHygienist", "HourlyGoal", "Hours", "Goal", "ScheduledProduction"],
+    sql: (p) => `SELECT k.D AS Date, pv.ProvNum, pv.Abbr AS Provider, pv.IsSecondary AS IsHygienist, pv.HourlyProdGoalAmt AS HourlyGoal,
+  IFNULL(s.Secs, 0) AS Secs, IFNULL(w.Prod, 0) AS ScheduledProduction
+FROM (SELECT sc.SchedDate AS D, sc.ProvNum FROM schedule sc
+    WHERE sc.SchedDate BETWEEN ${p.from} AND ${p.to} AND sc.SchedType = 1 AND sc.ProvNum > 0 AND sc.StopTime > sc.StartTime
+  UNION
+  SELECT DATE(a.AptDateTime) AS D, pl.ProvNum FROM appointment a
+    JOIN procedurelog pl ON pl.AptNum = a.AptNum AND pl.ProcStatus IN (1, 2)
+    WHERE a.AptDateTime >= ${p.from} AND a.AptDateTime < DATE_ADD(${p.to}, INTERVAL 1 DAY) AND a.AptStatus IN (1, 2)) k
+JOIN provider pv ON pv.ProvNum = k.ProvNum
+LEFT JOIN (SELECT sc.SchedDate AS D, sc.ProvNum, SUM(TIME_TO_SEC(TIMEDIFF(sc.StopTime, sc.StartTime))) AS Secs FROM schedule sc
+  WHERE sc.SchedDate BETWEEN ${p.from} AND ${p.to} AND sc.SchedType = 1 AND sc.ProvNum > 0 AND sc.StopTime > sc.StartTime
+  GROUP BY sc.SchedDate, sc.ProvNum) s ON s.D = k.D AND s.ProvNum = k.ProvNum
+LEFT JOIN (SELECT DATE(a.AptDateTime) AS D, pl.ProvNum, ROUND(SUM(${PROD}), 2) AS Prod FROM appointment a
+  JOIN procedurelog pl ON pl.AptNum = a.AptNum AND pl.ProcStatus IN (1, 2)
+  WHERE a.AptDateTime >= ${p.from} AND a.AptDateTime < DATE_ADD(${p.to}, INTERVAL 1 DAY) AND a.AptStatus IN (1, 2)
+  GROUP BY DATE(a.AptDateTime), pl.ProvNum) w ON w.D = k.D AND w.ProvNum = k.ProvNum
+ORDER BY k.D, pv.IsSecondary, pv.ItemOrder, pv.ProvNum`,
+    post: (rows) => rows.map((r) => ({ Date: dateOnly(r.Date), ...goalRow(r) })),
+  },
+
+  // Issue #79 (Practice Numbers: production per staff hour). Totals only: no names, no per-person hours.
+  staff_hours: {
+    category: "production",
+    description:
+      "Hours worked per day from Open Dental's time clock, 'from' to 'to': clock-in periods that ended at home or at lunch (breaks aren't counted, as on Open Dental's time card), plus each period's adjustment and the day's manual time adjustments. Periods still open are left out. One row per day: Date, Hours, Employees (how many clocked in). Totals only.",
+    params: { from: { type: "date", required: true }, to: { type: "date", required: true } },
+    columns: ["Date", "Hours", "Employees"],
+    sql: (p) => `SELECT t.D AS Date, ROUND(SUM(t.Secs) / 3600, 2) AS Hours, COUNT(DISTINCT t.Emp) AS Employees
+FROM (SELECT DATE(ce.TimeDisplayed1) AS D, ce.EmployeeNum AS Emp,
+    TIMESTAMPDIFF(SECOND, ce.TimeDisplayed1, ce.TimeDisplayed2) + TIME_TO_SEC(IF(ce.AdjustIsOverridden, ce.Adjust, ce.AdjustAuto)) AS Secs
+  FROM clockevent ce
+  WHERE ce.ClockStatus IN (0, 1) AND ce.TimeDisplayed2 > ce.TimeDisplayed1
+    AND ce.TimeDisplayed1 >= ${p.from} AND ce.TimeDisplayed1 < DATE_ADD(${p.to}, INTERVAL 1 DAY)
+  UNION ALL
+  SELECT DATE(ta.TimeEntry), ta.EmployeeNum, TIME_TO_SEC(ta.RegHours) + TIME_TO_SEC(ta.OTimeHours)
+  FROM timeadjust ta
+  WHERE ta.TimeEntry >= ${p.from} AND ta.TimeEntry < DATE_ADD(${p.to}, INTERVAL 1 DAY)) t
+GROUP BY t.D ORDER BY t.D`,
+    post: (rows) => rows.map((r) => ({ Date: dateOnly(r.Date), Hours: round2(Number(r.Hours || 0)), Employees: Number(r.Employees || 0) })),
+  },
+
+  // Issue #75 (Daysheet, Morning huddle): Ryan's block scheduling. Production and filling blocks
+  // are blockouts (Ryan, 2026-12-02: PRODUCTION and FILLS/EXT); hygiene is a hygienist's own time.
+  next_openings: {
+    category: "schedule",
+    description:
+      "The next open times from 'from' (default today; not before now) for 'days' days (default 60, at most 120). production / filling: time inside a blockout of the production_types / filling_types (default PRODUCTION / FILLS/EXT) with no appointment over it, at least block_minutes long (default 30). hygiene: time in a hygienist's scheduled hours in their operatory with no appointment and no blockout, at least hygiene_minutes long (default 60). The first 'count' (default 3) of each kind. No patient data.",
+    params: {
+      from: { type: "date" },
+      days: { type: "int", default: 60 },
+      production_types: { type: "names", default: ["PRODUCTION"] },
+      filling_types: { type: "names", default: ["FILLS/EXT"] },
+      block_minutes: { type: "int", default: 30 },
+      hygiene_minutes: { type: "int", default: 60 },
+      count: { type: "int", default: 3 },
+    },
+    columns: ["Kind", "Date", "Start", "End", "Minutes", "OpNum", "ProvNum"],
+    sql: (p) => {
+      const from = p.from || "CURDATE()";
+      const to = `DATE_ADD(${from}, INTERVAL ${Math.min(Math.max(Number(p.days), 1), 120)} DAY)`;
+      return `SELECT NOW() AS Now_, 'B' AS T, sc.SchedDate AS D, sc.StartTime AS S, sc.StopTime AS E, so.OperatoryNum AS Op, op.ProvDentist AS ProvNum, d.ItemName AS BlockType
+FROM schedule sc
+JOIN scheduleop so ON so.ScheduleNum = sc.ScheduleNum
+JOIN operatory op ON op.OperatoryNum = so.OperatoryNum
+LEFT JOIN definition d ON d.DefNum = sc.BlockoutType
+WHERE sc.SchedType = 2 AND sc.SchedDate >= ${from} AND sc.SchedDate < ${to}
+UNION ALL
+SELECT NOW(), 'A', DATE(a.AptDateTime), TIME(a.AptDateTime), ADDTIME(TIME(a.AptDateTime), SEC_TO_TIME(LENGTH(a.Pattern) * 300)), a.Op, a.ProvNum, ''
+FROM appointment a
+WHERE a.AptStatus IN (1, 2, 4) AND a.AptDateTime >= ${from} AND a.AptDateTime < ${to}
+UNION ALL
+SELECT NOW(), 'H', sc.SchedDate, sc.StartTime, sc.StopTime, COALESCE(so.OperatoryNum, op.OperatoryNum), sc.ProvNum, ''
+FROM schedule sc
+JOIN provider pv ON pv.ProvNum = sc.ProvNum AND pv.IsSecondary = 1
+LEFT JOIN scheduleop so ON so.ScheduleNum = sc.ScheduleNum
+LEFT JOIN operatory op ON so.ScheduleNum IS NULL AND op.ProvHygienist = sc.ProvNum AND op.IsHidden = 0
+WHERE sc.SchedType = 1 AND sc.StopTime > sc.StartTime AND sc.SchedDate >= ${from} AND sc.SchedDate < ${to}`;
+    },
+    post: (rows, raw) => nextOpenings(rows, raw),
   },
 
   unsigned_notes: {
@@ -1087,7 +1364,7 @@ function parseReportParams(name, input = {}, { partial = false } = {}) {
 function rawValue(type, sql) {
   if (type === TYPES.date) return sql.slice(1, -1);
   if (type === TYPES.id || type === TYPES.int || type === TYPES.money) return Number(sql);
-  if (type === TYPES.codes || type === TYPES.code_prefixes) return sql.split(",").map((c) => c.slice(1, -1));
+  if (type === TYPES.codes || type === TYPES.code_prefixes || type === TYPES.names) return sql.split(",").map((c) => c.slice(1, -1));
   if (type === TYPES.ids) return sql.split(",").map(Number);
   return sql;
 }

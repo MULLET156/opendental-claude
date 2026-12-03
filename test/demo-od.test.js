@@ -355,3 +355,25 @@ test("the Daysheet and Practice Numbers keys can run their new reports (#76, #77
   await assert.rejects(num.runReport("plan_status", { patients: [1003] }), (e) => e.status === 403);
   await assert.rejects(ds.runReport("staff_hours", range), (e) => e.status === 403);
 });
+
+test("next_openings (#75): free production, filling and hygiene time, never over an appointment or a blockout", async (t) => {
+  const { gw, demo } = await stack(t);
+  const rows = (await gw.runReport("next_openings", { count: 50 })).rows;
+  const kinds = new Set(rows.map((r) => r.Kind));
+  for (const k of ["production", "filling", "hygiene"]) assert.ok(kinds.has(k), k);
+  const o = demo.demo.office();
+  const m = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  for (const r of rows) {
+    assert.ok(r.Date >= TODAY && r.Minutes >= (r.Kind === "hygiene" ? 60 : 30) && m(r.End) - m(r.Start) === r.Minutes, JSON.stringify(r));
+    for (const a of o.appointment.filter((a) => [1, 2, 4].includes(a.AptStatus) && a.Op === r.OpNum && a.AptDateTime.slice(0, 10) === r.Date)) {
+      const as = m(a.AptDateTime.slice(11)), ae = as + a.Pattern.length * 5;
+      assert.ok(ae <= m(r.Start) || as >= m(r.End), `overlaps appointment ${a.AptNum}: ${JSON.stringify(r)}`);
+    }
+  }
+  // The first of each kind comes first, in date order; count limits each kind.
+  const few = (await gw.runReport("next_openings", {})).rows;
+  for (const k of kinds) assert.ok(few.filter((r) => r.Kind === k).length <= 3);
+  const fillOnly = (await gw.runReport("next_openings", { production_types: ["NONE"], filling_types: ["PRODUCTION"] })).rows;
+  assert.ok(!fillOnly.some((r) => r.Kind === "production") && fillOnly.some((r) => r.Kind === "filling"));
+  await assert.rejects(gw.runReport("next_openings", { production_types: ["PROD'; DROP"] }), /production_types/);
+});

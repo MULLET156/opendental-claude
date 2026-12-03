@@ -76,6 +76,17 @@ const TYPES = {
       return clean.map((c) => `'${c}'`).join(",");
     },
   },
+  // Issue #75: Open Dental definition names, e.g. blockout types ["PRODUCTION","FILLS/EXT"].
+  // Only compared in the post step, never put into SQL.
+  names: {
+    describe: "list of names, e.g. [\"PRODUCTION\",\"FILLS/EXT\"]",
+    parse(v) {
+      const list = (Array.isArray(v) ? v : String(v).split(",")).map((x) => String(x).trim()).filter(Boolean);
+      if (!list.length || list.length > 20) throw new Error("must list 1-20 names");
+      for (const x of list) if (!/^[A-Za-z0-9][A-Za-z0-9 /&+.-]{0,39}$/.test(x)) throw new Error(`"${x}" is not a name (letters, digits, spaces and / & + . -)`);
+      return list.map((x) => `'${x}'`).join(",");
+    },
+  },
   ids: {
     describe: "list of positive whole numbers",
     parse(v) {
@@ -248,6 +259,63 @@ const HYGIENE_RECALL_TYPES = ["Prophy", "Child Prophy", "Perio"].map((t) => `'${
 const REAPPOINT_CODE_LIST = ["D1110", "D1120", "D4346", "D4910"];
 const REAPPOINT_CODES = REAPPOINT_CODE_LIST.map((c) => `'${c}'`).join(",");
 const numbers = (r, keys) => Object.fromEntries(keys.map((k) => [k, Number(r[k] || 0)]));
+
+/**
+ * next_openings (#75): free time inside production/filling blockouts, and in hygienists'
+ * scheduled hours, from rows of blockouts (B), appointments (A) and hygienist hours (H).
+ */
+function nextOpenings(rows, p) {
+  const mins = (t) => {
+    const m = /(\d{1,2}):(\d{2})/.exec(String(t || "").replace(/^.*[ T]/, ""));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  const now = rows.length ? String(rows[0].Now_ || "") : "";
+  const today = now.slice(0, 10);
+  const nowMin = mins(now.slice(11)) ?? 0;
+  const key = (r) => `${dateOnly(r.D)}|${Number(r.Op)}`;
+  const busy = new Map();
+  const blocked = new Map();
+  for (const r of rows) {
+    if (!Number(r.Op)) continue;
+    const s = mins(r.S), e = mins(r.E);
+    if (s === null || e === null || e <= s) continue;
+    if (r.T === "A") busy.set(key(r), [...(busy.get(key(r)) || []), [s, e]]);
+    if (r.T === "B") blocked.set(key(r), [...(blocked.get(key(r)) || []), [s, e]]);
+  }
+  const minus = (pieces, cuts) => {
+    for (const [cs, ce] of cuts) pieces = pieces.flatMap(([ps, pe]) => [...(cs > ps ? [[ps, Math.min(pe, cs)]] : []), ...(ce < pe ? [[Math.max(ps, ce), pe]] : [])]).filter(([a, b]) => b > a);
+    return pieces;
+  };
+  const prod = new Set((p.production_types || []).map((x) => String(x).toUpperCase()));
+  const fill = new Set((p.filling_types || []).map((x) => String(x).toUpperCase()));
+  const out = [];
+  for (const r of rows) {
+    const date = dateOnly(r.D);
+    const op = Number(r.Op);
+    let s = mins(r.S), e = mins(r.E);
+    if (!op || !date || s === null || e === null || e <= s || (today && date < today)) continue;
+    let kind = null, min = Number(p.block_minutes) || 30, cuts = busy.get(key(r)) || [];
+    if (r.T === "B") {
+      const t = String(r.BlockType || "").toUpperCase();
+      kind = prod.has(t) ? "production" : fill.has(t) ? "filling" : null;
+    } else if (r.T === "H") {
+      kind = "hygiene";
+      min = Number(p.hygiene_minutes) || 60;
+      cuts = [...cuts, ...(blocked.get(key(r)) || [])];
+    }
+    if (!kind) continue;
+    if (date === today) s = Math.max(s, Math.ceil(nowMin / 5) * 5);
+    for (const [ps, pe] of minus([[s, e]], cuts)) {
+      if (pe - ps >= min) out.push({ Kind: kind, Date: date, Start: hhmm(ps), End: hhmm(pe), Minutes: pe - ps, OpNum: op, ProvNum: Number(r.ProvNum) || null });
+    }
+  }
+  const order = { production: 0, filling: 1, hygiene: 2 };
+  out.sort((a, b) => order[a.Kind] - order[b.Kind] || a.Date.localeCompare(b.Date) || a.Start.localeCompare(b.Start) || a.OpNum - b.OpNum);
+  const n = Math.min(Math.max(Number(p.count) || 3, 1), 50);
+  const seen = {};
+  return out.filter((x) => (seen[x.Kind] = (seen[x.Kind] || 0) + 1) <= n);
+}
 
 /** One provider's goal row (daysheet_goals, goals_by_day): hourly goal x scheduled hours. */
 function goalRow(r) {
@@ -1145,6 +1213,46 @@ GROUP BY t.D ORDER BY t.D`,
     post: (rows) => rows.map((r) => ({ Date: dateOnly(r.Date), Hours: round2(Number(r.Hours || 0)), Employees: Number(r.Employees || 0) })),
   },
 
+  // Issue #75 (Daysheet, Morning huddle): Ryan's block scheduling. Production and filling blocks
+  // are blockouts (Ryan, 2026-12-02: PRODUCTION and FILLS/EXT); hygiene is a hygienist's own time.
+  next_openings: {
+    category: "schedule",
+    description:
+      "The next open times from 'from' (default today; not before now) for 'days' days (default 60, at most 120). production / filling: time inside a blockout of the production_types / filling_types (default PRODUCTION / FILLS/EXT) with no appointment over it, at least block_minutes long (default 30). hygiene: time in a hygienist's scheduled hours in their operatory with no appointment and no blockout, at least hygiene_minutes long (default 60). The first 'count' (default 3) of each kind. No patient data.",
+    params: {
+      from: { type: "date" },
+      days: { type: "int", default: 60 },
+      production_types: { type: "names", default: ["PRODUCTION"] },
+      filling_types: { type: "names", default: ["FILLS/EXT"] },
+      block_minutes: { type: "int", default: 30 },
+      hygiene_minutes: { type: "int", default: 60 },
+      count: { type: "int", default: 3 },
+    },
+    columns: ["Kind", "Date", "Start", "End", "Minutes", "OpNum", "ProvNum"],
+    sql: (p) => {
+      const from = p.from || "CURDATE()";
+      const to = `DATE_ADD(${from}, INTERVAL ${Math.min(Math.max(Number(p.days), 1), 120)} DAY)`;
+      return `SELECT NOW() AS Now_, 'B' AS T, sc.SchedDate AS D, sc.StartTime AS S, sc.StopTime AS E, so.OperatoryNum AS Op, op.ProvDentist AS ProvNum, d.ItemName AS BlockType
+FROM schedule sc
+JOIN scheduleop so ON so.ScheduleNum = sc.ScheduleNum
+JOIN operatory op ON op.OperatoryNum = so.OperatoryNum
+LEFT JOIN definition d ON d.DefNum = sc.BlockoutType
+WHERE sc.SchedType = 2 AND sc.SchedDate >= ${from} AND sc.SchedDate < ${to}
+UNION ALL
+SELECT NOW(), 'A', DATE(a.AptDateTime), TIME(a.AptDateTime), ADDTIME(TIME(a.AptDateTime), SEC_TO_TIME(LENGTH(a.Pattern) * 300)), a.Op, a.ProvNum, ''
+FROM appointment a
+WHERE a.AptStatus IN (1, 2, 4) AND a.AptDateTime >= ${from} AND a.AptDateTime < ${to}
+UNION ALL
+SELECT NOW(), 'H', sc.SchedDate, sc.StartTime, sc.StopTime, COALESCE(so.OperatoryNum, op.OperatoryNum), sc.ProvNum, ''
+FROM schedule sc
+JOIN provider pv ON pv.ProvNum = sc.ProvNum AND pv.IsSecondary = 1
+LEFT JOIN scheduleop so ON so.ScheduleNum = sc.ScheduleNum
+LEFT JOIN operatory op ON so.ScheduleNum IS NULL AND op.ProvHygienist = sc.ProvNum AND op.IsHidden = 0
+WHERE sc.SchedType = 1 AND sc.StopTime > sc.StartTime AND sc.SchedDate >= ${from} AND sc.SchedDate < ${to}`;
+    },
+    post: (rows, raw) => nextOpenings(rows, raw),
+  },
+
   unsigned_notes: {
     category: "patients",
     description:
@@ -1256,7 +1364,7 @@ function parseReportParams(name, input = {}, { partial = false } = {}) {
 function rawValue(type, sql) {
   if (type === TYPES.date) return sql.slice(1, -1);
   if (type === TYPES.id || type === TYPES.int || type === TYPES.money) return Number(sql);
-  if (type === TYPES.codes || type === TYPES.code_prefixes) return sql.split(",").map((c) => c.slice(1, -1));
+  if (type === TYPES.codes || type === TYPES.code_prefixes || type === TYPES.names) return sql.split(",").map((c) => c.slice(1, -1));
   if (type === TYPES.ids) return sql.split(",").map(Number);
   return sql;
 }

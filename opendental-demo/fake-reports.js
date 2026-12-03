@@ -488,6 +488,33 @@ const FAKES = {
     return [...by.values()].sort(cmp("Date")).map((r) => ({ Date: r.Date, Hours: Math.round((r.S / 3600) * 100) / 100, Employees: r.E.size }));
   },
 
+  // Raw rows like the real SQL; the report's own post step finds the openings (#75).
+  next_openings(o, ix, p, today) {
+    const from = p.from || today;
+    const to = addDays(from, Math.min(Math.max(Number(p.days), 1), 120));
+    const Now_ = `${today} 07:00:00`;
+    const inRange = (d) => d >= from && d < to;
+    const rows = [];
+    const opsOf = (s) => (o.scheduleop || []).filter((x) => x.ScheduleNum === s.ScheduleNum).map((x) => x.OperatoryNum);
+    for (const s of o.schedule || []) {
+      if (!inRange(s.SchedDate)) continue;
+      if (s.SchedType === 2) {
+        const def = (o.definition || []).find((d) => d.DefNum === s.BlockoutType);
+        for (const op of opsOf(s)) rows.push({ Now_, T: "B", D: s.SchedDate, S: s.StartTime, E: s.StopTime, Op: op, ProvNum: (o.operatory.find((x) => x.OperatoryNum === op) || {}).ProvDentist || 0, BlockType: def ? def.ItemName : null });
+      } else if (s.SchedType === 1 && (ix.prov.get(s.ProvNum) || {}).IsSecondary) {
+        const ops = opsOf(s).length ? opsOf(s) : o.operatory.filter((x) => x.ProvHygienist === s.ProvNum && !x.IsHidden).map((x) => x.OperatoryNum);
+        for (const op of ops) rows.push({ Now_, T: "H", D: s.SchedDate, S: s.StartTime, E: s.StopTime, Op: op, ProvNum: s.ProvNum, BlockType: "" });
+      }
+    }
+    for (const a of o.appointment) {
+      if (![1, 2, 4].includes(aptStatus(a)) || !inRange(day(a.AptDateTime))) continue;
+      const start = a.AptDateTime.slice(11, 16).split(":").map(Number);
+      const end = start[0] * 60 + start[1] + a.Pattern.length * 5;
+      rows.push({ Now_, T: "A", D: day(a.AptDateTime), S: a.AptDateTime.slice(11), E: `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}:00`, Op: a.Op, ProvNum: a.ProvNum, BlockType: "" });
+    }
+    return rows;
+  },
+
   unsigned_notes(o, ix, p, today) {
     const from = p.from || addDays(today, -Math.min(Math.max(p.days, 1), 3650));
     const to = p.to || today;

@@ -145,6 +145,9 @@ function buildOffice({ today = localToday(), seed = 7 } = {}) {
     definition: [
       // Category 2: appointment confirmation; 20: treatment plan priorities
       // Category 27: commlog types
+      { DefNum: 485, Category: 25, ItemName: "PRODUCTION", ItemOrder: 0 }, // blockout types (#75), as at TDC
+      { DefNum: 494, Category: 25, ItemName: "FILLS/EXT", ItemOrder: 1 },
+      { DefNum: 258, Category: 25, ItemName: "LUNCH", ItemOrder: 2 },
       { DefNum: 224, Category: 27, ItemName: "ApptRelated", ItemOrder: 0 },
       { DefNum: 225, Category: 27, ItemName: "Insurance", ItemOrder: 1 },
       { DefNum: 226, Category: 27, ItemName: "Financial", ItemOrder: 2 },
@@ -417,6 +420,20 @@ function buildOffice({ today = localToday(), seed = 7 } = {}) {
     add(1, "13:00:00", "17:00:00");
     add(2, "08:00:00", "17:00:00");
     if (weekday(day) !== 5) add(3, "07:00:00", "15:30:00");
+  }
+  // Blockouts (SchedType 2) and the operatories they cover (scheduleop), as Ryan's block
+  // scheduling (#75): a PRODUCTION block in Op 1 most mornings, a FILLS/EXT block in Op 2 on
+  // Tuesdays and Wednesdays, and lunch across the doctor's operatories.
+  o.scheduleop = [];
+  for (const day of scheduleDays) {
+    const block = (type, StartTime, StopTime, ops) => {
+      const ScheduleNum = o.schedule.length + 1;
+      o.schedule.push({ ScheduleNum, SchedDate: day, SchedType: 2, ProvNum: 0, BlockoutType: type, StartTime, StopTime, Status: 0, Note: "" });
+      for (const OperatoryNum of ops) o.scheduleop.push({ ScheduleOpNum: o.scheduleop.length + 1, ScheduleNum, OperatoryNum });
+    };
+    if (weekday(day) !== 5) block(485, "08:00:00", "11:00:00", [1]);
+    if (weekday(day) === 2 || weekday(day) === 3) block(494, "13:00:00", "15:00:00", [2]);
+    block(258, "12:00:00", "13:00:00", [1, 2]);
   }
   let cursor = 0;
   const nextPatient = () => active[cursor++ % active.length];

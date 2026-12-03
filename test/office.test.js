@@ -58,7 +58,7 @@ test("gateway mode: same client interface, through the gateway, key never in err
   assert.equal(p.PatNum, appts[0].PatNum);
   // Not allowed for this module: 403 with the gateway's reason.
   await assert.rejects(od.request("POST", "/procedurelogs", { body: { PatNum: 1001 } }), (e) => e instanceof ODError && e.status === 403 && /may not POST/.test(e.message));
-  await assert.rejects(od.runReport("production_by_provider", { from: TODAY, to: TODAY }), (e) => e.status === 403);
+  await assert.rejects(od.runReport("ar_aging", {}), (e) => e.status === 403);
   await assert.rejects(od.shortQuery("SELECT 1"), (e) => e.status === 403 && /custom SQL/.test(e.message));
   // Not found passes through as 404.
   await assert.rejects(od.request("GET", "/patients/999999"), (e) => e.status === 404);
@@ -486,7 +486,9 @@ test("Practice Numbers (issue #14): its key runs exactly its reports, writes not
     "adjustments_by_provider", "ar_aging", "ar_aging_totals", "collections_by_month", "insurance_payments_by_provider",
     "new_patients", "outstanding_claims", "patient_payments_by_provider", "procedure_counts", "production_by_code",
     "production_by_day", "production_by_month", "production_by_provider", "scheduled_production", "unsent_claims", "writeoffs_by_provider",
-  ]);
+    // #76, #77, #79, #80 (2026-12-02): totals only
+    "daily_wins", "daysheet_goals", "goals_by_day", "reappointment_rate", "recall_totals", "staff_hours",
+  ].sort());
   assert.ok(p.allow.every((a) => a.methods.every((m) => m === "GET")));
   for (const name of p.reports) assert.ok(REPORTS[name].columns, `${name} declares its columns`);
 
@@ -496,7 +498,7 @@ test("Practice Numbers (issue #14): its key runs exactly its reports, writes not
   assert.deepEqual(Object.keys(months[0]), ["Month", "ProvNum", "GrossProduction", "ProcCount"]);
   assert.match(months[0].Month, /^\d{4}-\d{2}$/);
   for (const name of p.reports) {
-    const params = { from: "2026-01-01", to: "2026-11-30", codes: ["D2740"] };
+    const params = name === "goals_by_day" ? { from: "2026-11-01", to: "2026-11-30" } : { from: "2026-01-01", to: "2026-11-30", codes: ["D2740"], date: "2026-11-30" };
     const { rows } = await od.runReport(name, Object.fromEntries(Object.entries(params).filter(([k]) => REPORTS[name].params[k])));
     for (const r of rows) assert.deepEqual(Object.keys(r), REPORTS[name].columns, name);
   }

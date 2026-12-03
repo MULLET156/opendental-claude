@@ -12,10 +12,11 @@ New reports for the Daysheet, Morning huddle and Practice Numbers (Ryan, 2026-12
 - **`staff_hours`** (#79): hours from Open Dental's time clock per day (home and lunch periods plus adjustments, breaks not counted, as on the time card), and how many clocked in. No names, no per-person hours. November at TDC: 501.6 hours over 19 days.
 - **`plan_status`** (#77): for a list of patients, planned treatment not scheduled. Split, as Ryan decided, into *schedule* (planned before their last visit, so presented), *discuss* (planned at or after it) and *declined* (priority Declined). Same procedures as `unscheduled_treatment`.
 - **`daily_wins`** (#77): one day's production, new patients, treatment scheduled that day (on appointments made that day for a later day) and same-day treatment (planned and completed the same day), totals only. 2026-12-01 at TDC: $6,381 produced, 26 procedures ($9,775) scheduled.
+- **`next_openings`** (#75): the next free time in a production block, a filling block and a hygienist's hours. By Ryan's choice, the blocks are blockouts named PRODUCTION and FILLS/EXT (`production_types` / `filling_types` to change them). Production and filling time must be at least `block_minutes` (30); hygiene time must be at least `hygiene_minutes` (60) with no appointment or blockout. The first `count` (3) of each kind, from now, up to 120 days ahead. No patient data. At TDC (checked live): production Mon Dec 7, 8:00–11:00, Op 4; hygiene Tue Dec 8, 9:00–10:00; no filling blocks in the next two weeks.
 - **Gateway keys:**
-  - The Daysheet key may run `goals_by_day`, `production_by_day`, `production_by_provider`, `plan_status` and `daily_wins`.
+  - The Daysheet key may run `goals_by_day`, `production_by_day`, `production_by_provider`, `plan_status`, `daily_wins` and `next_openings`.
   - The Practice Numbers key may run `daysheet_goals`, `goals_by_day`, `staff_hours`, `recall_totals`, `reappointment_rate` and `daily_wins`.
-- **Demo:** an invented time clock for five staff, and appointment creation dates.
+- **Demo:** an invented time clock for five staff, appointment creation dates, and PRODUCTION / FILLS/EXT / LUNCH blockouts with their operatories.
 
 ## 0.34.0 — 2026-12-02
 

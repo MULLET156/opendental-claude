@@ -157,6 +157,12 @@ function createGatewayClient(opts = {}) {
     return { rows: data.rows || [], truncated: !!data.truncated };
   }
 
+  /** Gateway action (#78): POST /v1/actions/<name>, e.g. action("plan_xray", { PatNum, AptNum, code }). */
+  async function action(name, body = {}) {
+    if (typeof name !== "string" || !/^[a-z0-9_]{1,60}$/.test(name)) throw new ODError("Invalid action name.", { code: "bad_input" });
+    return (await call("POST", `/v1/actions/${name}`, { body })).data;
+  }
+
   /** Read-only SQL through POST /v1/query (only works for apps the gateway allows rawSql). */
   async function shortQuery(sql, { limit } = {}) {
     const safe = guardReadOnlySql(sql);
@@ -169,7 +175,7 @@ function createGatewayClient(opts = {}) {
     return (await call("GET", "/health", { auth: false })).data;
   }
 
-  return { mode: "gateway", baseUrl: root, isCloud: false, maxRows, minIntervalMs: 0, request, getAll, runReport, shortQuery, health };
+  return { mode: "gateway", baseUrl: root, isCloud: false, maxRows, minIntervalMs: 0, request, getAll, runReport, shortQuery, action, health };
 }
 
 /**

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.36.1 — 2026-12-02
+
+- **Fix: module keys kept their install-day permissions** (#85, found by the Treatment Finder agent at TDC). A module's key never got the reports or rules added to its preset later. The runner inside an old Docker image even made *new* keys from its own old presets. So at TDC the Finder couldn't use `unscheduled_by_patient` / `unscheduled_totals` and fell back to a list cut at 1,000 rows ("at least $633,118 · 158 patients" instead of $6.5M · 1,590).
+  - Now the gateway brings every automatic module key up to **its own current presets** each time it starts, before reading the config. The update itself restarts it, so a new release reaches every module without a new image or switching modules off and on.
+  - Only the permissions change (allow rules, reports, actions, body limit, patient-name setting, the preset's row limit); the key, on/off and anything else stay. Apps that aren't modules, and hand-made configs, are never touched.
+  - Logged as "module keys: updated permissions for finder" (never a key).
+- **The Finder key reads up to 5,000 rows** (`maxRows` in its preset), so counts like "no future appointment" (6,379 at TDC) aren't cut at 1,000.
+
 ## 0.36.0 — 2026-12-02
 
 - **`od_plan_procedure` can put planned work on an appointment** (`apt_num`, #78). It must be that patient's scheduled appointment, today or later. The procedure then shows on that visit in Open Dental, with the appointment's date, and is read back after saving.

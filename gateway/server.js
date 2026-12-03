@@ -82,6 +82,8 @@ function main() {
 
   let config;
   try {
+    // #85: module keys follow this version's presets (the runner may be an older image's).
+    require("./module-keys").refreshPresetsInFile(configPath, { log: (m) => console.log(`[gateway] ${m}`) });
     config = loadConfig(configPath);
   } catch (e) {
     console.error(e instanceof ConfigError ? `Config problem: ${e.message}` : e);

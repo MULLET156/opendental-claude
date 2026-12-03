@@ -127,6 +127,7 @@ function syncModuleKeys({ configDir, modulesDir, log = () => {}, force = false }
 
   if (result.issued.length || result.revoked.length) {
     cfg.moduleKeys = "auto";
+    refreshPresets(cfg);
     try {
       validateConfig(cfg);
     } catch (e) {
@@ -155,6 +156,56 @@ function syncModuleKeys({ configDir, modulesDir, log = () => {}, force = false }
   return result;
 }
 
+/**
+ * Bring module keys up to their current presets (#85). A module's key used to keep the
+ * permissions it got the day it was made, so reports and rules added to a preset later never
+ * reached it (and the runner in an old Docker image made new keys from its own old presets).
+ * Only for configs whose module keys are made automatically (moduleKeys "auto"), and only apps
+ * named after a module: the allow rules, reports, actions, body limit, patient-name setting and
+ * the preset's row limit follow the preset; the key, "disabled" and anything else are kept.
+ * Changes cfg in place; returns the names it updated.
+ */
+function refreshPresets(cfg) {
+  const updated = [];
+  if (!cfg || cfg.moduleKeys !== "auto" || !Array.isArray(cfg.apps)) return updated;
+  cfg.apps = cfg.apps.map((app) => {
+    const preset = app && MODULE_PRESETS[app.name];
+    if (!preset || !PRESETS[preset] || !app.keyHash) return app;
+    const fresh = presetApp(app.name, preset, app.keyHash);
+    const next = { ...app };
+    for (const k of ["allow", "reports", "actions", "maxBodyBytes", "patientNames", "maxRows"]) {
+      if (fresh[k] !== undefined) next[k] = fresh[k];
+      else if (k !== "maxRows") delete next[k];
+    }
+    if (JSON.stringify(next) !== JSON.stringify(app)) updated.push(app.name);
+    return next;
+  });
+  return updated;
+}
+
+/** refreshPresets on the config file; saves only if something changed and it's still valid. */
+function refreshPresetsInFile(cfgFile, { log = () => {} } = {}) {
+  let cfg;
+  try {
+    cfg = JSON.parse(fs.readFileSync(cfgFile, "utf8").replace(/^\uFEFF/, ""));
+  } catch {
+    return [];
+  }
+  const updated = refreshPresets(cfg);
+  if (!updated.length) return [];
+  try {
+    validateConfig(cfg);
+  } catch (e) {
+    log(`module keys: permissions not updated, the config wouldn't be valid (${e.message})`);
+    return [];
+  }
+  const tmp = `${cfgFile}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2) + "\n");
+  fs.renameSync(tmp, cfgFile);
+  log(`module keys: updated permissions for ${updated.join(", ")}`);
+  return updated;
+}
+
 /** A starting config for a new one-file install: no apps yet (the Dashboard switches them on). */
 function initialConfig({ stage = "live" } = {}) {
   return {
@@ -177,4 +228,4 @@ function ensureConfig(configDir, { stage, log = () => {} } = {}) {
   return true;
 }
 
-module.exports = { syncModuleKeys, readEnabled, initialConfig, ensureConfig, MODULE_PRESETS, NO_OPENDENTAL };
+module.exports = { syncModuleKeys, refreshPresets, refreshPresetsInFile, readEnabled, initialConfig, ensureConfig, MODULE_PRESETS, NO_OPENDENTAL };

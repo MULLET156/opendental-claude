@@ -178,3 +178,45 @@ test("Lab Tracker gets the lab preset; Supply Room and Maintenance Tracker get n
   assert.equal(logs.filter((l) => /no gateway preset/.test(l)).length, 1, "said once, not every 5 seconds");
   assert.ok(!logs.some((l) => /supply|maintenance/.test(l)));
 });
+
+test("module keys follow the current presets (#85): old permissions are brought up to date; keys, switches and other apps are kept", () => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const { refreshPresets, refreshPresetsInFile } = require("../gateway/module-keys");
+  const { PRESETS } = require("../gateway/presets");
+  const { hashKey, validateConfig } = require("../gateway/config");
+  const old = {
+    name: "finder",
+    keyHash: hashKey("odg_test_finder_old_key_000000001"),
+    allow: [{ methods: ["GET"], paths: ["/patients"] }],
+    reports: ["unscheduled_treatment"], // install day: before unscheduled_by_patient/totals
+  };
+  const off = { name: "daysheet", keyHash: hashKey("odg_test_daysheet_key_0000000002"), disabled: true, allow: [], reports: ["daysheet"] };
+  const mine = { name: "my-own-app", keyHash: hashKey("odg_test_own_app_key_0000000003"), allow: [{ methods: ["GET"], paths: ["/patients"] }], reports: [] };
+  const cfg = { moduleKeys: "auto", apps: [old, off, mine] };
+  assert.deepEqual(refreshPresets(cfg).sort(), ["daysheet", "finder"]);
+  const f = cfg.apps[0];
+  assert.ok(f.reports.includes("unscheduled_by_patient") && f.reports.includes("unscheduled_totals"));
+  assert.deepEqual(f.reports, PRESETS.finder.reports);
+  assert.equal(f.keyHash, old.keyHash, "same key");
+  assert.equal(f.maxRows, 5000, "the Finder's row limit");
+  assert.ok(JSON.stringify(f.allow).includes("/commlogs"));
+  assert.equal(cfg.apps[1].disabled, true, "a switched-off module stays off");
+  assert.deepEqual(cfg.apps[2], mine, "apps that aren't modules are never touched");
+  assert.deepEqual(refreshPresets(cfg), [], "nothing more to do");
+  assert.doesNotThrow(() => validateConfig(cfg));
+  // Hand-made configs (no moduleKeys "auto") are left alone.
+  const hand = { apps: [{ ...old }] };
+  assert.deepEqual(refreshPresets(hand), []);
+  // In the file, as the gateway does at start.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mk-"));
+  const file = path.join(dir, "gateway.config.json");
+  fs.writeFileSync(file, JSON.stringify({ moduleKeys: "auto", apps: [old] }));
+  const said = [];
+  assert.deepEqual(refreshPresetsInFile(file, { log: (m) => said.push(m) }), ["finder"]);
+  assert.deepEqual(said, ["module keys: updated permissions for finder"], "logged without keys");
+  assert.ok(JSON.parse(fs.readFileSync(file, "utf8")).apps[0].reports.includes("unscheduled_totals"));
+  assert.deepEqual(refreshPresetsInFile(file), []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

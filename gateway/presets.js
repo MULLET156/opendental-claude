@@ -21,6 +21,7 @@ const PRESETS = {
   },
   finder: {
     description: "Treatment Finder: read-only patient filters and lists; adds call notes as commlogs (never edits or deletes).",
+    maxRows: 5000, // #85: counts like "no future appointment" (6,379 at TDC) mustn't stop at 1,000
     // POST /commlogs: call notes (issue #65, TDC-Office-Plan #248, approved by Ryan 2026-12-01).
     allow: [
       { methods: ["GET"], paths: [...READ_PATIENT, "/appointments", "/providers", "/carriers", "/definitions", "/commlogs"] },
@@ -123,6 +124,7 @@ function presetApp(name, preset, keyHash) {
     allow: p.allow,
     reports: p.reports,
     ...(p.maxBodyBytes ? { maxBodyBytes: p.maxBodyBytes } : {}),
+    ...(p.maxRows ? { maxRows: p.maxRows } : {}),
     ...(p.patientNames ? { patientNames: p.patientNames } : {}),
   };
 }

@@ -16,6 +16,7 @@
  *  - Treatment-plan changes are checked against the named patient.
  */
 
+const { upcomingAppointment } = require("./appointment-plan");
 const { ODError, listAll, redact, checkDate, recordId } = require("./odclient");
 
 const READ = { readOnlyHint: true, openWorldHint: true };
@@ -561,6 +562,7 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
           prov_num: int("Provider ProvNum. Default: the patient's provider."),
           note: str("Optional procedure note (saved unsigned)."),
           treat_plan_num: int("Optional: also add it to this treatment plan."),
+          apt_num: int("Optional: put it on this patient's scheduled appointment (today or later), so it shows on that visit."),
         },
         ["pat_num", "proc_code"]
       ),
@@ -580,6 +582,12 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
         if (priNum) body.Priority = priNum;
         if (dxNum) body.Dx = dxNum;
         if (a.prov_num != null) body.ProvNum = recordId("prov_num", a.prov_num);
+        if (a.apt_num != null) {
+          // #78: the patient's own scheduled appointment, today or later (checked before saving).
+          const appt = await upcomingAppointment(od, recordId("apt_num", a.apt_num), patNum, today());
+          body.AptNum = Number(appt.AptNum || a.apt_num);
+          body.ProcDate = String(appt.AptDateTime).slice(0, 10);
+        }
         const planNum = recordId("treat_plan_num", a.treat_plan_num, { required: false });
         let plan;
         if (planNum) {

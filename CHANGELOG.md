@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.36.0 — 2026-12-02
+
+- **`od_plan_procedure` can put planned work on an appointment** (`apt_num`, #78). It must be that patient's scheduled appointment, today or later. The procedure then shows on that visit in Open Dental, with the appointment's date, and is read back after saving.
+- **`core/appointment-plan.js`**: the shared checks for this, and `planXray()` for the Daysheet's coming *Plan BWX/FMX* button (TDC-Office-Plan #285, approved by Ryan). Only the office's x-ray codes (default D0272, D0274, D0210); no second one if that code is already planned; the hygienist on the visit as provider. The gateway action that uses it comes next, after a live test on 8133.
+
 ## 0.35.0 — 2026-12-02
 
 New reports for the Daysheet, Morning huddle and Practice Numbers (Ryan, 2026-12-02). Each has a demo answer and was checked on TDC's Open Dental (after hours, totals only).

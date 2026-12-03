@@ -42,7 +42,7 @@ async function stack(t, { dataDir = null, today = TODAY } = {}) {
   return { demo, od, gw, close };
 }
 
-const SAMPLE = { from: "2026-01-01", to: "2026-11-30", codes: ["D2740", "D2391"], since: "2026-01-01", date: TODAY, patplans: [80001, 80002], plans: [1, 2] };
+const SAMPLE = { from: "2026-01-01", to: "2026-11-30", codes: ["D2740", "D2391"], since: "2026-01-01", date: TODAY, patplans: [80001, 80002], plans: [1, 2], patients: [1003, 1004, 1005] };
 
 test("demo Open Dental: identifies itself, any keys work, no keys don't; plain SQL is refused", async (t) => {
   const { demo, od, gw } = await stack(t);
@@ -68,7 +68,7 @@ test("demo Open Dental: every report in core/reports.js answers through the real
   for (const [name, def] of Object.entries(REPORTS)) {
     const input = {};
     for (const [k, s] of Object.entries(def.params)) if (s.required) input[k] = k === "patient" ? 1003 : SAMPLE[k];
-    if (def.check) def.params.date ? (input.date = TODAY) : (input.plans = [1, 2, 3]);
+    if (def.check) def.params.date ? (input.date = TODAY) : def.params.plans ? (input.plans = [1, 2, 3]) : Object.assign(input, { from: "2026-11-01", to: "2026-11-30" });
     const { rows } = await gw.runReport(name, input);
     assert.ok(Array.isArray(rows), name);
     if (def.columns) for (const row of rows) assert.deepEqual(Object.keys(row), (def.columnsFor && def.columnsFor(input)) || def.columns, name);
@@ -284,4 +284,74 @@ test("unscheduled reports (#73): code_prefixes keeps only those codes, in SQL an
   for (const bad of [["D2%"], ["D2' OR 1=1"], ["2"], ["D12345"], []]) {
     await assert.rejects(gw.runReport("unscheduled_by_patient", { code_prefixes: bad }), (e) => /code_prefixes/.test(e.message), JSON.stringify(bad));
   }
+});
+
+test("goals_by_day (#76) adds up to daysheet_goals for each day; at most 93 days", async (t) => {
+  const { gw } = await stack(t);
+  const from = "2026-11-23", to = "2026-12-04";
+  const rows = (await gw.runReport("goals_by_day", { from, to })).rows;
+  assert.ok(rows.length > 0);
+  for (const d of [...new Set(rows.map((r) => r.Date))]) {
+    const one = (await gw.runReport("daysheet_goals", { date: d })).rows;
+    assert.deepEqual(rows.filter((r) => r.Date === d).map(({ Date, ...r }) => r), one, d);
+  }
+  await assert.rejects(gw.runReport("goals_by_day", { from: "2026-01-01", to: "2026-06-30" }), /93 days/);
+});
+
+test("recall_totals and reappointment_rate (#80): counts only, and they add up", async (t) => {
+  const { gw } = await stack(t);
+  const r = (await gw.runReport("recall_totals", {})).rows[0];
+  assert.deepEqual(Object.keys(r), ["AsOf", "PatientsWithRecall", "DueOrOverdue", "DueWithAppointment", "DueWithoutAppointment", "OverdueOver6Months", "WithFutureAppointment"]);
+  assert.ok(r.PatientsWithRecall > 0 && r.DueOrOverdue > 0);
+  assert.equal(r.DueWithAppointment + r.DueWithoutAppointment, r.DueOrOverdue);
+  assert.ok(r.OverdueOver6Months <= r.DueOrOverdue);
+  const everyone = (await gw.runReport("recall_totals", { seen_within_months: 0 })).rows[0];
+  assert.ok(everyone.PatientsWithRecall >= r.PatientsWithRecall);
+  const re = (await gw.runReport("reappointment_rate", { from: "2026-06-01", to: "2026-11-30" })).rows[0];
+  assert.ok(re.HygieneVisits > 0 && re.Reappointed > 0 && re.Reappointed < re.HygieneVisits, JSON.stringify(re));
+  assert.equal(re.ReappointmentRate, Math.round((re.Reappointed / re.HygieneVisits) * 1000) / 10);
+});
+
+test("staff_hours (#79): one row per day with hours and how many clocked in, never names", async (t) => {
+  const { gw } = await stack(t);
+  const rows = (await gw.runReport("staff_hours", { from: "2026-11-01", to: "2026-11-30" })).rows;
+  assert.ok(rows.length >= 12);
+  for (const r of rows) {
+    assert.deepEqual(Object.keys(r), ["Date", "Hours", "Employees"]);
+    assert.ok(r.Employees >= 1 && r.Employees <= 5 && r.Hours > 0 && r.Hours <= r.Employees * 10, JSON.stringify(r));
+  }
+  assert.ok(!JSON.stringify(rows).includes("fake"), "no names");
+});
+
+test("plan_status and daily_wins (#77): discuss / schedule / declined by date, and a day's totals", async (t) => {
+  const { gw } = await stack(t);
+  const all = (await gw.runReport("unscheduled_by_patient", {})).rows.slice(0, 40).map((r) => r.PatNum);
+  const rows = (await gw.runReport("plan_status", { patients: all })).rows;
+  assert.ok(rows.length >= all.length);
+  assert.ok(rows.every((r) => ["discuss", "schedule", "declined"].includes(r.Status)));
+  assert.ok(rows.some((r) => r.Status === "schedule") && rows.some((r) => r.Status === "discuss"));
+  for (const r of rows.filter((x) => x.Status === "schedule")) assert.ok(r.LastVisit && r.OldestDateTP < r.LastVisit);
+  // Same procedures as unscheduled_by_patient, just split.
+  const byPat = (await gw.runReport("unscheduled_by_patient", { patients: all })).rows;
+  for (const p of byPat) assert.equal(rows.filter((r) => r.PatNum === p.PatNum).reduce((a, r) => a + r.Procedures, 0), p.Procedures);
+  await assert.rejects(gw.runReport("plan_status", {}), /patients/);
+  const day = (await gw.runReport("production_by_day", { from: "2026-11-01", to: "2026-11-30" })).rows.find((r) => r.GrossProduction > 0).ProcDate;
+  const w = (await gw.runReport("daily_wins", { date: day })).rows[0];
+  assert.equal(w.Production, (await gw.runReport("production_by_day", { from: day, to: day })).rows[0].GrossProduction);
+  assert.ok(w.ScheduledProcedures >= 0 && w.SameDayProcedures >= 0 && w.NewPatients >= 0);
+});
+
+test("the Daysheet and Practice Numbers keys can run their new reports (#76, #77, #79, #80); nothing more", async (t) => {
+  const { startDemoStack, TEST_KEYS } = require("../opendental-demo/stack");
+  const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
+  t.after(() => s.close());
+  const ds = createGatewayClient({ url: s.url, key: TEST_KEYS.daysheet });
+  const num = createGatewayClient({ url: s.url, key: TEST_KEYS.numbers });
+  const range = { from: "2026-11-01", to: "2026-11-30" };
+  assert.ok((await ds.runReport("goals_by_day", range)).rows.length);
+  assert.ok((await ds.runReport("daily_wins", { date: "2026-11-30" })).rows.length);
+  assert.ok(Array.isArray((await ds.runReport("plan_status", { patients: [1003] })).rows));
+  for (const [n, p] of [["goals_by_day", range], ["staff_hours", range], ["recall_totals", {}], ["reappointment_rate", range]]) assert.ok((await num.runReport(n, p)).rows.length, n);
+  await assert.rejects(num.runReport("plan_status", { patients: [1003] }), (e) => e.status === 403);
+  await assert.rejects(ds.runReport("staff_hours", range), (e) => e.status === 403);
 });

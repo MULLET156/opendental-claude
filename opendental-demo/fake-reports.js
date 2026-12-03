@@ -101,6 +101,47 @@ const FAKES = {
   },
 
   // Issue #66: one row per patient, and totals, from the same procedures as unscheduled_treatment.
+  plan_status(o, ix, p, today) {
+    const all = FAKES.unscheduled_treatment(o, ix, { ...p, limit: 1e9 }, today);
+    const last = new Map();
+    for (const pl of o.procedurelog) if (pl.ProcStatus === 2 && pl.ProcDate < today && (!last.has(pl.PatNum) || pl.ProcDate > last.get(pl.PatNum))) last.set(pl.PatNum, pl.ProcDate);
+    const m = new Map();
+    for (const r of all) {
+      const lv = last.get(r.PatNum) || null;
+      const status = r.Priority === "Declined" ? "declined" : lv && r.DateTP < lv ? "schedule" : "discuss";
+      const k = `${r.PatNum}|${status}`;
+      const v = m.get(k) || { PatNum: r.PatNum, Status: status, Procedures: 0, Total: 0, codes: new Set(), OldestDateTP: r.DateTP, LastVisit: lv };
+      v.Procedures++;
+      v.Total = Math.round((v.Total + r.Fee) * 100) / 100;
+      v.codes.add(r.ProcCode);
+      if (r.DateTP < v.OldestDateTP) v.OldestDateTP = r.DateTP;
+      m.set(k, v);
+    }
+    const order = { discuss: 0, schedule: 1, declined: 2 };
+    return [...m.values()]
+      .sort((a, b) => a.PatNum - b.PatNum || order[a.Status] - order[b.Status])
+      .map(({ codes, ...v }) => ({ ...v, Codes: [...codes].sort().join(",") }));
+  },
+
+  daily_wins(o, ix, p) {
+    const hyg = new Set(p.hygiene_codes || []);
+    const code = (pl) => ix.code.get(pl.CodeNum).ProcCode;
+    const r2 = (v) => Math.round(v * 100) / 100;
+    const done = o.procedurelog.filter((pl) => pl.ProcStatus === 2 && pl.ProcDate === p.date);
+    const made = new Set(o.appointment.filter((a) => a.SecDateTEntry && day(a.SecDateTEntry) === p.date && day(a.AptDateTime) > p.date && [1, 2].includes(aptStatus(a))).map((a) => a.AptNum));
+    const sched = o.procedurelog.filter((pl) => made.has(pl.AptNum) && [1, 2].includes(pl.ProcStatus) && !hyg.has(code(pl)));
+    const same = done.filter((pl) => pl.DateTP === p.date && !hyg.has(code(pl)));
+    return [{
+      Date: p.date,
+      Production: r2(done.reduce((a, pl) => a + fee(pl), 0)),
+      NewPatients: o.patient.filter((pt) => pt.DateFirstVisit === p.date && [0, 2].includes(pt.PatStatus)).length,
+      ScheduledProcedures: sched.length,
+      ScheduledAmount: r2(sched.reduce((a, pl) => a + fee(pl), 0)),
+      SameDayProcedures: same.length,
+      SameDayAmount: r2(same.reduce((a, pl) => a + fee(pl), 0)),
+    }];
+  },
+
   unscheduled_by_patient(o, ix, p, today) {
     const all = FAKES.unscheduled_treatment(o, ix, { ...p, limit: 1e9 }, today);
     const m = new Map();
@@ -418,6 +459,35 @@ const FAKES = {
       .map((pv) => ({ ProvNum: pv.ProvNum, Provider: pv.Abbr, IsHygienist: pv.IsSecondary, HourlyGoal: pv.HourlyProdGoalAmt || 0, Secs: secs.get(pv.ProvNum) || 0, ScheduledProduction: Math.round((prod.get(pv.ProvNum) || 0) * 100) / 100 }));
   },
 
+  goals_by_day(o, ix, p) {
+    const out = [];
+    for (let d = p.from; d <= p.to; d = addDays(d, 1)) for (const r of FAKES.daysheet_goals(o, ix, { date: d })) out.push({ Date: d, ...r });
+    return out;
+  },
+
+  staff_hours(o, ix, p) {
+    const secs = (t) => {
+      const neg = String(t).startsWith("-");
+      const v = String(t).replace("-", "").split(":").reduce((a, x) => a * 60 + Number(x), 0);
+      return neg ? -v : v;
+    };
+    const by = new Map();
+    const add = (d, emp, s) => {
+      if (d < p.from || d > p.to) return;
+      const r = by.get(d) || { Date: d, S: 0, E: new Set() };
+      r.S += s;
+      r.E.add(emp);
+      by.set(d, r);
+    };
+    for (const e of o.clockevent || []) {
+      if (![0, 1].includes(e.ClockStatus) || !(e.TimeDisplayed2 > e.TimeDisplayed1)) continue;
+      const span = (Date.parse(e.TimeDisplayed2.replace(" ", "T") + "Z") - Date.parse(e.TimeDisplayed1.replace(" ", "T") + "Z")) / 1000;
+      add(day(e.TimeDisplayed1), e.EmployeeNum, span + secs(e.AdjustIsOverridden ? e.Adjust : e.AdjustAuto));
+    }
+    for (const t of o.timeadjust || []) add(day(t.TimeEntry), t.EmployeeNum, secs(t.RegHours) + secs(t.OTimeHours));
+    return [...by.values()].sort(cmp("Date")).map((r) => ({ Date: r.Date, Hours: Math.round((r.S / 3600) * 100) / 100, Employees: r.E.size }));
+  },
+
   unsigned_notes(o, ix, p, today) {
     const from = p.from || addDays(today, -Math.min(Math.max(p.days, 1), 3650));
     const to = p.to || today;
@@ -676,6 +746,46 @@ Object.assign(FAKES, {
       })
       .sort(cmp("DateDue"))
       .slice(0, Math.min(Math.max(p.limit, 1), 5000));
+  },
+
+  recall_totals(o, ix, p, today) {
+    const types = new Set((o.recalltype || []).filter((t) => ["Prophy", "Child Prophy", "Perio"].includes(t.Description)).map((t) => t.RecallTypeNum));
+    const due = new Map();
+    for (const r of o.recall || []) {
+      if (!types.has(r.RecallTypeNum) || r.IsDisabled || !realDate(r.DateDue) || (ix.pat.get(r.PatNum) || {}).PatStatus !== 0) continue;
+      if (!due.has(r.PatNum) || r.DateDue < due.get(r.PatNum)) due.set(r.PatNum, r.DateDue);
+    }
+    const booked = new Set(o.appointment.filter((a) => aptStatus(a) === 1 && day(a.AptDateTime) >= today).map((a) => a.PatNum));
+    const months = Math.min(Number(p.seen_within_months), 240);
+    if (months > 0) {
+      const since = addMonths(today, -months);
+      const seen = new Set(o.procedurelog.filter((pl) => pl.ProcStatus === 2 && pl.ProcDate >= since).map((pl) => pl.PatNum));
+      for (const pat of [...due.keys()]) if (!seen.has(pat)) due.delete(pat);
+    }
+    const six = addMonths(today, -6);
+    const t = { AsOf: today, PatientsWithRecall: 0, DueOrOverdue: 0, DueWithAppointment: 0, DueWithoutAppointment: 0, OverdueOver6Months: 0, WithFutureAppointment: 0 };
+    for (const [pat, d] of due) {
+      const b = booked.has(pat);
+      t.PatientsWithRecall++;
+      if (b) t.WithFutureAppointment++;
+      if (d <= today) (t.DueOrOverdue++, b ? t.DueWithAppointment++ : t.DueWithoutAppointment++);
+      if (d < six) t.OverdueOver6Months++;
+    }
+    return [t];
+  },
+
+  reappointment_rate(o, ix, p) {
+    const codes = new Set(["D1110", "D1120", "D4346", "D4910"]);
+    const isHyg = (pl) => codes.has((ix.code.get(pl.CodeNum) || {}).ProcCode);
+    const visits = new Set(o.procedurelog.filter((pl) => pl.ProcStatus === 2 && isHyg(pl) && pl.ProcDate >= p.from && pl.ProcDate <= p.to).map((pl) => `${pl.PatNum}|${pl.ProcDate}`));
+    const hygAppts = new Set(o.procedurelog.filter((pl) => pl.AptNum && isHyg(pl)).map((pl) => pl.AptNum));
+    let back = 0;
+    for (const v of visits) {
+      const [pat, d] = v.split("|");
+      const made = (a) => day(a.SecDateTEntry || a.AptDateTime) <= d || !a.SecDateTEntry; // the demo has no creation date: any later visit counts
+      if (o.appointment.some((a) => a.PatNum === Number(pat) && [1, 2, 3, 5].includes(aptStatus(a)) && day(a.AptDateTime) > d && hygAppts.has(a.AptNum) && made(a))) back++;
+    }
+    return [{ FromDate: p.from, ToDate: p.to, HygieneVisits: visits.size, Reappointed: back }];
   },
 
   patient_recall(o, ix, p) {

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.35.0 — 2026-12-02
+
+New reports for the Daysheet, Morning huddle and Practice Numbers (Ryan, 2026-12-02). Each has a demo answer and was checked on TDC's Open Dental (after hours, totals only).
+
+- **`goals_by_day`** (#76): `daysheet_goals` for every day from `from` to `to` (up to 93 days). Add the days up for the month's goal; with `production_by_day` that gives produced + scheduled = projected. November at TDC: goal $101,268, scheduled $126,988.
+- **`recall_totals`** and **`reappointment_rate`** (#80), counts only.
+  - Hygiene recall (Prophy, Child Prophy, Perio): patients with a recall, due or overdue, booked, and overdue more than 6 months.
+  - By default only patients seen in the last 18 months (`seen_within_months`, 0 = everyone). Without it, thousands of long-gone patients made the numbers meaningless: 3,845 vs 930 at TDC.
+  - Reappointment: hygiene visits, and how many left with the next one booked. TDC, Jun–Nov: 651 of 701 (92.9%).
+- **`staff_hours`** (#79): hours from Open Dental's time clock per day (home and lunch periods plus adjustments, breaks not counted, as on the time card), and how many clocked in. No names, no per-person hours. November at TDC: 501.6 hours over 19 days.
+- **`plan_status`** (#77): for a list of patients, planned treatment not scheduled. Split, as Ryan decided, into *schedule* (planned before their last visit, so presented), *discuss* (planned at or after it) and *declined* (priority Declined). Same procedures as `unscheduled_treatment`.
+- **`daily_wins`** (#77): one day's production, new patients, treatment scheduled that day (on appointments made that day for a later day) and same-day treatment (planned and completed the same day), totals only. 2026-12-01 at TDC: $6,381 produced, 26 procedures ($9,775) scheduled.
+- **Gateway keys:**
+  - The Daysheet key may run `goals_by_day`, `production_by_day`, `production_by_provider`, `plan_status` and `daily_wins`.
+  - The Practice Numbers key may run `daysheet_goals`, `goals_by_day`, `staff_hours`, `recall_totals`, `reappointment_rate` and `daily_wins`.
+- **Demo:** an invented time clock for five staff, and appointment creation dates.
+
 ## 0.34.0 — 2026-12-02
 
 - **Unscheduled treatment by category, in the database** (Report request #73, from the Treatment Finder). `unscheduled_treatment`, `unscheduled_by_patient` and `unscheduled_totals` take an optional **`code_prefixes`**, the start of procedure codes, e.g. `["D2"]` for restorative or `["D60","D61"]` for implants. Only those procedures count, so totals, procedure counts, codes and `min_total` apply to just that category. Each entry must be a letter and up to 3 digits; anything else is refused. The demo Open Dental answers it too. The Finder's Category filter can now get one row per patient instead of reading every planned procedure.

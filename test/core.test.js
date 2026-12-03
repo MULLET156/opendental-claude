@@ -126,11 +126,11 @@ test("client: paces cloud-style requests", async () => {
 });
 
 test("reports: every report builds valid read-only SQL", () => {
-  const sample = { from: "2026-01-01", to: "2026-01-31", codes: ["D2740", "D2950"], patient: 5, since: "2026-11-15", date: "2026-11-16", patplans: [1, 2], plans: [1, 2] };
+  const sample = { from: "2026-01-01", to: "2026-01-31", codes: ["D2740", "D2950"], patient: 5, since: "2026-11-15", date: "2026-11-16", patplans: [1, 2], plans: [1, 2], patients: [5, 6] };
   for (const [name, def] of Object.entries(REPORTS)) {
     const params = {};
     for (const [k, s] of Object.entries(def.params)) if (s.required) params[k] = sample[k];
-    if (def.check) def.params.patients ? (params.patients = [1, 2]) : (params.plans = [1, 2]);
+    if (def.check) def.params.patients ? (params.patients = [1, 2]) : def.params.plans ? (params.plans = [1, 2]) : null;
     const sql = buildReport(name, params);
     assert.doesNotThrow(() => guardReadOnlySql(sql), name);
     // Every report carries its label (issue #42) right after SELECT, with its checked parameters.
@@ -180,12 +180,12 @@ test("pacing follows the Open Dental plan for the cloud, none for local", () => 
 });
 
 test("reports: every declared column is selected by the SQL (or made by its post step)", () => {
-  const sample = { from: "2026-01-01", to: "2026-01-31", codes: ["D2740"], patient: 5, since: "2026-11-15", date: "2026-11-16", patplans: [1, 2], plans: [1, 2] };
+  const sample = { from: "2026-01-01", to: "2026-01-31", codes: ["D2740"], patient: 5, since: "2026-11-15", date: "2026-11-16", patplans: [1, 2], plans: [1, 2], patients: [5, 6] };
   for (const [name, def] of Object.entries(REPORTS)) {
     if (!def.columns || def.columnsFor) continue;
     const params = {};
     for (const [k, s] of Object.entries(def.params)) if (s.required) params[k] = sample[k];
-    if (def.check) def.params.patients ? (params.patients = [1, 2]) : def.params.date ? (params.date = "2026-11-16") : (params.plans = [1]);
+    if (def.check) def.params.patients ? (params.patients = [1, 2]) : def.params.date ? (params.date = "2026-11-16") : def.params.plans ? (params.plans = [1]) : null;
     const sql = buildReport(name, params);
     const madeByPost = { insurance_remaining: ["Remaining", "IsEstimate"], insurance_coverage: ["Remaining", "IsEstimate"] }[name] || [];
     if (def.post && !Object.keys(madeByPost).length && name !== "insurance_remaining") continue; // post steps may build columns; checked by their own tests

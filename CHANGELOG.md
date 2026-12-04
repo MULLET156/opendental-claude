@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.36.4 — 2026-12-03
+
+- **The connector's update status explains itself.** On Ryan's computer, the connector said "up to date" for a day while newer versions were out, and nothing showed why. `od_connection_check` now shows:
+  - what was compared ("up to date (GitHub's latest is 0.36.4; this computer has 0.36.4)");
+  - `latest_on_github`, `current_update`, and `skipped_as_broken` (versions that failed a test start here);
+  - `state_problem` when the saved update state couldn't be read or saved (before, it silently started over).
+
 ## 0.36.3 — 2026-12-03
 
 Four reports for Practice Numbers (#82, Ryan: "let's do them"). Each has a demo answer and was checked on TDC's Open Dental after hours. The Practice Numbers key may run them.

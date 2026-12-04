@@ -211,3 +211,25 @@ test("a damaged update state is reported in the status, not silently ignored", (
   assert.match(u.status().state_problem, /couldn't read the update state/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("a saved version this computer can't run is forgotten, so the check still finds the update (Ryan's computer, 2026-12-02)", async (t) => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const { createSelfUpdater } = require("../extension/server/self-update");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "su-stale-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // "current" 0.36.0 is saved, but its folder is gone; the installed copy is 0.33.0.
+  fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ current: "0.36.0", staged: "0.35.0", bad: [] }));
+  const rel = { tag_name: "v0.36.5", prerelease: false, draft: false, assets: [] };
+  const fetch = async () => ({ ok: true, json: async () => rel });
+  const u = createSelfUpdater({ installedVersion: "0.33.0", bakedDir: dir, updateDir: dir, fetchImpl: fetch });
+  // Before choose() runs, the check must not count the missing 0.36.0.
+  const st = await u.check();
+  assert.match(st.last_result, /v0\.36\.5 has no connector download yet/, "it tried to get 0.36.5 instead of saying up to date");
+  const pick = u.choose();
+  assert.equal(pick.version, "0.33.0", "runs the installed copy");
+  const s = u.readState();
+  assert.equal(s.current, null, "stale current forgotten");
+  assert.equal(s.staged, null, "stale staged forgotten");
+});

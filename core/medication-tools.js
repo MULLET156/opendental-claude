@@ -97,11 +97,19 @@ function buildMedicationTools(od, { allowChartChanges = false } = {}) {
   // Open Dental's /medications list leaves out RxCui, so every entry read as 0 (seen at TDC:
   // codes set in Open Dental showed 0 here). Fill it from the medication table when a
   // read-only query is possible; otherwise report it as unknown (null), never as 0.
-  async function rxCuis() {
+  // A query answers at most a few hundred rows here, so ask for the codes 400 entries at a time
+  // (a single query left the newer entries without a code).
+  async function rxCuis(nums) {
     if (typeof od.shortQuery !== "function") return null;
+    const ids = [...new Set(nums.map(Number).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
+    const codes = new Map();
     try {
-      const { rows } = await od.shortQuery("SELECT MedicationNum, RxCui FROM medication", { limit: 100000 });
-      return new Map(rows.map((r) => [Number(r.MedicationNum), Number(r.RxCui) || 0]));
+      for (let i = 0; i < ids.length; i += 400) {
+        const chunk = ids.slice(i, i + 400);
+        const { rows } = await od.shortQuery(`SELECT MedicationNum, RxCui FROM medication WHERE MedicationNum IN (${chunk.join(",")})`, { limit: 500 });
+        for (const r of rows) codes.set(Number(r.MedicationNum), Number(r.RxCui) || 0);
+      }
+      return codes;
     } catch {
       return null;
     }
@@ -109,10 +117,10 @@ function buildMedicationTools(od, { allowChartChanges = false } = {}) {
   async function medIndex() {
     const rows = await allMeds();
     if (rows.some((m) => m.RxCui === undefined || m.RxCui === null || Number(m.RxCui) === 0)) {
-      const codes = await rxCuis();
+      const codes = await rxCuis(rows.map((m) => m.MedicationNum));
       for (const m of rows) {
         if (codes && codes.has(Number(m.MedicationNum))) m.RxCui = codes.get(Number(m.MedicationNum));
-        else if (!codes) m.RxCui = null; // couldn't look it up: unknown, not 0
+        else m.RxCui = null; // couldn't look it up: unknown, not 0
       }
     }
     return { rows, byNum: new Map(rows.map((m) => [Number(m.MedicationNum), m])) };

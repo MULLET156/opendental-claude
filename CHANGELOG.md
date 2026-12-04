@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.1 — 2026-12-04
+
+- **Fix: RxCui for every medication.** 0.36.5 read the codes with one query, and a query answers at most 500 rows on this connection, so newer entries (e.g. Lipitor at TDC) showed `null`. The codes are now read 400 entries at a time. Found in the live test after the 0.36.5 update.
+
 ## 0.37.0 — 2026-12-02
 
 - **Gateway action `plan_xray`** (#78, TDC-Office-Plan #285, approved by Ryan). It is the Dental Daysheet's only write: `POST /v1/actions/plan_xray {"PatNum", "AptNum", "code"}` plans one x-ray on that patient's upcoming scheduled appointment, as treatment planned, so it shows on the visit.

@@ -153,3 +153,17 @@ test("create: tool text asks for plain names, no parentheses", async (t) => {
   assert.match(tools.od_create_medication.description, /'Lipitor'/);
   assert.doesNotMatch(tools.od_create_medication.description, /Generic \(Brand\)/);
 });
+
+test("RxCui: every entry gets its code, even past the rows one query answers", async (t) => {
+  const { run, od } = await setup(t, { allowChartChanges: false });
+  od.state.rxcuis = { 12: 153165 };
+  for (let i = 0; i < 900; i++) {
+    const n = 5000 + i;
+    od.state.medications.push({ MedicationNum: n, MedName: "Test med " + i, GenericNum: n, Notes: "", RxCui: 0, IsHidden: "false" });
+    od.state.rxcuis[n] = 700000 + i;
+  }
+  const last = await run("od_list_medications", { query: "Test med 899" });
+  assert.equal(last.results.find((m) => m.MedicationNum === 5899).RxCui, 700899);
+  const lipitor = await run("od_list_medications", { query: "lipitor" });
+  assert.equal(lipitor.results.find((m) => m.MedicationNum === 12).RxCui, 153165);
+});

@@ -29,6 +29,8 @@ const ERROR_STATUS = {
   auth: 401,
   forbidden: 403,
   not_found: 404,
+  busy: 503,
+  cancelled: 499,
   not_implemented: 501,
   too_large: 413,
   rate_limited: 429,
@@ -67,7 +69,17 @@ function initialsOnly(x, depth = 0) {
   return out;
 }
 
-function createGateway({ config, od, version = "dev", fake = false, stage, detect = null, now = () => Date.now() }) {
+/** The gateway's client (with any wrappers), its requests tied to `signal` (#88). */
+function withSignal(od, signal) {
+  const add = (o) => ({ ...(o || {}), signal });
+  const w = { ...od };
+  if (typeof od.request === "function") w.request = (m, p, o) => od.request(m, p, add(o));
+  if (typeof od.getAll === "function") w.getAll = (p, params, o) => od.getAll(p, params, add(o));
+  if (typeof od.shortQuery === "function") w.shortQuery = (sql, o) => od.shortQuery(sql, add(o));
+  return w;
+}
+
+function createGateway({ config, od: baseOd, version = "dev", fake = false, stage, detect = null, now = () => Date.now() }) {
   const gatewayStage = stage || config.stage || "live";
   const buckets = new Map(); // app name -> { tokens, updated }
   const redactors = new Map(
@@ -222,6 +234,8 @@ function createGateway({ config, od, version = "dev", fake = false, stage, detec
 
   // ---------------------------------------------------------------- routes
   async function route(req, app, url, body, ctx) {
+    // Every Open Dental request of this call ends if the module stops waiting (#88).
+    const od = ctx.od || baseOd;
     const method = req.method;
     const p = url.pathname.replace(/\/+$/, "") || "/";
     const redact = redactors.get(app.name);
@@ -345,7 +359,10 @@ function createGateway({ config, od, version = "dev", fake = false, stage, detec
       // Nothing here is sensitive; no Open Dental call.
       const opendental = fake ? "demo" : detect ? detect() : "not-set";
       const st = opendental === "demo" ? "design" : opendental === "real" ? "live" : gatewayStage;
-      return send(res, 200, { ok: true, service: "opendental-gateway", version, opendental, stage: st, fake: opendental === "demo" }, cors);
+      // #88: how busy the connection to Open Dental is (no paths or patients), so modules can
+      // say "Open Dental is busy" instead of waiting.
+      const slots = typeof baseOd.stats === "function" ? baseOd.stats() : null;
+      return send(res, 200, { ok: true, service: "opendental-gateway", version, opendental, stage: st, fake: opendental === "demo", ...(slots ? { openDentalSlots: slots } : {}) }, cors);
     }
 
     const ctx = { target: url.pathname.replace(/\/\d+(?=\/|$)/g, "/{id}"), rows: undefined };
@@ -362,6 +379,13 @@ function createGateway({ config, od, version = "dev", fake = false, stage, detec
       }
       rateLimit(app);
       const body = await readBody(req, app);
+      // #88: when the module gives up (closes the connection), its Open Dental requests leave
+      // the queue, or are cut off, so they never hold a slot for nobody.
+      const gone = new AbortController();
+      res.on("close", () => {
+        if (!res.writableFinished) gone.abort();
+      });
+      ctx.od = withSignal(baseOd, gone.signal);
       const out = await route(req, app, url, body, ctx);
       status = out.status;
       send(res, out.status, out.body, { ...cors, ...(out.headers || {}) });

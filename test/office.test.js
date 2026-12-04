@@ -115,7 +115,9 @@ test("demo/real check: TDC_DEMO_ONLY needs a gateway that says demo; TDC_STAGE s
 
     const dh = await checkDemoOnly(demo.gw, { TDC_DEMO_ONLY: "on" });
     assert.deepEqual([dh.opendental, dh.stage, dh.fake, dh.demoOnly], ["demo", "design", true, true]);
-    assert.deepEqual(Object.keys(await demo.gw.health()).sort(), ["fake", "ok", "opendental", "service", "stage", "version"]); // nothing sensitive
+    const hh = await demo.gw.health();
+    assert.deepEqual(Object.keys(hh).sort(), ["fake", "ok", "openDentalSlots", "opendental", "service", "stage", "version"]); // nothing sensitive
+    assert.deepEqual(Object.keys(hh.openDentalSlots).sort(), ["inUse", "limit", "oldestMs", "oldestWaitMs", "timeoutMs", "waiting"]); // #88: numbers only
   } finally {
     real.srv.close();
     demo.srv.close();

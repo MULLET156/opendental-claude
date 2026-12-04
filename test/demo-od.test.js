@@ -377,3 +377,15 @@ test("next_openings (#75): free production, filling and hygiene time, never over
   assert.ok(!fillOnly.some((r) => r.Kind === "production") && fillOnly.some((r) => r.Kind === "filling"));
   await assert.rejects(gw.runReport("next_openings", { production_types: ["PROD'; DROP"] }), /production_types/);
 });
+
+test("finder_counts (#87): the quick-pick counts match the lists they open", async (t) => {
+  const { gw } = await stack(t);
+  const c = (await gw.runReport("finder_counts", {})).rows[0];
+  const nf = (await gw.runReport("no_future_appointment", { limit: 5000 })).rows;
+  const ro = (await gw.runReport("recall_overdue", { limit: 5000 })).rows;
+  const ir = (await gw.runReport("insurance_remaining", { limit: 5000 })).rows;
+  assert.equal(c.NoFuture, nf.length);
+  assert.equal(c.RecallOverdue, new Set(ro.map((r) => r.PatNum)).size);
+  assert.equal(c.BenefitsLeft, ir.filter((r) => r.AnnualMax !== null && r.Remaining > 0).length);
+  assert.ok(c.NoFuture > 0 && c.RecallOverdue > 0 && c.BenefitsLeft > 0);
+});

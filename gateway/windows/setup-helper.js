@@ -7,7 +7,9 @@
  *   node setup-helper.js test-od   <config.json>   check the keys in .env reach Open Dental
  *   node setup-helper.js labs      <config.json>   list labs as JSON
  *   node setup-helper.js get       <config.json>   current settings as JSON (no secrets)
- *   node setup-helper.js write     <config.json>   write settings from SETUP_* variables
+ *   node setup-helper.js write     <config.json>   write settings from SETUP_* variables;
+ *                                                  makes keys for new apps (SETUP_APPS) and
+ *                                                  prints them once in its JSON answer
  *   node setup-helper.js secret                    print a new lab sync secret
  *
  * Keys are read from the .env file next to the config, never from the command line.
@@ -17,7 +19,36 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { validateConfig, loadEnvFile, ConfigError } = require("../config");
+const { validateConfig, loadEnvFile, ConfigError, newKey, hashKey } = require("../config");
+const { PRESETS, presetApp } = require("../presets");
+
+// Presets Setup offers (not "dev", which is for local development only).
+const SETUP_PRESETS = Object.keys(PRESETS).filter((k) => k !== "dev");
+
+/**
+ * SETUP_APPS: "name:preset, name2:preset" (preset defaults to readonly); "-name" removes that
+ * app (and its key). Names are letters, digits, - and _. Returns [{ name, preset, remove }] or
+ * throws a readable ConfigError.
+ */
+function parseApps(text) {
+  const out = [];
+  for (const part of String(text || "").split(/[,;]+/).map((s) => s.trim()).filter(Boolean)) {
+    const remove = part.startsWith("-");
+    const [rawName, rawPreset] = part.replace(/^-\s*/, "").split(":").map((s) => (s || "").trim());
+    const name = rawName.toLowerCase();
+    if (remove) {
+      if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(name)) throw new ConfigError(`APPS: "${rawName}" isn't a usable app name (letters, numbers, - and _ only).`);
+      out.push({ name, remove: true });
+      continue;
+    }
+    const preset = (rawPreset || "readonly").toLowerCase();
+    if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(name)) throw new ConfigError(`APPS: "${rawName}" isn't a usable app name (letters, numbers, - and _ only).`);
+    if (!SETUP_PRESETS.includes(preset)) throw new ConfigError(`APPS: "${rawPreset}" isn't a preset. Use one of: ${SETUP_PRESETS.join(", ")}.`);
+    if (out.some((a) => a.name === name)) throw new ConfigError(`APPS: "${name}" is listed twice.`);
+    out.push({ name, preset });
+  }
+  return out;
+}
 const { createClient } = require("../../core/odclient");
 
 function out(obj, code = 0) {
@@ -52,16 +83,38 @@ function explain(e) {
   return m;
 }
 
-/** Settings from the SETUP_* environment variables, merged into an existing config. */
-function buildConfig(raw, env) {
+/**
+ * Settings from the SETUP_* environment variables, merged into an existing config.
+ * Returns the config; newKeys (keys made for new apps, shown once) is set on `made`.
+ */
+function buildConfig(raw, env, made = []) {
   const cfg = raw && typeof raw === "object" ? JSON.parse(JSON.stringify(raw)) : {};
   cfg.listen = cfg.listen || { host: "127.0.0.1", port: 8787 };
+  // SETUP_NETWORK: "network" lets other computers on the office network call it; "local" only this one.
+  if (env.SETUP_NETWORK === "network") cfg.listen = { ...cfg.listen, host: "0.0.0.0" };
+  else if (env.SETUP_NETWORK === "local") cfg.listen = { ...cfg.listen, host: "127.0.0.1" };
   if (cfg.auditLogDir === undefined) cfg.auditLogDir = "logs";
   if (!Array.isArray(cfg.apps)) cfg.apps = [];
   // Drop the example apps' placeholder keys if someone copied the example file.
   cfg.apps = cfg.apps.filter((a) => !/^sha256:(\d)\1{63}$/.test(String(a && a.keyHash)));
   if (env.SETUP_STAGE === "design" || env.SETUP_STAGE === "live") cfg.stage = env.SETUP_STAGE;
   if (env.SETUP_OD_PLAN) cfg.openDental = { ...(cfg.openDental || {}), plan: env.SETUP_OD_PLAN };
+  // Apps (APPS= in settings.txt): a key for each new name; a name already there keeps its key,
+  // and its permissions follow the preset named (the gateway refreshes them on each update).
+  for (const { name, preset, remove } of parseApps(env.SETUP_APPS)) {
+    const i = cfg.apps.findIndex((a) => a && a.name === name);
+    if (remove) {
+      if (i >= 0) cfg.apps.splice(i, 1);
+      continue;
+    }
+    if (i >= 0) {
+      cfg.apps[i] = { ...cfg.apps[i], ...presetApp(name, preset, cfg.apps[i].keyHash), preset };
+    } else {
+      const key = newKey();
+      cfg.apps.push({ ...presetApp(name, preset, hashKey(key)), preset });
+      made.push({ name, preset, key });
+    }
+  }
   if (!cfg.openDental) cfg.openDental = { plan: "standard" };
 
   if (env.SETUP_LABSYNC === "1") {
@@ -119,6 +172,12 @@ async function main(argv = process.argv.slice(2), env = process.env) {
           ok: true,
           exists: !!raw,
           apps: raw && Array.isArray(raw.apps) ? raw.apps.filter((a) => !/^sha256:(\d)\1{63}$/.test(String(a && a.keyHash))).length : 0,
+          appList: raw && Array.isArray(raw.apps)
+            ? raw.apps.filter((a) => !/^sha256:(\d)\1{63}$/.test(String(a && a.keyHash))).map((a) => ({ name: a.name, preset: a.preset || "" }))
+            : [],
+          network: !!(raw && raw.listen && raw.listen.host && raw.listen.host !== "127.0.0.1" && raw.listen.host !== "localhost"),
+          port: (raw && raw.listen && raw.listen.port) || 8787,
+          presets: SETUP_PRESETS.map((k) => ({ name: k, description: PRESETS[k].description })),
           labSync: ls
             ? {
                 enabled: ls.enabled !== false,
@@ -133,12 +192,15 @@ async function main(argv = process.argv.slice(2), env = process.env) {
       }
 
       case "write": {
-        const cfg = buildConfig(readRaw(full), env);
+        const made = [];
+        const cfg = buildConfig(readRaw(full), env, made);
         validateConfig(cfg, { requireApps: false }); // throws a readable ConfigError
         fs.mkdirSync(path.dirname(full), { recursive: true });
         fs.writeFileSync(full, JSON.stringify(cfg, null, 2) + "\n");
         const runnable = cfg.apps.length > 0 || !!(cfg.labSync && cfg.labSync.enabled !== false);
-        return out({ ok: true, runnable });
+        const network = cfg.listen.host !== "127.0.0.1" && cfg.listen.host !== "localhost";
+        // New app keys appear here once (Setup shows them and saves them for the admin to copy).
+        return out({ ok: true, runnable, network, port: cfg.listen.port || 8787, newKeys: made });
       }
 
       default:
@@ -151,4 +213,4 @@ async function main(argv = process.argv.slice(2), env = process.env) {
 
 if (require.main === module) main();
 
-module.exports = { buildConfig, main };
+module.exports = { buildConfig, parseApps, main, SETUP_PRESETS };

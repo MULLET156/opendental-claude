@@ -1,16 +1,18 @@
-# Install the gateway on the office server (Windows)
+# Install the gateway on a Windows server
 
-This installs the gateway on the **Open Dental server** (or another office computer that's always on) and runs it in the background at startup, with the [lab tracker sync](lab-tracker-sync.md) if you use it.
+This installs the Open Dental **app gateway** on the Open Dental server (or another office computer that's always on) and runs it in the background at startup. Your own programs (dashboards, reports, website tools) then use Open Dental through it. Each one gets its own key with only the permissions you choose, Open Dental's keys never leave the server, and every request is logged (counts only, no patient data).
+
+(Claude's connector doesn't need the gateway: install it on each computer that runs Claude, as in the [README](../README.md#3-install-the-claude-connector-and-skills). Prefer Docker, a NAS or TrueNAS? See [Run it with Docker](../README.md#run-it-with-docker).)
 
 You need:
 
-- Administrator access to the office server.
+- Administrator access to the server (Windows 10 or 11, or Windows Server 2016 or later, 64-bit).
 - Your Open Dental **Developer Key** and **Customer Key**, with the API Service working (see the [README](../README.md#set-up-the-api-service-in-the-office-one-time)).
-- For the lab sync: the tracker's address (ending in `/od-sync.php`) and access to its files on your web host (for example Hostinger's File Manager).
+- Internet access on the server during Setup (it downloads Node.js from nodejs.org), and afterwards for the daily update check (github.com).
 
 ## Easy way: Setup (about 10 minutes)
 
-1. Download **opendental-gateway-windows-&lt;version&gt;.zip** (for example `opendental-gateway-windows-0.8.2.zip`) from the [latest release](https://github.com/MULLET156/opendental-claude/releases/latest) onto the office server. Setup shows the version it installs.
+1. Download **opendental-gateway-windows-&lt;version&gt;.zip** from the [latest release](https://github.com/MULLET156/opendental-claude/releases/latest) onto the server. Setup shows the version it installs.
 2. Right-click it → **Extract All**.
 3. **Fill in `settings.txt`** (optional, but then Setup asks almost nothing). Open it in Notepad from the extracted folder, paste your values after the `=` signs and save:
 
@@ -18,37 +20,78 @@ You need:
    DEVELOPER_KEY=your developer key
    CUSTOMER_KEY=your customer key
    OPEN_DENTAL_ADDRESS=http://127.0.0.1:30223/api/v1
-   LAB_SYNC=yes
-   LAB_TRACKER_ADDRESS=https://your-tracker-site/od-sync.php
-   IN_HOUSE_LABS=1
-   SYNC_START_DATE=today
-   PATIENT_FORMAT=J. Smith
+   APPS=my-dashboard:readonly, month-end:reports
+   ALLOW_NETWORK=no
    ```
 
-   Every setting is explained in the file. Leave something blank and Setup asks for it (for example, leave `IN_HOUSE_LABS` blank and Setup lists your labs). Once your keys are saved securely, Setup **blanks them out of `settings.txt`**, so they don't sit in a text file.
+   - **`APPS`**: one entry per program, as `name:preset`. Setup makes a key for each. The presets are explained in the file and in the [README](../README.md#option-a-windows-server):
+     - `readonly` (read everything, run every report, never write)
+     - `reports`, `numbers`, `finder`, `daysheet`, `lab`, `insurance`, `voice`
+   - **`ALLOW_NETWORK`**:
+     - `no`: only programs on this server can reach the gateway, at `http://127.0.0.1:8787`.
+     - `yes`: other office computers can reach it at `http://<server name>:8787`. Setup opens port 8787 in Windows Firewall for office (domain and private) networks only. Never port-forward it on your router.
+   - Every setting is explained in the file. Leave something blank and Setup asks for it.
+   - Once your Open Dental keys are saved securely, Setup **blanks them out of `settings.txt`**, so they don't sit in a text file.
 4. In the extracted folder, double-click **Setup.cmd**.
    - If Windows shows **"Windows protected your PC"**, click **More info → Run anyway** (the script isn't code-signed).
    - Click **Yes** when Windows asks for administrator permission.
-5. Setup tests the keys, then for the lab sync:
-   - Shows a line like `define('OD_SYNC_SECRET', '…');` and copies it to the clipboard. Paste it into the tracker's `config.php` on your web host, save, then press Enter. (If the tracker already has a secret, put it in `SHARED_SECRET=` in `settings.txt` and Setup skips this.)
-   - Shows a **preview** of what would be sent, then sends once to check the tracker answers (`SEND_TEST=no` skips that).
-6. Setup starts the gateway and sets it to start with Windows. You're done.
+5. Setup tests the Open Dental keys and makes your app keys.
+   - **Each new app key is shown once** and saved in `C:\OpenDentalGateway\data\NEW-APP-KEYS.txt`, which only administrators can read. Put each key in its program's **server-side** settings (never in a web page), then delete that file.
+6. Setup starts the gateway and sets it to start with Windows. Check it: open **http://127.0.0.1:8787/health** on the server. It shows `"ok": true` and the version.
 
-Without `settings.txt`, Setup asks each question instead: the API address, then a small window for each key (paste with Ctrl+V or right-click → Paste; tick **Show** to check it), then the lab sync questions.
+Without `settings.txt`, Setup asks each question instead:
+- the API address;
+- a small window for each Open Dental key (paste with Ctrl+V or right-click → Paste; tick **Show** to check it);
+- your apps (a name, then a preset from a numbered list);
+- whether office computers may reach it.
+
+### Use it from a program
+
+```
+GET http://127.0.0.1:8787/v1/reports/production_by_provider?from=2026-11-01&to=2026-11-30
+Authorization: Bearer odg_...
+```
+
+- **`/v1/reports/<name>`** runs a built-in report.
+- **`/v1/od/<path>`** passes through to Open Dental's API, within the app's preset.
+- **`/health`** needs no key.
+
+The [gateway guide](gateway.md) lists the reports, parameters and answers.
+
+### The lab tracker sync (only for the TDC Lab Tracker)
+
+`LAB_SYNC=no` in `settings.txt` leaves it off, which is right for most offices. Offices using the TDC Lab Tracker website set `LAB_SYNC=yes` and fill in the lab settings below it. Setup then:
+- lists your labs;
+- makes the shared secret: it shows a line like `define('OD_SYNC_SECRET', '…');` and copies it to the clipboard for the tracker's `config.php`;
+- previews what would be sent, then sends once to check.
+
+See [lab-tracker-sync.md](lab-tracker-sync.md).
 
 What Setup does:
 
-- Installs into `C:\OpenDentalGateway`: the gateway in `app`, its own copy of Node.js in `node` (downloaded from nodejs.org and checked against the published checksums; nothing else on the computer changes), and your settings and logs in `data`.
-- Saves the keys in `data\.env`, readable only by administrators.
-- Creates the **Open Dental Gateway** task in Task Scheduler (runs at startup as SYSTEM, restarts if it stops).
-- **Keeps it up to date by itself** (from 0.15.0): once a day at 3 am it checks GitHub for a newer **regular release** (never test builds), downloads it into `data\code\<version>`, checks it against the release's published checksums and your settings, switches over, and makes sure it answers within a minute. If anything fails, it goes back to the version that worked and never tries that one again. The log says what happened. To turn it off, set `AUTO_UPDATE=no` in `settings.txt` and run Setup again; `UPDATE_HOUR` changes the hour.
+- Installs into `C:\OpenDentalGateway`:
+  - the gateway in `app`;
+  - its own copy of Node.js in `node` (downloaded from nodejs.org and checked against the published checksums; nothing else on the computer changes);
+  - your settings and logs in `data`.
+- Saves the Open Dental keys in `data\.env`, readable only by administrators. App keys are stored only as fingerprints (hashes) in `data\gateway.config.json`; the keys themselves are shown once.
+- Creates the **Open Dental Gateway** task in Task Scheduler (runs at startup as SYSTEM, restarts if it stops). With `ALLOW_NETWORK=yes`, also the **Open Dental Gateway** firewall rule.
+- **Keeps it up to date by itself:**
+  - Once a day at 3 am, it checks GitHub for a newer **regular release** (never test builds).
+  - It downloads it into `data\code\<version>`, checks it against the release's published checksums and your settings, switches over, and makes sure it answers within a minute.
+  - Each app's permissions follow its preset, so new reports reach your apps with updates.
+  - If anything fails, it goes back to the version that worked and never tries that one again. The log says what happened.
+  - To turn it off, set `AUTO_UPDATE=no` in `settings.txt` and run Setup again; `UPDATE_HOUR` changes the hour.
 
 Later:
 
-- **Change settings:** edit `C:\OpenDentalGateway\settings.txt` (Setup keeps a copy there, without the keys) and double-click `C:\OpenDentalGateway\Setup.cmd`. Blank key lines mean "keep the saved keys".
+- **Change settings, add or remove apps:** edit `C:\OpenDentalGateway\settings.txt` (Setup keeps a copy there, without the keys) and double-click `C:\OpenDentalGateway\Setup.cmd`. Blank key lines mean "keep the saved keys".
+  - In `APPS`, a name already set up keeps its key (change its preset by changing the part after `:`).
+  - A new name gets a new key.
+  - `-name` removes that app and its key.
+  - Lost a key? Remove the app (`-name`), run Setup, then add it back for a new key.
 - **Update:** nothing to do from 0.15.0 on. To replace an older gateway (or update by hand), see [Replace the gateway already on the server](#replace-the-gateway-already-on-the-server).
 - **Logs:** `C:\OpenDentalGateway\data\logs\gateway.log`, plus `audit-<date>.jsonl` (counts only, no patient data).
-- **Remove:** in an admin PowerShell, `powershell -ExecutionPolicy Bypass -File C:\OpenDentalGateway\app\gateway\windows\setup.ps1 -Uninstall`.
+- **Remove:** in an admin PowerShell, `powershell -ExecutionPolicy Bypass -File C:\OpenDentalGateway\app\gateway\windows\setup.ps1 -Uninstall`. It removes the startup task and the firewall rule, and asks before deleting `C:\OpenDentalGateway`.
 
 ### Replace the gateway already on the server
 
@@ -122,7 +165,9 @@ icacls .env /inheritance:r /grant:r "Administrators:F" "SYSTEM:F"
 
 Never email `.env`, paste it into a chat, or commit it to GitHub.
 
-### 4. Connect the lab tracker
+### 4. (Only for the TDC Lab Tracker) Connect the lab tracker
+
+Skip to step 7 if you don't use the TDC Lab Tracker website.
 
 1. **Make the shared secret:**
 
@@ -215,12 +260,12 @@ Unregister-ScheduledTask -TaskName "Open Dental Gateway"
 
 After changing `.env` or `gateway.config.json`, stop and start the task.
 
-### 7. (Optional) Add your own apps
+### 7. Add your apps
 
-The gateway listens on `127.0.0.1:8787`, so only programs on the server can call it. For each app:
+The gateway listens on `127.0.0.1:8787`, so only programs on the server can call it. For each app, pick a preset (`readonly`, `reports`, `numbers`, `finder`, `daysheet`, `lab`, `insurance`, `voice`; see the [README](../README.md#option-a-windows-server)):
 
 ```powershell
-node gateway\cli.js new-key "app-name"
+node gateway\cli.js new-key "app-name" --preset readonly
 ```
 
 It prints the app key once (store it in that app's server-side settings) and an entry to paste into `"apps"` in `gateway.config.json`. To let other office computers reach the gateway, set `"listen": { "host": "0.0.0.0", "port": 8787 }` and allow the office network through the firewall:
@@ -259,4 +304,7 @@ Your `.env`, `gateway.config.json` and `logs` are not touched by updates. (A man
 | `401 stale` | The server's clock is more than 5 minutes off: **Settings → Time & language → Sync now**. |
 | `503 not_configured` | `OD_SYNC_SECRET` isn't in the tracker's `config.php`. |
 | `404` from the tracker | `trackerUrl` is wrong, or `od-sync.php` isn't on the web host. |
+| Your app gets `401` from the gateway | The app key is wrong or was removed. Remove the app (`-name` in `APPS`), run Setup, add it back for a new key. |
+| Your app gets `403 forbidden` | Its preset doesn't allow that path or report. Pick another preset in `APPS` (e.g. `readonly`) and run Setup again. |
+| Office computers can't reach `http://<server>:8787` | Set `ALLOW_NETWORK=yes` and run Setup again; check the network is **Private** or **Domain** in Windows, not Public. |
 | Task shows **Ready**, not Running | Look at `logs\gateway.log` for the error, fix it, then `Start-ScheduledTask`. |

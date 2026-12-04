@@ -35,7 +35,7 @@ switch (cmd) {
     }
     const key = newKey();
     const entry = preset
-      ? presetApp(name, preset, hashKey(key))
+      ? { ...presetApp(name, preset, hashKey(key)), preset } // the gateway keeps it up to date with the preset
       : {
           name,
           keyHash: hashKey(key),

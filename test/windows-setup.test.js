@@ -56,13 +56,19 @@ test("setup helper: tests keys, lists labs, writes a config the gateway accepts"
   assert.deepEqual(r.json.labs, [{ num: 1, name: "Smile Lab" }]); // hidden lab left out
 
   r = await helper(["get", config]);
-  assert.deepEqual(r.json, { ok: true, exists: false, apps: 0, labSync: null });
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.exists, false);
+  assert.equal(r.json.apps, 0);
+  assert.equal(r.json.labSync, null);
+  assert.deepEqual(r.json.appList, []);
+  assert.equal(r.json.network, false);
+  assert.ok(r.json.presets.some((p) => p.name === "readonly") && !r.json.presets.some((p) => p.name === "dev"));
 
   r = await helper(["write", config], { SETUP_LABSYNC: "0" });
-  assert.deepEqual(r.json, { ok: true, runnable: false });
+  assert.deepEqual(r.json, { ok: true, runnable: false, network: false, port: 8787, newKeys: [] });
 
   r = await helper(["write", config], { SETUP_LABSYNC: "1", SETUP_TRACKER_URL: "https://lab.example.com/od-sync.php", SETUP_IN_HOUSE: "1", SETUP_SYNC_FROM: "2026-11-16" });
-  assert.deepEqual(r.json, { ok: true, runnable: true });
+  assert.deepEqual(r.json, { ok: true, runnable: true, network: false, port: 8787, newKeys: [] });
   const cfg = loadConfig(config);
   assert.equal(cfg.labSync.trackerUrl, "https://lab.example.com/od-sync.php");
   assert.equal(cfg.auditLogDir, path.join(dir, "logs"));
@@ -114,7 +120,8 @@ test("Windows download has Setup.cmd at the top and the gateway under app/", () 
 
 test("settings.txt template has no values for keys or the secret", () => {
   const text = fs.readFileSync(path.join(__dirname, "..", "gateway", "windows", "settings.txt"), "utf8");
-  for (const k of ["DEVELOPER_KEY", "CUSTOMER_KEY", "SHARED_SECRET", "LAB_TRACKER_ADDRESS", "LAB_SYNC"]) assert.match(text, new RegExp(`^${k}=$`, "m"), k);
+  for (const k of ["DEVELOPER_KEY", "CUSTOMER_KEY", "SHARED_SECRET", "LAB_TRACKER_ADDRESS", "APPS", "ALLOW_NETWORK"]) assert.match(text, new RegExp(`^${k}=$`, "m"), k);
+  assert.match(text, /^LAB_SYNC=no$/m, "the lab sync (TDC Lab Tracker only) is off unless asked for");
   assert.match(text, /^OPEN_DENTAL_ADDRESS=http:\/\/127\.0\.0\.1:30223\/api\/v1$/m);
 });
 
@@ -122,9 +129,63 @@ test("Windows gateway updates itself: the startup task runs the updater, and set
   const ps = fs.readFileSync(path.join(__dirname, "..", "gateway", "windows", "setup.ps1"), "utf8");
   assert.match(ps, /node\\node\.exe app\\gateway\\runner\.js data >> data\\logs\\gateway\.log/);
   assert.doesNotMatch(ps, /app\\gateway\\server\.js data\\gateway\.config\.json/);
-  assert.match(ps, /"AUTO_UPDATE", "UPDATE_HOUR"\)/);
+  assert.match(ps, /"AUTO_UPDATE", "UPDATE_HOUR", "APPS", "ALLOW_NETWORK"\)/);
   assert.match(ps, /AUTO_UPDATE=\$\(\$map\['AUTO_UPDATE'\]\)/);
   const settings = fs.readFileSync(path.join(__dirname, "..", "gateway", "windows", "settings.txt"), "utf8");
   assert.match(settings, /^AUTO_UPDATE=$/m);
   assert.match(settings, /^UPDATE_HOUR=$/m);
+});
+
+test("setup: APPS makes a key per new app (shown once), keeps existing keys, removes -name; ALLOW_NETWORK sets listen", async (t) => {
+  const { parseApps } = require("../gateway/windows/setup-helper");
+  const { refreshPresets } = require("../gateway/module-keys");
+  const { PRESETS } = require("../gateway/presets");
+  const { hashKey } = require("../gateway/config");
+  assert.deepEqual(parseApps("My-Dash:READONLY, month_end:reports ,plain"), [
+    { name: "my-dash", preset: "readonly" },
+    { name: "month_end", preset: "reports" },
+    { name: "plain", preset: "readonly" },
+  ]);
+  assert.throws(() => parseApps("x:dev"), /isn't a preset/);
+  assert.throws(() => parseApps("bad name:readonly"), /usable app name/);
+  assert.throws(() => parseApps("a,a"), /twice/);
+
+  const dir = tmpDir(t);
+  const config = path.join(dir, "gateway.config.json");
+  fs.writeFileSync(path.join(dir, ".env"), "OD_DEVELOPER_KEY=dev1\r\nOD_CUSTOMER_KEY=cust1\r\nOD_BASE_URL=http://127.0.0.1:30223/api/v1\r\n");
+  let r = await helper(["write", config], { SETUP_LABSYNC: "0", SETUP_APPS: "dash:readonly, numbers:reports", SETUP_NETWORK: "network" });
+  assert.equal(r.json.ok, true, JSON.stringify(r.json));
+  assert.equal(r.json.runnable, true);
+  assert.equal(r.json.network, true);
+  assert.equal(r.json.newKeys.length, 2);
+  const [k1] = r.json.newKeys;
+  assert.match(k1.key, /^odg_/);
+  let cfg = JSON.parse(fs.readFileSync(config, "utf8"));
+  assert.equal(cfg.listen.host, "0.0.0.0");
+  const dash = cfg.apps.find((a) => a.name === "dash");
+  assert.equal(dash.keyHash, hashKey(k1.key), "only the hash is stored");
+  assert.ok(!fs.readFileSync(config, "utf8").includes(k1.key), "the key itself is never in the config");
+  assert.equal(dash.preset, "readonly");
+  assert.ok(dash.allow.every((rule) => rule.methods.every((m) => m === "GET")), "readonly never writes");
+  assert.deepEqual(dash.reports, ["*"]);
+  // The gateway accepts it.
+  loadEnvFile(path.join(dir, ".env"));
+  assert.equal(loadConfig(config).apps.length, 2);
+
+  // Again: same names keep their keys; a preset change applies; -name removes; local only.
+  r = await helper(["write", config], { SETUP_APPS: "dash:reports, -numbers", SETUP_NETWORK: "local" });
+  assert.deepEqual(r.json.newKeys, []);
+  cfg = JSON.parse(fs.readFileSync(config, "utf8"));
+  assert.deepEqual(cfg.apps.map((a) => a.name), ["dash"]);
+  assert.equal(cfg.apps[0].keyHash, hashKey(k1.key), "same key");
+  assert.equal(cfg.apps[0].preset, "reports");
+  assert.deepEqual(cfg.apps[0].allow, []);
+  assert.equal(cfg.listen.host, "127.0.0.1");
+  r = await helper(["get", config]);
+  assert.deepEqual(r.json.appList, [{ name: "dash", preset: "reports" }]);
+
+  // The gateway keeps Setup's apps up to date with their preset after an update.
+  const stale = { apps: [{ ...cfg.apps[0], reports: ["production_by_day"] }] };
+  assert.deepEqual(refreshPresets(stale), ["dash"]);
+  assert.deepEqual(stale.apps[0].reports, PRESETS.reports.reports);
 });

@@ -8,7 +8,7 @@ Connect [Open Dental](https://www.opendental.com/) to Claude, and to the apps yo
 |---|---|---|
 | **Claude connector** (`opendental-<version>.mcpb`) | A Claude desktop extension. Ask Claude about the schedule, patients, chart, A/R, claims and production; optionally let it book or move appointments, write clinical notes, and enter treatment plans after you approve each change. | Dentists, office managers |
 | **Claude skills** (`opendental` plugin) | Teaches Claude how a dental office works with Open Dental: day sheets, open slots, group notes, treatment planning, aging buckets, net production, recall. | Anyone using the connector |
-| **App gateway** (`gateway/`) | A small web service your own apps call to read from and write to Open Dental, with a separate key and permissions for each app, built-in reports, and an audit log. | Practices and developers building their own tools |
+| **App gateway** (`gateway/`) | A small web service your own apps call to read from and write to Open Dental, with a separate key and permissions for each app, built-in reports, and an audit log. Installs on a **Windows server** with one Setup, or with **Docker** (Linux, NAS, TrueNAS). See [step 4](#4-optional-install-the-app-gateway-for-your-own-apps). | Practices and developers building their own tools |
 | **Demo Open Dental** (`opendental-demo` image; `npm run demo`) | One invented practice that answers like Open Dental, for building, testing and trying the suite without touching real patients. The gateway connects to it instead of a real Open Dental and its `/health` says `"opendental": "demo"`. See [opendental-demo/README.md](opendental-demo/README.md) and [docs/tdc-office.md](docs/tdc-office.md). | People building apps on the gateway; practices trying the suite |
 
 All three share one core (`core/`), so the safety rules are the same everywhere. There are **no dependencies** to install; everything runs on plain Node.js, and Claude desktop supplies its own copy for the connector.
@@ -144,26 +144,65 @@ Download **opendental-&lt;version&gt;.mcpb** and **opendental-&lt;version&gt;.pl
 
 To try everything without real patient data, use the cloud URL with the public test keys on Open Dental's API setup page.
 
-### 4. (Optional) Run the app gateway
+### 4. (Optional) Install the app gateway, for your own apps
 
-**On a Windows office server:** download **opendental-gateway-windows-&lt;version&gt;.zip** from the [latest release](https://github.com/MULLET156/opendental-claude/releases/latest), extract it and double-click **Setup.cmd** ([guide](docs/install-gateway-windows.md)).
+Claude's connector (step 3) is all most people need. The **app gateway** is for offices and developers who want their **own** programs (a dashboard, a report, a website tool) to use Open Dental. It runs on one office computer, holds Open Dental's keys, and gives each program its own key with only the permissions you choose. Every request is written to an audit log (counts only, no patient data).
 
-**With Docker** (recommended; self-updating; any Docker host, including TrueNAS SCALE): see **[Run the gateway with Docker](#run-it-with-docker)** below.
+Pick **one** place to run it:
 
-Otherwise see **[docs/gateway.md](docs/gateway.md)**. In short:
+| Option | Best for | How |
+|---|---|---|
+| **A. Windows server** | Most offices: put it on the Open Dental server or another always-on Windows PC | Download a zip, fill in `settings.txt`, double-click **Setup.cmd**. About 10 minutes. [Below](#option-a-windows-server) |
+| **B. Docker** (Linux server, NAS, TrueNAS SCALE) | Offices with a Linux server or NAS. This is how Toledo Dental Care runs it, inside the Dental Office Suite | One Docker image, `ghcr.io/mullet156/opendental-claude`. [Run it with Docker](#run-it-with-docker) |
+| **C. By hand** (any computer with Node.js 20+) | Developers | `git clone`, then `node gateway/server.js`. [docs/gateway.md](docs/gateway.md) |
 
-```bash
-git clone https://github.com/MULLET156/opendental-claude.git
-cd opendental-claude
-cp gateway/gateway.config.example.json gateway.config.json
-cp gateway/.env.example .env           # fill in your Open Dental keys
-node gateway/cli.js new-key "my-app"   # prints an app key + config entry
-node gateway/server.js                 # starts on http://127.0.0.1:8787
-```
+All three update themselves from this repository's releases (A and B by default) and use the same settings, reports and keys.
 
-The gateway can also sync lab cases with a web-hosted lab tracker; see **[docs/lab-tracker-sync.md](docs/lab-tracker-sync.md)**.
+#### Option A: Windows server
 
-Then from your app's server:
+You need administrator access to the server and your Open Dental Developer and Customer Keys, with the API Service working ([step 2](#set-up-the-api-service-in-the-office-one-time)).
+
+1. On the server, download **opendental-gateway-windows-&lt;version&gt;.zip** from the [latest release](https://github.com/MULLET156/opendental-claude/releases/latest). Right-click it → **Extract All**.
+2. Open **settings.txt** from the extracted folder in Notepad and fill in:
+   ```
+   DEVELOPER_KEY=your developer key
+   CUSTOMER_KEY=your customer key
+   OPEN_DENTAL_ADDRESS=http://127.0.0.1:30223/api/v1
+   APPS=my-dashboard:readonly, month-end:reports
+   ALLOW_NETWORK=no
+   ```
+   - `APPS` lists your programs as `name:preset`. Each gets its own key. The presets:
+
+     | Preset | May do |
+     |---|---|
+     | `readonly` | Read everything (patients, schedule, chart, insurance, lab cases) and run every report. Never writes. |
+     | `reports` | Only the [built-in reports](docs/gateway.md#built-in-reports) (production, schedule, patients, insurance…). |
+     | `numbers` | Production, collections and A/R reports only. |
+     | `finder` | Patient lists and filters; can add call notes. |
+     | `daysheet` | Today's schedule, x-rays, unscheduled treatment; can plan an x-ray on an upcoming appointment. |
+     | `lab` | Lab cases: read, create, update. |
+     | `insurance` | Coverage, plans and benefits: read and update, never delete. |
+     | `voice` | Chart notes and treatment planning; never signs. |
+   - `ALLOW_NETWORK=yes` lets other office computers reach it (it opens port 8787 in Windows Firewall for office networks only). With `no`, only programs on the server itself can.
+   - Leave anything blank and Setup asks.
+3. Double-click **Setup.cmd** and click **Yes** when Windows asks for administrator permission. If Windows shows "Windows protected your PC", click **More info → Run anyway**.
+
+Setup then:
+- installs into `C:\OpenDentalGateway`, with its own copy of Node.js (checked against nodejs.org's checksums);
+- tests your Open Dental keys, then saves them where only administrators can read them, and blanks them out of `settings.txt`;
+- **makes a key for each app.** It shows each key once and saves them in `C:\OpenDentalGateway\data\NEW-APP-KEYS.txt`. Copy each key into its program's server-side settings, then delete that file;
+- starts the gateway in the background with Windows, and updates it from GitHub once a day.
+
+Check it: open **http://127.0.0.1:8787/health** on the server.
+
+**Later:**
+- **Add or change apps:** edit `C:\OpenDentalGateway\settings.txt` (`APPS=…`; `-name` removes one) and double-click `C:\OpenDentalGateway\Setup.cmd`. Apps already set up keep their keys.
+- **Logs:** `C:\OpenDentalGateway\data\logs`.
+- **Remove:** see the [full guide](docs/install-gateway-windows.md), which also covers troubleshooting and a manual install.
+
+#### Use it from your app
+
+Send the app's key with each request:
 
 ```bash
 curl -H "Authorization: Bearer odg_..." \
@@ -171,6 +210,10 @@ curl -H "Authorization: Bearer odg_..." \
 curl -H "Authorization: Bearer odg_..." \
   "http://127.0.0.1:8787/v1/reports/production_by_provider?from=2026-11-01&to=2026-11-30"
 ```
+
+`/v1/od/…` passes through to Open Dental's API (only what the app's preset allows). `/v1/reports/<name>` runs a built-in report. The list, parameters and answers are in **[docs/gateway.md](docs/gateway.md)**. Use the key from your app's **server**, never from a web page. To try it without real patients, point the gateway at the [demo Open Dental](opendental-demo/README.md).
+
+The gateway can also sync lab cases with the TDC Lab Tracker website; see [docs/lab-tracker-sync.md](docs/lab-tracker-sync.md). Most offices don't need it.
 
 ---
 
@@ -232,7 +275,7 @@ The Open Dental gateway is published as a **Docker image**: **`ghcr.io/mullet156
 4. Check it: `curl http://127.0.0.1:8787/health` should answer `{"ok":true,…}`. If it doesn't, `docker compose logs` shows why.
 5. Enter the Open Dental keys in the Dental Dashboard's setup (**Settings → Connections**). They go only to the gateway, and `/health` then shows the Open Dental connection as ok. Without the Dashboard, see [docs/truenas.md](docs/truenas.md) for setting the keys by hand.
 
-**Docker Desktop (Windows or Mac):** turn on host networking first (**Settings → Resources → Network → Enable host networking**), and use a folder like `C:\dental-office-suite` instead of `/srv/dental-office-suite`. This is good for trying it out. For the office, use a Linux Docker host or NAS, or wait for the Windows install.
+**Docker Desktop (Windows or Mac):** turn on host networking first (**Settings → Resources → Network → Enable host networking**), and use a folder like `C:\dental-office-suite` instead of `/srv/dental-office-suite`. This is good for trying it out. On a Windows office server, use [Option A](#option-a-windows-server) instead.
 
 ### On TrueNAS SCALE
 

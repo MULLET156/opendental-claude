@@ -24,9 +24,32 @@ OPEN_DENTAL_ADDRESS=http://127.0.0.1:30223/api/v1
 # read-all, standard or enterprise
 API_PLAN=
 
-# TDC Office stage: live for real use (the office apps). design only for a test
-# gateway on a demo database. Blank keeps the saved stage (live the first time).
-STAGE=
+# --- Your apps -------------------------------------------------------------------
+
+# Each program that uses the gateway gets its own key and only the permissions
+# of the preset you pick. List them as  name:preset  separated by commas, e.g.
+#   APPS=my-dashboard:readonly, month-end:reports
+# Presets:
+#   readonly   read everything (patients, schedule, chart, insurance, lab cases)
+#              and every report; never writes
+#   reports    only the reports (production, schedule, patients, insurance, ...)
+#   numbers    production, collections and A/R reports only
+#   finder     patient lists and filters; can add call notes (commlogs)
+#   daysheet   today's schedule, x-rays, unscheduled treatment, lab cases;
+#              can plan an x-ray on a patient's upcoming appointment
+#   lab        lab cases: read, create and update
+#   insurance  coverage, plans and benefits: read and update (never deletes)
+#   voice      chart notes and treatment planning (never signs)
+# Setup makes a key for each new name and shows it once (also saved in
+# C:\OpenDentalGateway\data\NEW-APP-KEYS.txt for you to copy, then delete).
+# A name already set up keeps its key. To remove an app and its key: -name
+APPS=
+
+# Let other computers on the office network use the gateway: yes or no.
+# no = only programs on this server (http://127.0.0.1:8787). yes opens port 8787
+# in Windows Firewall for office (domain and private) networks only. Never
+# port-forward it to the internet. Blank keeps the saved choice (no at first).
+ALLOW_NETWORK=
 
 # --- Updates -------------------------------------------------------------------
 
@@ -38,10 +61,11 @@ AUTO_UPDATE=
 # Hour of the day to check, 0-23 (3 = 3 am). Blank keeps the saved hour.
 UPDATE_HOUR=
 
-# --- Lab tracker sync (optional) ---------------------------------------------
+# --- Lab tracker sync (only for the TDC Lab Tracker web app) -----------------
 
-# yes or no
-LAB_SYNC=
+# Most offices: no. yes sends new Open Dental lab cases to a TDC Lab Tracker
+# website and writes "ready" back (docs\lab-tracker-sync.md).
+LAB_SYNC=no
 
 # The tracker's sync address, ending in /od-sync.php
 # e.g. https://lab.example.com/od-sync.php

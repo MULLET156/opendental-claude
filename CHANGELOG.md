@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.38.1 — 2026-12-04
+
+The Windows install keeps step with the gateway (Ryan: "Let's have the Windows install… keep updating to line up with the gateway changes").
+
+- **Fix: running Setup again dropped settings it didn't know**, such as `OD_TIMEOUT_MS` or `OD_CONCURRENCY` in `data\.env`. It now keeps every setting already there.
+- **Advanced settings** are documented in the Windows guide: `OD_TIMEOUT_MS`, `OD_CONCURRENCY`, `OD_MIN_INTERVAL_MS`, `OD_API_PLAN`, `GATEWAY_PORT`, `GATEWAY_HOST`.
+- **A test keeps it that way.** It fails if the gateway gains a preset or a setting that Setup, `settings.txt`, the README's preset table or the Windows guide doesn't offer or explain.
+- `CLAUDE.md`: gateway changes update the Windows install in the same pull request.
+- **README: "Which part do I need?"** at the top. It shows that asking Claude about Open Dental needs only the connector, with no gateway or suite, and when the gateway or the Dental Office Suite is needed.
+- **README step 3B: Claude Code and your own Claude agents.**
+  - The connector runs as a standard MCP server from a copy of this repository, with no dependencies.
+  - It covers `claude mcp add` (keys kept in your own settings), the skills plugin from this repo's marketplace, and a `.mcp.json` / Agent SDK example.
+  - It lists the settings as environment variables, and advises leaving changes off for unattended agents.
+  - Checked by starting it the documented way against the demo Open Dental: 56 tools, and the connection check answers.
+
 ## 0.38.0 — 2026-12-04
 
 **A Windows install for any office** (Ryan: "users should be able to install the Open Dental Claude connector on a Windows-based server… listed as a Windows install option versus our Docker/TrueNAS install"). The Windows gateway Setup was built for TDC's first install (lab tracker first, apps by hand). Now it's a general install:

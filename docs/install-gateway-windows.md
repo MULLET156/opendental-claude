@@ -93,6 +93,20 @@ Later:
 - **Logs:** `C:\OpenDentalGateway\data\logs\gateway.log`, plus `audit-<date>.jsonl` (counts only, no patient data).
 - **Remove:** in an admin PowerShell, `powershell -ExecutionPolicy Bypass -File C:\OpenDentalGateway\app\gateway\windows\setup.ps1 -Uninstall`. It removes the startup task and the firewall rule, and asks before deleting `C:\OpenDentalGateway`.
 
+### Advanced settings
+
+Setup covers what most offices need. These settings go in `C:\OpenDentalGateway\data\.env`, one `NAME=value` per line; edit it as administrator. After a change, run `C:\OpenDentalGateway\Setup.cmd` (it keeps them) or restart the **Open Dental Gateway** task.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `OD_TIMEOUT_MS` | `25000` | How long one Open Dental request may take before the gateway gives up and frees its slot. |
+| `OD_CONCURRENCY` | `4` | How many Open Dental requests may run at once (1–8). Lower it if Open Dental is slow during clinic hours. |
+| `OD_MIN_INTERVAL_MS` | `0` on the office network | Minimum time between requests; set by the plan for the cloud address. |
+| `OD_API_PLAN` | `standard` | Only for the cloud address: `read-all`, `standard` or `enterprise`. |
+| `GATEWAY_PORT` | `8787` | The port the gateway listens on. If you change it with `ALLOW_NETWORK=yes`, run Setup again so the firewall rule follows. |
+| `GATEWAY_HOST` | from `ALLOW_NETWORK` | `127.0.0.1` (this server only) or `0.0.0.0` (office network). Prefer `ALLOW_NETWORK` in `settings.txt`. |
+| `AUTO_UPDATE`, `UPDATE_HOUR` | `on`, `3` | Set these with `settings.txt` instead. |
+
 ### Replace the gateway already on the server
 
 Do this once, to move an older gateway (0.14.x or earlier) to one that updates itself. It takes about 5 minutes; the lab sync pauses only while Setup runs.

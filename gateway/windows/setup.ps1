@@ -222,6 +222,12 @@ function Write-EnvFile([string]$file, [hashtable]$map) {
   if ($map['LAB_SYNC_SECRET']) { $lines += "LAB_SYNC_SECRET=$($map['LAB_SYNC_SECRET'])" }
   if ($map['AUTO_UPDATE']) { $lines += "AUTO_UPDATE=$($map['AUTO_UPDATE'])" }
   if ($map['UPDATE_HOUR']) { $lines += "UPDATE_HOUR=$($map['UPDATE_HOUR'])" }
+  # Keep any other gateway setting already in the file (e.g. OD_TIMEOUT_MS, OD_CONCURRENCY,
+  # added by hand or by a newer gateway), so running Setup again never drops one.
+  $known = @("OD_DEVELOPER_KEY", "OD_CUSTOMER_KEY", "OD_BASE_URL", "OD_API_PLAN", "LAB_SYNC_SECRET", "AUTO_UPDATE", "UPDATE_HOUR")
+  foreach ($k in ($map.Keys | Sort-Object)) {
+    if ($known -notcontains $k -and $map[$k]) { $lines += "$k=$($map[$k])" }
+  }
   if (-not (Test-Path $file)) { New-Item -ItemType File -Path $file | Out-Null }
   # Only administrators and the system (which runs the gateway) can read it.
   & icacls.exe $file /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" | Out-Null

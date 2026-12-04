@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.37.3 — 2026-12-04
+
+Six reports for Practice Numbers' Patients tab (#95, Ryan, 2026-12-04), counts and totals only, never names. Each has a demo answer, was checked on TDC's Open Dental (office closed), and the Practice Numbers key may run it. A new patient = first visit in the range, not deleted.
+
+- **`new_patients_by_month`:** Month × Source (the same source rules as `new_patients_by_source`). TDC, Dec 2025–Nov 2026: 125 new patients, 4–23 a month.
+- **`new_patient_retention`** (`months`, default 6): new patients; returned for hygiene; returned at all; booked now; and those whose window hasn't ended yet. Rates are also given among patients whose window has ended (`Eligible`). TDC: 125 new; of the 77 whose 6 months are up, 41 came back and 14 for hygiene; 53 are booked now.
+- **`new_patients_by_provider`:** by the provider with the most production on the first-visit day: first-visit production and production since. TDC: Dr. Millet 55 ($124,439), MEGH 44, ELLE 17, 9 with nothing completed that day.
+- **`new_patient_acceptance`:** `case_acceptance` for treatment planned in a new patient's first 30 days, office totals. TDC: 103 patients, $375,224 planned, $120,122 completed, $6,755 booked, $248,347 not booked.
+- **`patients_seen`:** distinct patients and completed visits for the whole range (visits per patient). TDC 12 months: 928 patients, 2,531 visits.
+- **`patient_flow`** (`lapse_months`, default 18; 12 or 24 also work): per month, Active (a visit in the last lapse_months), New, Returned (back after a longer gap), Lost (last visit turned lapse_months old, nothing booked), Net = New + Returned − Lost. Open Dental keeps no history of status changes, so inactivations aren't counted. TDC: 1,119 active; Oct 8 new, 6 returned, 15 lost; Nov 8 / 4 / 14.
+
 ## 0.37.2 — 2026-12-04
 
 - **Fix: the connector could say "up to date" while running an old version.** On Ryan's computer, the saved update state named 0.36.0 as "current" though this computer couldn't run it (its folder gone, or not newer than the installed copy). The connector rightly ran its installed 0.33.0, but the update check counted the saved 0.36.0, so 0.34–0.36.0 all looked "up to date". (0.36.4's new status showed it: `current_update: 0.36.0` while running 0.33.0.) Now only versions this computer can actually run count, and saved ones it can't are forgotten at start.

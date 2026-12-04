@@ -67,6 +67,17 @@ function ageOn(birthdate, onDate) {
   return y - by - (m < bm || (m === bm && d < bd) ? 1 : 0);
 }
 
+// New patients and their referral source, as core/reports.js (#82, #95).
+const newPats = (o, p) => o.patient.filter((pt) => pt.DateFirstVisit && pt.DateFirstVisit >= p.from && pt.DateFirstVisit <= p.to && pt.PatStatus !== 4);
+function npSource(o, pt) {
+  const ra = (o.refattach || []).filter((x) => x.PatNum === pt.PatNum && x.RefType === 1).sort((a, b) => a.ItemOrder - b.ItemOrder || a.RefAttachNum - b.RefAttachNum)[0];
+  const r = ra && (o.referral || []).find((x) => x.ReferralNum === ra.ReferralNum);
+  if (!r) return "Unknown";
+  if (r.PatNum > 0) return "Patient referral";
+  if (r.IsDoctor) return `${r.FName} ${r.LName}`.trim();
+  return !String(r.FName).trim() && String(r.LName).trim() ? r.LName.trim() : "Other person";
+}
+
 const FAKES = {
   unscheduled_treatment(o, ix, p, today) {
     const hyg = new Set(p.include_hygiene === "true" ? [] : p.hygiene_codes || []);
@@ -548,6 +559,129 @@ const FAKES = {
       by.set(source, v);
     }
     return [...by.values()].sort((a, b) => b.Patients - a.Patients || a.Source.localeCompare(b.Source));
+  },
+
+  // ---- Patients tab (#95) ----
+  new_patients_by_month(o, ix, p) {
+    const by = new Map();
+    for (const pt of newPats(o, p)) {
+      const k = `${pt.DateFirstVisit.slice(0, 7)}|${npSource(o, pt)}`;
+      by.set(k, (by.get(k) || 0) + 1);
+    }
+    return [...by.entries()]
+      .map(([k, n]) => ({ Month: k.split("|")[0], Source: k.split("|")[1], Patients: n }))
+      .sort((a, b) => a.Month.localeCompare(b.Month) || b.Patients - a.Patients || a.Source.localeCompare(b.Source));
+  },
+
+  new_patient_retention(o, ix, p, today) {
+    const m = Math.min(Math.max(Number(p.months) || 6, 1), 36);
+    const hygCodes = new Set(["D1110", "D1120", "D4346", "D4910"]);
+    const t = { NewPatients: 0, ReturnedHygiene: 0, ReturnedAny: 0, BookedNow: 0, NotEligibleYet: 0, Eligible: 0, ReturnedHygieneEligible: 0, ReturnedAnyEligible: 0, Months: m };
+    for (const pt of newPats(o, p)) {
+      const fv = pt.DateFirstVisit;
+      const end = addMonths(fv, m);
+      const elig = end <= today;
+      const hyg = o.procedurelog.some((pl) => pl.PatNum === pt.PatNum && pl.ProcStatus === 2 && hygCodes.has(ix.code.get(pl.CodeNum).ProcCode) && pl.ProcDate > fv && pl.ProcDate <= end);
+      const any = o.appointment.some((a) => a.PatNum === pt.PatNum && aptStatus(a) === 2 && day(a.AptDateTime) > fv && day(a.AptDateTime) <= end);
+      const booked = o.appointment.some((a) => a.PatNum === pt.PatNum && aptStatus(a) === 1 && day(a.AptDateTime) >= today);
+      t.NewPatients++;
+      if (hyg) t.ReturnedHygiene++;
+      if (any) t.ReturnedAny++;
+      if (booked) t.BookedNow++;
+      if (elig) (t.Eligible++, hyg && t.ReturnedHygieneEligible++, any && t.ReturnedAnyEligible++);
+      else t.NotEligibleYet++;
+    }
+    return [t];
+  },
+
+  new_patients_by_provider(o, ix, p) {
+    const r2 = (v) => Math.round(v * 100) / 100;
+    const by = new Map();
+    for (const pt of newPats(o, p)) {
+      const fv = pt.DateFirstVisit;
+      const first = o.procedurelog.filter((pl) => pl.PatNum === pt.PatNum && pl.ProcStatus === 2 && pl.ProcDate === fv);
+      const per = new Map();
+      for (const pl of first) per.set(pl.ProvNum, (per.get(pl.ProvNum) || 0) + fee(pl));
+      const prov = [...per.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+      const provNum = prov ? prov[0] : 0;
+      const pr = ix.prov.get(provNum);
+      const v = by.get(provNum) || { ProvNum: provNum, Provider: pr ? pr.Abbr : "None", IsHygienist: pr && pr.IsSecondary ? 1 : 0, Patients: 0, FirstVisitProduction: 0, Production: 0 };
+      v.Patients++;
+      v.FirstVisitProduction = r2(v.FirstVisitProduction + first.reduce((a, pl) => a + fee(pl), 0));
+      v.Production = r2(v.Production + o.procedurelog.filter((pl) => pl.PatNum === pt.PatNum && pl.ProcStatus === 2 && pl.ProcDate >= fv).reduce((a, pl) => a + fee(pl), 0));
+      by.set(provNum, v);
+    }
+    return [...by.values()].sort((a, b) => b.Patients - a.Patients || a.ProvNum - b.ProvNum);
+  },
+
+  new_patient_acceptance(o, ix, p, today) {
+    const hyg = new Set(p.hygiene_codes || []);
+    const scheduled = new Set(o.appointment.filter((a) => aptStatus(a) === 1).map((a) => a.AptNum));
+    const last = new Map();
+    for (const pl of o.procedurelog) if (pl.ProcStatus === 2 && pl.ProcDate < today && (!last.has(pl.PatNum) || pl.ProcDate > last.get(pl.PatNum))) last.set(pl.PatNum, pl.ProcDate);
+    const r2 = (v) => Math.round(v * 100) / 100;
+    const t = { Patients: 0, Planned: 0, PlannedAmount: 0, Completed: 0, CompletedAmount: 0, SameDay: 0, SameDayAmount: 0, Scheduled: 0, ScheduledAmount: 0, Unscheduled: 0, UnscheduledAmount: 0, UnscheduledSchedule: 0, UnscheduledDiscuss: 0 };
+    const pats = new Set();
+    for (const pt of newPats(o, p)) {
+      const end = addDays(pt.DateFirstVisit, 30);
+      for (const pl of o.procedurelog) {
+        if (pl.PatNum !== pt.PatNum || ![1, 2].includes(pl.ProcStatus) || !pl.DateTP || pl.DateTP < pt.DateFirstVisit || pl.DateTP > end) continue;
+        if (hyg.has(ix.code.get(pl.CodeNum).ProcCode)) continue;
+        const f = fee(pl);
+        pats.add(pt.PatNum);
+        t.Planned++;
+        t.PlannedAmount = r2(t.PlannedAmount + f);
+        if (pl.ProcStatus === 2) {
+          t.Completed++;
+          t.CompletedAmount = r2(t.CompletedAmount + f);
+          if (pl.ProcDate === pl.DateTP) (t.SameDay++, (t.SameDayAmount = r2(t.SameDayAmount + f)));
+        } else if (pl.AptNum && scheduled.has(pl.AptNum)) (t.Scheduled++, (t.ScheduledAmount = r2(t.ScheduledAmount + f)));
+        else {
+          t.Unscheduled++;
+          t.UnscheduledAmount = r2(t.UnscheduledAmount + f);
+          const lv = last.get(pl.PatNum);
+          if (lv && pl.DateTP < lv) t.UnscheduledSchedule++;
+          else t.UnscheduledDiscuss++;
+        }
+      }
+    }
+    t.Patients = pats.size;
+    return [t];
+  },
+
+  patients_seen(o, ix, p) {
+    const done = o.appointment.filter((a) => aptStatus(a) === 2 && day(a.AptDateTime) >= p.from && day(a.AptDateTime) <= p.to && (ix.pat.get(a.PatNum) || {}).PatStatus !== 4);
+    return [{ Patients: new Set(done.map((a) => a.PatNum)).size, Visits: done.length }];
+  },
+
+  // Raw per-month counts, as the SQL returns them (the report's post adds Net).
+  patient_flow(o, ix, p) {
+    const L = Math.min(Math.max(Number(p.lapse_months) || 18, 1), 60);
+    const visits = o.appointment.filter((a) => aptStatus(a) === 2 && (ix.pat.get(a.PatNum) || {}).PatStatus !== 4).map((a) => ({ PatNum: a.PatNum, D: a.AptDateTime }));
+    const out = [];
+    for (let ms = `${p.from.slice(0, 7)}-01`; ms <= p.to && out.length < 36; ms = addMonths(ms, 1)) {
+      const next = addMonths(ms, 1);
+      const before = visits.filter((v) => v.D < next);
+      const active = new Set(before.filter((v) => v.D >= addMonths(next, -L)).map((v) => v.PatNum)).size;
+      const nw = o.patient.filter((pt) => pt.DateFirstVisit && pt.DateFirstVisit >= ms && pt.DateFirstVisit < next && pt.PatStatus !== 4).length;
+      const firstIn = new Map();
+      for (const v of before) if (v.D >= ms && (!firstIn.has(v.PatNum) || v.D < firstIn.get(v.PatNum))) firstIn.set(v.PatNum, v.D);
+      let returned = 0;
+      for (const [pat, first] of firstIn) {
+        const prev = before.filter((v) => v.PatNum === pat && v.D < ms).reduce((m, v) => (v.D > m ? v.D : m), "");
+        if (prev && prev < addMonths(first.slice(0, 10), -L) + first.slice(10)) returned++;
+      }
+      const last = new Map();
+      for (const v of before) if (!last.has(v.PatNum) || v.D > last.get(v.PatNum)) last.set(v.PatNum, v.D);
+      let lost = 0;
+      for (const [pat, d] of last) {
+        if (d < addMonths(ms, -L) || d >= addMonths(next, -L)) continue;
+        if (o.appointment.some((a) => a.PatNum === pat && aptStatus(a) === 1 && a.AptDateTime > d)) continue;
+        lost++;
+      }
+      out.push({ Month: ms.slice(0, 7), Active: active, New_: nw, Returned: returned, Lost: lost, LapseMonths: L });
+    }
+    return out;
   },
 
   visit_counts(o, ix, p) {

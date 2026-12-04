@@ -109,7 +109,13 @@ function startFakeOD({ port = 0, onRequest, demo = false } = {}) {
       if (p === "/queries/ShortQuery") {
         // Open Dental's /medications list has no RxCui; the medication tools read it this way.
         if (/FROM medication\b/i.test(String(rec.body && rec.body.SqlCommand))) {
-          return json(200, Object.values(state.medications || {}).map((m) => ({ MedicationNum: m.MedicationNum, RxCui: state.rxcuis ? state.rxcuis[m.MedicationNum] || 0 : 0 })));
+          const inList = /IN \(([\d,]+)\)/i.exec(rec.body.SqlCommand);
+          const want = inList ? new Set(inList[1].split(",").map(Number)) : null;
+          const all = Object.values(state.medications || {})
+            .filter((m) => !want || want.has(Number(m.MedicationNum)))
+            .map((m) => ({ MedicationNum: m.MedicationNum, RxCui: state.rxcuis ? state.rxcuis[m.MedicationNum] || 0 : 0 }));
+          // Like the real connection: a query answers at most 500 rows.
+          return json(200, all.slice(off, off + 500));
         }
         return json(200, [{ ProvNum: 1, GrossProduction: 1234.5 }]);
       }
@@ -246,7 +252,7 @@ function startFakeOD({ port = 0, onRequest, demo = false } = {}) {
         return json(200, { ok: true });
       }
       // ---- medications
-      if (p === "/medications" && req.method === "GET") return json(200, state.medications);
+      if (p === "/medications" && req.method === "GET") return json(200, state.medications.slice(off, off + 1000));
       if (p === "/medications" && req.method === "POST") {
         const num = state.nextMed++;
         const med = { MedicationNum: num, MedName: rec.body.MedName, GenericNum: state.ignoreGenericNum ? num : rec.body.GenericNum || num, Notes: rec.body.Notes || "", RxCui: 0, IsHidden: "false" };

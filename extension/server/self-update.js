@@ -126,11 +126,14 @@ function createSelfUpdater({
       running = s.current;
       return { dir: path.join(updateDir, s.current, "server"), version: s.current, trying: false };
     }
-    if (s.trying) {
-      s.trying = null;
-      s.tries = 0;
-      writeState(s);
-    }
+    // Forget saved versions this computer can't run (folder gone, or not newer than the
+    // installed copy): otherwise the update check counted them and said "up to date" while
+    // running something older (Ryan's computer, 2026-12-02: "current" 0.36.0, running 0.33.0).
+    let changed = false;
+    if (s.trying) (s.trying = null), (s.tries = 0), (changed = true);
+    if (s.current && !usable(s.current, s)) (s.current = null), (changed = true);
+    if (s.staged && !usable(s.staged, s)) (s.staged = null), (changed = true);
+    if (changed) writeState(s);
     running = installedVersion;
     return { dir: bakedDir, version: installedVersion, trying: false };
   }
@@ -215,7 +218,8 @@ function createSelfUpdater({
       if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
       const rel = await res.json();
       const v = String(rel.tag_name || "").replace(/^v/, "");
-      const have = [running, s0.staged, s0.current].filter(Boolean).reduce((a, b) => (compareVersions(a, b) >= 0 ? a : b));
+      // Only versions this computer can actually run count (see choose()).
+      const have = [running, usable(s0.staged, s0) && s0.staged, usable(s0.current, s0) && s0.current].filter(Boolean).reduce((a, b) => (compareVersions(a, b) >= 0 ? a : b));
       latestSeen = v || null;
       if (rel.prerelease || rel.draft || !/^\d+\.\d+\.\d+$/.test(v) || compareVersions(v, have) <= 0) {
         // Say which versions were compared, so "up to date" can always be explained.

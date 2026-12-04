@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.2 — 2026-12-04
+
+- **Fix: the connector could say "up to date" while running an old version.** On Ryan's computer, the saved update state named 0.36.0 as "current" though this computer couldn't run it (its folder gone, or not newer than the installed copy). The connector rightly ran its installed 0.33.0, but the update check counted the saved 0.36.0, so 0.34–0.36.0 all looked "up to date". (0.36.4's new status showed it: `current_update: 0.36.0` while running 0.33.0.) Now only versions this computer can actually run count, and saved ones it can't are forgotten at start.
+
 ## 0.37.1 — 2026-12-04
 
 - **Fix: RxCui for every medication.** 0.36.5 read the codes with one query, and a query answers at most 500 rows on this connection, so newer entries (e.g. Lipitor at TDC) showed `null`. The codes are now read 400 entries at a time. Found in the live test after the 0.36.5 update.

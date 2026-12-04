@@ -389,3 +389,40 @@ test("finder_counts (#87): the quick-pick counts match the lists they open", asy
   assert.equal(c.BenefitsLeft, ir.filter((r) => r.AnnualMax !== null && r.Remaining > 0).length);
   assert.ok(c.NoFuture > 0 && c.RecallOverdue > 0 && c.BenefitsLeft > 0);
 });
+
+test("Practice Numbers reports (#82): hours per employee, case acceptance, new patients by source, visit counts", async (t) => {
+  const { gw } = await stack(t);
+  const range = { from: "2026-06-01", to: "2026-11-30" };
+  // Hours per employee add up to staff_hours; first names only.
+  const emp = (await gw.runReport("staff_hours_by_employee", range)).rows;
+  const days = (await gw.runReport("staff_hours", range)).rows;
+  assert.equal(emp.length, 5);
+  assert.ok(Math.abs(emp.reduce((a, r) => a + r.Hours, 0) - days.reduce((a, r) => a + r.Hours, 0)) < 0.1);
+  for (const r of emp) assert.deepEqual(Object.keys(r), ["EmployeeNum", "FName", "IsHidden", "Hours"]);
+  // Case acceptance: the parts add up to what was planned.
+  const ca = (await gw.runReport("case_acceptance", range)).rows;
+  assert.ok(ca.length && ca[0].Planned > 0);
+  for (const r of ca) {
+    assert.equal(r.Completed + r.Scheduled + r.Unscheduled, r.Planned);
+    assert.equal(r.UnscheduledSchedule + r.UnscheduledDiscuss, r.Unscheduled);
+    assert.ok(r.SameDay <= r.Completed);
+    assert.ok(Math.abs(r.CompletedAmount + r.ScheduledAmount + r.UnscheduledAmount - r.PlannedAmount) < 0.05);
+  }
+  // New patients by source: never a patient's or private person's name.
+  const src = (await gw.runReport("new_patients_by_source", { from: "2025-01-01", to: "2026-12-31" })).rows;
+  const names = src.map((r) => r.Source);
+  assert.ok(names.includes("Patient referral") && names.includes("Other person") && names.includes("WORD OF MOUTH") && names.includes("Unknown"), names.join("|"));
+  assert.ok(names.includes("Dana Rivera (fake)"), "a referring doctor is named");
+  assert.ok(!names.some((n) => /Neighbor|Sam\b/.test(n)), "never another person's name");
+  const np = (await gw.runReport("new_patients", { from: "2025-01-01", to: "2026-12-31" })).rows;
+  assert.ok(src.reduce((a, r) => a + r.Patients, 0) >= 1);
+  assert.ok(np);
+  // Visit counts: the office row and provider rows per day.
+  const vc = (await gw.runReport("visit_counts", { from: "2026-11-01", to: "2026-11-30" })).rows;
+  const office = vc.filter((r) => r.ProvNum === 0);
+  assert.ok(office.length > 5);
+  for (const o of office) {
+    const provRows = vc.filter((r) => r.Date === o.Date && r.ProvNum !== 0);
+    assert.ok(provRows.length >= 1 && provRows.every((r) => r.Visits <= o.Visits), o.Date);
+  }
+});

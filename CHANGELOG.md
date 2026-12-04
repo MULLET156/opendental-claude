@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.36.3 — 2026-12-03
+
+Four reports for Practice Numbers (#82, Ryan: "let's do them"). Each has a demo answer and was checked on TDC's Open Dental after hours. The Practice Numbers key may run them.
+
+- **`staff_hours_by_employee`** (from/to): hours per employee from the time clock (same rules as `staff_hours`), with **first name only**, for the owner's labour cost by job title. Staff only, never patients. TDC November: 5 people, 501.6 hours.
+- **`case_acceptance`** (from/to, optional providers): treatment planned in the period (by DateTP), by provider: Planned, and of that Completed (and SameDay: completed the day it was planned), Scheduled, and Unscheduled split as in `plan_status`. Counts and $; hygiene codes left out. TDC Sep–Nov, Dr. Millet: $447,882 planned, $163,436 completed ($40,886 same day), $48,174 scheduled, $236,272 not scheduled (129 presented, 293 to discuss).
+- **`new_patients_by_source`** (from/to): new patients by their first "referred from" source, with their production since the first visit. A patient who referred is shown as "Patient referral", another person as "Other person", and no source as "Unknown". Only sources (e.g. WORD OF MOUTH, GOOGLE) and referring doctors are named; a patient's or private person's name never is. TDC 2026: patient referral 47, drive-by 18, word of mouth 12, unknown 11, Google 8…
+- **`visit_counts`** (from/to, optional providers): completed visits per day, for the office and per provider (appointments with a procedure they completed), for production per visit. TDC November: 183 office visits, 161 doctor, 95 hygiene.
+- Demo: referral sources (a source, a referring doctor, a patient, another person) on the new patients.
+
 ## 0.36.2 — 2026-12-03
 
 **Urgent fix** for the gateway stopping at TDC after about 2 hours (#88, TDC-Office-Plan #317) and Treatment Finder lock-ups (#87). Each Finder page load ran a whole-office insurance report that took about 50 s. A few of those filled the gateway's 4 Open Dental slots, and every other request waited, even ones whose module had already given up.

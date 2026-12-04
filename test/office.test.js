@@ -492,6 +492,8 @@ test("Practice Numbers (issue #14): its key runs exactly its reports, writes not
     "daily_wins", "daysheet_goals", "goals_by_day", "reappointment_rate", "recall_totals", "staff_hours",
     // #82 (2026-12-03): owner-level Practice Numbers; staff first names only, no patients
     "case_acceptance", "new_patients_by_source", "staff_hours_by_employee", "visit_counts",
+    // #95 (2026-12-04): Patients tab, counts only
+    "new_patient_acceptance", "new_patient_retention", "new_patients_by_month", "new_patients_by_provider", "patient_flow", "patients_seen",
   ].sort());
   assert.ok(p.allow.every((a) => a.methods.every((m) => m === "GET")));
   for (const name of p.reports) assert.ok(REPORTS[name].columns, `${name} declares its columns`);

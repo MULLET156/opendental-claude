@@ -426,3 +426,34 @@ test("Practice Numbers reports (#82): hours per employee, case acceptance, new p
     assert.ok(provRows.length >= 1 && provRows.every((r) => r.Visits <= o.Visits), o.Date);
   }
 });
+
+test("Patients tab reports (#95): new patients by month/provider, retention, acceptance, patients seen, patient flow", async (t) => {
+  const { gw } = await stack(t);
+  const yr = { from: "2025-12-01", to: "2026-11-30" };
+  const bySrc = (await gw.runReport("new_patients_by_source", yr)).rows;
+  const byMonth = (await gw.runReport("new_patients_by_month", yr)).rows;
+  assert.equal(byMonth.reduce((a, r) => a + r.Patients, 0), bySrc.reduce((a, r) => a + r.Patients, 0), "months add up to the year");
+  assert.ok(byMonth.every((r) => /^\d{4}-\d{2}$/.test(r.Month)));
+  assert.ok(!byMonth.some((r) => /Neighbor|Sam\b/.test(r.Source)), "never another person's name");
+  const total = bySrc.reduce((a, r) => a + r.Patients, 0);
+  const ret = (await gw.runReport("new_patient_retention", yr)).rows[0];
+  assert.equal(ret.NewPatients, total);
+  assert.equal(ret.Eligible + ret.NotEligibleYet, ret.NewPatients);
+  assert.ok(ret.ReturnedHygieneEligible <= ret.ReturnedHygiene && ret.ReturnedHygiene <= ret.NewPatients && ret.Months === 6);
+  const prov = (await gw.runReport("new_patients_by_provider", yr)).rows;
+  assert.equal(prov.reduce((a, r) => a + r.Patients, 0), total);
+  assert.ok(prov.every((r) => r.FirstVisitProduction <= r.Production + 0.01));
+  const acc = (await gw.runReport("new_patient_acceptance", yr)).rows[0];
+  assert.equal(acc.Completed + acc.Scheduled + acc.Unscheduled, acc.Planned);
+  assert.ok(acc.Patients <= total);
+  const seen = (await gw.runReport("patients_seen", { from: "2026-11-01", to: "2026-11-30" })).rows[0];
+  const daily = (await gw.runReport("visit_counts", { from: "2026-11-01", to: "2026-11-30" })).rows.filter((r) => r.ProvNum === 0);
+  assert.equal(seen.Visits, daily.reduce((a, r) => a + r.Visits, 0), "same visits as visit_counts");
+  assert.ok(seen.Patients <= daily.reduce((a, r) => a + r.Patients, 0) && seen.Patients > 0);
+  const flow = (await gw.runReport("patient_flow", { from: "2026-06-01", to: "2026-11-30" })).rows;
+  assert.deepEqual(flow.map((r) => r.Month), ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]);
+  for (const r of flow) assert.equal(r.Net, r.New + r.Returned - r.Lost);
+  assert.ok(flow.every((r) => r.Active > 0 && r.LapseMonths === 18));
+  const f12 = (await gw.runReport("patient_flow", { from: "2026-11-01", to: "2026-11-30", lapse_months: 12 })).rows[0];
+  assert.ok(f12.Active <= flow[5].Active, "a shorter window counts fewer as active");
+});

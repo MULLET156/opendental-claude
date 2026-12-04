@@ -13,6 +13,17 @@ Connect [Open Dental](https://www.opendental.com/) to Claude, and to the apps yo
 
 All three share one core (`core/`), so the safety rules are the same everywhere. There are **no dependencies** to install; everything runs on plain Node.js, and Claude desktop supplies its own copy for the connector.
 
+### Which part do I need?
+
+| You want to… | Install | Steps |
+|---|---|---|
+| **Ask Claude about your office** in the Claude desktop app (schedule, patients, chart, production, A/R…) | The Claude connector and skills on each computer that runs Claude. Nothing on a server. | [1–3](#quick-start) |
+| **Use Open Dental from Claude Code or your own Claude agent** (scripts, automations, the Claude Agent SDK) | The same connector, started by your agent from a copy of this repository. Nothing on a server. | [1, 2 and 3B](#3b-claude-code-or-your-own-claude-agent) |
+| **Let your own programs use Open Dental** (a dashboard, reports, a website tool) | The app gateway on one office server: Windows Setup or Docker. | [4](#4-optional-install-the-app-gateway-for-your-own-apps) |
+| Run Toledo Dental Care's office apps (Dashboard, Daysheet, Treatment Finder…) | The Dental Office Suite (Docker / TrueNAS), which includes the gateway. | [docs/tdc-office.md](docs/tdc-office.md) |
+
+You only need the gateway or the suite for the last two. Claude talking to Open Dental needs neither.
+
 > This GitHub repository is the master copy. Download releases from here; copies elsewhere may be out of date.
 >
 > Independent, community project. Not affiliated with or endorsed by Open Dental Software, Inc. "Open Dental" is their trademark.
@@ -126,6 +137,10 @@ A list of providers means everything works. `401` means a key is wrong or the AP
 
 ### 3. Install the Claude connector and skills
 
+**3A** is for the Claude desktop app, which is what most people use. **3B** is for Claude Code and your own Claude agents.
+
+#### 3A. Claude desktop
+
 Download **opendental-&lt;version&gt;.mcpb** and **opendental-&lt;version&gt;.plugin** (e.g. `opendental-0.24.1.mcpb`) from the [latest release](https://github.com/MULLET156/opendental-claude/releases/latest).
 
 1. Install the **.mcpb** file in Claude desktop on the computer you'll use, any of these ways:
@@ -143,6 +158,66 @@ Download **opendental-&lt;version&gt;.mcpb** and **opendental-&lt;version&gt;.pl
 3. Start a new chat and ask Claude: **"Check my Open Dental connection."**
 
 To try everything without real patient data, use the cloud URL with the public test keys on Open Dental's API setup page.
+
+#### 3B. Claude Code or your own Claude agent
+
+The connector is a standard MCP server, so any Claude agent can use it: Claude Code, an app built with the Claude Agent SDK, or anything else that starts MCP servers. You need **Node.js 20 or newer** and a copy of this repository. There's nothing to `npm install`.
+
+```bash
+git clone https://github.com/MULLET156/opendental-claude.git
+```
+
+**Claude Code.** Add it for all your projects; the keys stay in your own Claude settings (`~/.claude.json`), never in a project:
+
+```bash
+claude mcp add --scope user --transport stdio opendental \
+  --env OD_BASE_URL=http://192.168.1.20:30223/api/v1 \
+  --env OD_DEVELOPER_KEY=your-developer-key \
+  --env OD_CUSTOMER_KEY=your-customer-key \
+  -- node /path/to/opendental-claude/extension/server/main.js
+```
+
+Then add the skills, at the Claude Code prompt:
+
+```
+/plugin marketplace add MULLET156/opendental-claude
+/plugin install opendental@opendental-claude
+```
+
+Start Claude Code and ask: **"Check my Open Dental connection."**
+
+**Your own agent** (Claude Agent SDK or another MCP client): start the same command as a stdio MCP server, with the settings as environment variables. For example, in a `.mcp.json` or the SDK's `mcpServers` option:
+
+```json
+{
+  "mcpServers": {
+    "opendental": {
+      "command": "node",
+      "args": ["/path/to/opendental-claude/extension/server/main.js"],
+      "env": {
+        "OD_BASE_URL": "${OD_BASE_URL}",
+        "OD_DEVELOPER_KEY": "${OD_DEVELOPER_KEY}",
+        "OD_CUSTOMER_KEY": "${OD_CUSTOMER_KEY}"
+      }
+    }
+  }
+}
+```
+
+Keep the keys in the environment (as above), not in a file you share or commit.
+
+Settings (environment variables):
+
+| Setting | Default | What it does |
+|---|---|---|
+| `OD_BASE_URL` | (required) | The API Service, e.g. `http://192.168.1.20:30223/api/v1`, or the cloud `https://api.opendental.com/api/v1`. |
+| `OD_DEVELOPER_KEY`, `OD_CUSTOMER_KEY` | (required) | Your Open Dental keys. |
+| `OD_API_PLAN` | `standard` | Only for the cloud URL: `read-all`, `standard` or `enterprise`. Sets how fast requests may go. |
+| `OD_ALLOW_WRITES` | `false` | `true` lets the agent book, move, confirm or break appointments, add commlogs and update lab cases. |
+| `OD_ALLOW_CHART_CHANGES` | `false` | `true` lets it write unsigned notes, treatment plans and procedure status. Never signs. |
+| `OD_MAX_ROWS` | `500` | Most rows one tool call returns. |
+
+Leave the two `ALLOW` settings off for agents that run unattended, unless you've tested what they do on a test patient. The desktop app asks you before each change; an agent may not. Update with `git pull`: a copy run this way doesn't update itself, unlike the desktop extension.
 
 ### 4. (Optional) Install the app gateway, for your own apps
 

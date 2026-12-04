@@ -9,6 +9,13 @@
 - Change tools must be marked as changes (`readOnlyHint: false`), refuse to run unless their setting is on ("Allow schedule changes" → `allowWrites`, "Allow chart changes" → `allowChartChanges`), validate every input, and check targets belong to the named patient. Never sign notes or plans.
 - New reports go in `core/reports.js` with typed parameters; never paste caller input into SQL. Every report also gets a demo answer in `opendental-demo/fake-reports.js` (a test checks it).
 - Build and test against the demo Open Dental (`npm run demo`), never the office one; only invented data in `opendental-demo/`.
+- **The Windows install keeps step with the gateway** (Ryan, 2026-12-04). It's the install option for other offices; Docker/TrueNAS is TDC's. When a gateway change adds or changes a preset, a setting (an environment variable), or something an office has to set up, update in the same pull request:
+  - `gateway/windows/setup.ps1` and `setup-helper.js`;
+  - `gateway/windows/settings.txt`;
+  - `docs/install-gateway-windows.md`;
+  - the README's install section.
+
+  A test in `test/windows-setup.test.js` fails if a preset or setting is missing from them. Installed Windows gateways update their code by themselves daily; Setup only has to offer and keep the new settings.
 - Keep one version number in `package.json`, `extension/manifest.json` and `plugin/.claude-plugin/plugin.json`. Add a `CHANGELOG.md` entry for every release. When adding connector tools, list them in `extension/manifest.json` `tools` too (a test checks this).
 
 ## Branches, pull requests and merging

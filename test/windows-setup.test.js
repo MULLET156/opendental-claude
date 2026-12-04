@@ -189,3 +189,27 @@ test("setup: APPS makes a key per new app (shown once), keeps existing keys, rem
   assert.deepEqual(refreshPresets(stale), ["dash"]);
   assert.deepEqual(stale.apps[0].reports, PRESETS.reports.reports);
 });
+
+test("the Windows install stays in step with the gateway: every preset and setting is offered and documented", () => {
+  const fsx = require("node:fs");
+  const read = (f) => fsx.readFileSync(path.join(__dirname, "..", f), "utf8");
+  const { PRESETS } = require("../gateway/presets");
+  const { SETUP_PRESETS } = require("../gateway/windows/setup-helper");
+  const settings = read("gateway/windows/settings.txt");
+  const readme = read("README.md");
+  const guide = read("docs/install-gateway-windows.md");
+  const presets = Object.keys(PRESETS).filter((p) => p !== "dev");
+  assert.deepEqual(SETUP_PRESETS, presets, "Setup offers every preset");
+  for (const p of presets) {
+    assert.match(settings, new RegExp(`^#\\s+${p}\\s`, "m"), `settings.txt explains the ${p} preset`);
+    assert.match(readme, new RegExp(`^\\s*\\|\\s*\`${p}\`\\s*\\|`, "m"), `README's preset table lists ${p}`);
+    assert.match(guide, new RegExp(`\`${p}\``), `the Windows guide mentions ${p}`);
+  }
+  // Every setting the gateway reads from its environment is either Setup's own or in the guide.
+  const src = read("gateway/server.js") + read("gateway/runner.js");
+  const vars = [...new Set([...src.matchAll(/process\.env\.([A-Z_]+)/g)].map((m) => m[1]))];
+  const internal = ["GATEWAY_CONFIG", "GATEWAY_PARENT_PID", "OD_DEVELOPER_KEY", "OD_CUSTOMER_KEY", "OD_BASE_URL", "LAB_SYNC_SECRET"];
+  for (const v of vars.filter((x) => !internal.includes(x))) assert.match(guide, new RegExp(`\`${v}\``), `the Windows guide documents ${v}`);
+  // Setup keeps settings it doesn't manage itself when it rewrites data\.env.
+  assert.match(read("gateway/windows/setup.ps1"), /\$known -notcontains \$k/);
+});

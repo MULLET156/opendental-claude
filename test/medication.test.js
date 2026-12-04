@@ -11,7 +11,8 @@ async function setup(t, { allowChartChanges = true } = {}) {
   const client = createClient({ baseUrl: od.url, developerKey: "dev1", customerKey: "cust1" });
   const tools = Object.fromEntries(buildMedicationTools(client, { allowChartChanges }).map((x) => [x.name, x]));
   const run = (name, args) => tools[name].run(args);
-  const writes = () => od.requests.filter((r) => r.method !== "GET");
+  // ShortQuery is a read (the RxCui lookup), sent as PUT.
+  const writes = () => od.requests.filter((r) => r.method !== "GET" && !/\/queries\/ShortQuery/.test(r.url || r.path || ""));
   return { od, run, writes, tools };
 }
 
@@ -124,6 +125,8 @@ test("notes: generics only, read back, unchanged notes left alone", async (t) =>
   const r = await run("od_set_medication_notes", { medication_num: 11, notes: " Statin for treatment of high cholesterol " });
   assert.equal(r.results.before, "Statin");
   assert.equal(r.results.after.Notes, "Statin for treatment of high cholesterol");
+  // The brand (12) keeps its own copy of the note; the result says so.
+  assert.deepEqual(r.brands_with_old_note, [{ MedicationNum: 12, MedName: "Lipitor (Atorvastatin)" }]);
   const n = writes().length;
   assert.match((await run("od_set_medication_notes", { medication_num: 11, notes: "Statin for treatment of high cholesterol" })).note, /already match/);
   await assert.rejects(run("od_set_medication_notes", { medication_num: 12, notes: "x" }), /is a brand.*medication 11/);
@@ -132,4 +135,21 @@ test("notes: generics only, read back, unchanged notes left alone", async (t) =>
   assert.equal(writes().length, n);
   od.state.ignoreMedPut = true;
   await assert.rejects(run("od_set_medication_notes", { medication_num: 11, notes: "Other" }), /NOT made/);
+});
+
+test("RxCui: read from the medication table, because Open Dental's list leaves it out", async (t) => {
+  const { run, od } = await setup(t, { allowChartChanges: false });
+  od.state.rxcuis = { 11: 83367, 12: 153165 };
+  const all = await run("od_list_medications", {});
+  assert.equal(all.results.find((m) => m.MedicationNum === 11).RxCui, 83367);
+  assert.equal(all.results.find((m) => m.MedicationNum === 12).RxCui, 153165);
+  assert.equal(all.results.find((m) => m.MedicationNum === 13).RxCui, 0);
+  assert.ok(od.requests.some((r) => /ShortQuery/.test(r.url || r.path || "")));
+});
+
+test("create: tool text asks for plain names, no parentheses", async (t) => {
+  const { tools } = await setup(t);
+  assert.match(tools.od_create_medication.description, /'Atorvastatin'/);
+  assert.match(tools.od_create_medication.description, /'Lipitor'/);
+  assert.doesNotMatch(tools.od_create_medication.description, /Generic \(Brand\)/);
 });

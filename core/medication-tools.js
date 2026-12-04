@@ -71,7 +71,7 @@ function shapeMed(m, byNum) {
     GenericNum: gen,
     generic_name: gen === num ? m.MedName : generic ? generic.MedName : m.genericName || null,
     hidden: isTrue(m.IsHidden),
-    RxCui: m.RxCui || 0,
+    RxCui: m.RxCui === null || m.RxCui === undefined ? null : Number(m.RxCui) || 0,
     Notes: m.Notes || "",
   };
 }
@@ -94,8 +94,27 @@ function buildMedicationTools(od, { allowChartChanges = false } = {}) {
     const { rows } = await od.getAll("/medications", {}, { allRows: true });
     return rows;
   }
+  // Open Dental's /medications list leaves out RxCui, so every entry read as 0 (seen at TDC:
+  // codes set in Open Dental showed 0 here). Fill it from the medication table when a
+  // read-only query is possible; otherwise report it as unknown (null), never as 0.
+  async function rxCuis() {
+    if (typeof od.shortQuery !== "function") return null;
+    try {
+      const { rows } = await od.shortQuery("SELECT MedicationNum, RxCui FROM medication", { limit: 100000 });
+      return new Map(rows.map((r) => [Number(r.MedicationNum), Number(r.RxCui) || 0]));
+    } catch {
+      return null;
+    }
+  }
   async function medIndex() {
     const rows = await allMeds();
+    if (rows.some((m) => m.RxCui === undefined || m.RxCui === null || Number(m.RxCui) === 0)) {
+      const codes = await rxCuis();
+      for (const m of rows) {
+        if (codes && codes.has(Number(m.MedicationNum))) m.RxCui = codes.get(Number(m.MedicationNum));
+        else if (!codes) m.RxCui = null; // couldn't look it up: unknown, not 0
+      }
+    }
     return { rows, byNum: new Map(rows.map((m) => [Number(m.MedicationNum), m])) };
   }
   async function getMed(num) {
@@ -176,10 +195,10 @@ function buildMedicationTools(od, { allowChartChanges = false } = {}) {
       name: "od_create_medication",
       annotations: WRITE,
       description:
-        "CHART CHANGE. Add a medication to the office's medication list. Without generic_num it is a generic (name it 'Generic (Brand)', e.g. 'Atorvastatin (Lipitor)'); with generic_num it is a brand linked to that generic (name it 'Brand (Generic)'). The name and generic link can never be changed afterwards, in Open Dental or here, so check spelling and the generic with od_list_medications and show the user the exact name first. Refused when the same name already exists. Needs Open Dental 26.1.14+ to link a brand.",
+        "CHART CHANGE. Add a medication to the office's medication list. Office naming: a generic is named by its generic name only, e.g. 'Atorvastatin' (combinations with ' / ', e.g. 'Lisinopril / Hydrochlorothiazide'); a brand is named by its brand name only, e.g. 'Lipitor', with generic_num linking it to its generic. No parentheses: Open Dental shows the generic in its own column. Add each brand as its own entry. The name and generic link can never be changed afterwards, in Open Dental or here, so check spelling and the generic with od_list_medications and show the user the exact name first. Refused when the same name already exists. Needs Open Dental 26.1.14+ to link a brand.",
       inputSchema: obj(
         {
-          med_name: str("Exact medication name, e.g. 'Lovastatin (Mevacor)'."),
+          med_name: str("Exact medication name: the generic name for a generic ('Lovastatin'), the brand name for a brand ('Mevacor')."),
           generic_num: int("For a brand: MedicationNum of its generic. Omit for a generic."),
           notes: str("Optional notes (generics only), e.g. what it treats."),
         },
@@ -249,7 +268,7 @@ function buildMedicationTools(od, { allowChartChanges = false } = {}) {
       name: "od_set_medication_notes",
       annotations: WRITE,
       description:
-        "CHART CHANGE. Replace the notes on a generic medication in the office's medication list (brands show their generic's notes, so set it on the generic). The office style is one short line: drug class and what it treats, e.g. 'Statin for treatment of high cholesterol'. Show the user the old and new note first. Needs Open Dental 26.1.14+.",
+        "CHART CHANGE. Replace the notes on a generic medication in the office's medication list (Open Dental lets the API change notes on generics only). Office style: one short line, drug class and what it treats, e.g. 'Statin for treatment of high cholesterol', starting with a warning where it matters in the chair: BLEEDING RISK, MRONJ RISK, INFECTION RISK, SEDATION CAUTION, EPINEPHRINE CAUTION, STEROID CAUTION, OPIOID BLOCKER. Show the user the old and new note first. Brand entries keep their own copy of the note; the result lists brands whose note now differs, which only a database edit can update. Needs Open Dental 26.1.14+.",
       inputSchema: obj({ medication_num: int("MedicationNum of a generic."), notes: str("New notes; replaces the old ones. Empty text clears them.") }, ["medication_num", "notes"]),
       run: async (a) => {
         needChart();
@@ -268,7 +287,13 @@ function buildMedicationTools(od, { allowChartChanges = false } = {}) {
         if (String(after.Notes ?? "").replace(/\r\n/g, "\n").trim() !== notes.replace(/\r\n/g, "\n")) {
           throw new ODError(`Open Dental accepted the request but the notes on medication ${num} did not change. Treat this change as NOT made (Open Dental 26.1.14+ is needed).`, { code: "not_applied" });
         }
-        return out({ before, after: shapeMed(after, byNum) }, { verified: "Read back from Open Dental after saving." });
+        const stale = [...byNum.values()]
+          .filter((b) => Number(b.GenericNum) === num && Number(b.MedicationNum) !== num && String(b.Notes ?? "").trim() !== notes)
+          .map((b) => ({ MedicationNum: Number(b.MedicationNum), MedName: b.MedName }));
+        return out(
+          { before, after: shapeMed(after, byNum) },
+          { verified: "Read back from Open Dental after saving.", ...(stale.length ? { brands_with_old_note: stale } : {}) }
+        );
       },
     },
 

@@ -160,16 +160,18 @@ function syncModuleKeys({ configDir, modulesDir, log = () => {}, force = false }
  * Bring module keys up to their current presets (#85). A module's key used to keep the
  * permissions it got the day it was made, so reports and rules added to a preset later never
  * reached it (and the runner in an old Docker image made new keys from its own old presets).
- * Only for configs whose module keys are made automatically (moduleKeys "auto"), and only apps
- * named after a module: the allow rules, reports, actions, body limit, patient-name setting and
+ * For apps that name their preset ("preset", e.g. from Windows Setup's APPS=), and in configs
+ * whose module keys are made automatically (moduleKeys "auto"), apps named after a module: the allow rules, reports, actions, body limit, patient-name setting and
  * the preset's row limit follow the preset; the key, "disabled" and anything else are kept.
  * Changes cfg in place; returns the names it updated.
  */
 function refreshPresets(cfg) {
   const updated = [];
-  if (!cfg || cfg.moduleKeys !== "auto" || !Array.isArray(cfg.apps)) return updated;
+  if (!cfg || !Array.isArray(cfg.apps)) return updated;
   cfg.apps = cfg.apps.map((app) => {
-    const preset = app && MODULE_PRESETS[app.name];
+    // Apps that name their preset (Windows Setup's APPS=), and module keys made automatically.
+    const preset =
+      app && app.preset && PRESETS[app.preset] && app.preset !== "dev" ? app.preset : cfg.moduleKeys === "auto" && app ? MODULE_PRESETS[app.name] : null;
     if (!preset || !PRESETS[preset] || !app.keyHash) return app;
     const fresh = presetApp(app.name, preset, app.keyHash);
     const next = { ...app };

@@ -6,6 +6,8 @@
     - downloads Node.js (checked against nodejs.org's published checksums) into the
       install folder; nothing else on the computer is changed
     - asks for the Open Dental keys and tests them
+    - makes a key for each of your apps, with the permissions you pick, and can let
+      other office computers reach it
     - optionally sets up the lab tracker sync (picks the in-house lab from a list,
       makes the shared secret, previews what would be sent)
     - creates the "Open Dental Gateway" startup task
@@ -228,7 +230,7 @@ function Write-EnvFile([string]$file, [hashtable]$map) {
 
 # ---------------------------------------------------------------- settings.txt
 
-$SettingNames = @("DEVELOPER_KEY", "CUSTOMER_KEY", "OPEN_DENTAL_ADDRESS", "API_PLAN", "LAB_SYNC", "LAB_TRACKER_ADDRESS", "IN_HOUSE_LABS", "SYNC_START_DATE", "PATIENT_FORMAT", "SEND_PATIENT_NUMBER", "SHARED_SECRET", "SEND_TEST", "STAGE", "AUTO_UPDATE", "UPDATE_HOUR")
+$SettingNames = @("DEVELOPER_KEY", "CUSTOMER_KEY", "OPEN_DENTAL_ADDRESS", "API_PLAN", "LAB_SYNC", "LAB_TRACKER_ADDRESS", "IN_HOUSE_LABS", "SYNC_START_DATE", "PATIENT_FORMAT", "SEND_PATIENT_NUMBER", "SHARED_SECRET", "SEND_TEST", "STAGE", "AUTO_UPDATE", "UPDATE_HOUR", "APPS", "ALLOW_NETWORK")
 
 # Reads NAME=value lines (comments start with #). Returns only the values filled in.
 function Read-Settings([string]$file) {
@@ -317,6 +319,15 @@ $Source   = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\.."))
 $SettingsFile = @((Join-Path (Split-Path $Source -Parent) "settings.txt"), (Join-Path $PSScriptRoot "settings.txt")) |
   Where-Object { Test-Path $_ } | Select-Object -First 1
 
+# Writes a text file only administrators and the system can read (for new app keys).
+function Write-PrivateFile([string]$file, [string[]]$lines) {
+  if (-not (Test-Path $file)) { New-Item -ItemType File -Path $file | Out-Null }
+  & icacls.exe $file /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" | Out-Null
+  [IO.File]::WriteAllText($file, (($lines -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding $false))
+}
+
+$FirewallRule = "Open Dental Gateway"
+
 Write-Host ""
 Write-Host "  Open Dental Gateway setup" -ForegroundColor White
 Write-Host "  Install folder: $InstallDir" -ForegroundColor DarkGray
@@ -330,6 +341,10 @@ if ($Uninstall) {
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
     Good "Startup task removed. The gateway is stopped."
   } else { Good "There was no startup task." }
+  if (Get-NetFirewallRule -DisplayName $FirewallRule -ErrorAction SilentlyContinue) {
+    Remove-NetFirewallRule -DisplayName $FirewallRule
+    Good "Firewall rule removed."
+  }
   if ((Test-Path $InstallDir) -and (AskYes "Also delete $InstallDir, including the saved keys and logs?" $false)) {
     Remove-Item -Recurse -Force $InstallDir
     Good "Deleted $InstallDir."
@@ -345,7 +360,7 @@ try {
 
   # ------------------------------------------------------------ 1. files
 
-  Step "1/5  Installing files"
+  Step "1/6  Installing files"
   New-Item -ItemType Directory -Force -Path $InstallDir, $DataDir, $LogDir | Out-Null
   Stop-Gateway
 
@@ -368,7 +383,7 @@ try {
 
   # ------------------------------------------------------------ 2. Node.js
 
-  Step "2/5  Node.js"
+  Step "2/6  Node.js"
   $haveNode = $false
   if (Test-Path $script:Node) {
     $v = (& $script:Node -v) -replace '^v', ''
@@ -405,9 +420,9 @@ try {
 
   # ------------------------------------------------------------ 3. Open Dental keys
 
-  Step "3/5  Open Dental connection"
+  Step "3/6  Open Dental connection"
   $st = Read-Settings $SettingsFile
-  $auto = [bool]($st['DEVELOPER_KEY'] -or $st['CUSTOMER_KEY'] -or $st['LAB_SYNC'] -or $st['LAB_TRACKER_ADDRESS'] -or $st['SHARED_SECRET'])
+  $auto = [bool]($st['DEVELOPER_KEY'] -or $st['CUSTOMER_KEY'] -or $st['LAB_SYNC'] -or $st['LAB_TRACKER_ADDRESS'] -or $st['SHARED_SECRET'] -or $st['APPS'] -or $st['ALLOW_NETWORK'])
   if ($auto) { Good "Using the answers in $SettingsFile" }
   $envMap = Read-EnvFile $EnvFile
   $current = Helper @("get", $Config)
@@ -469,9 +484,55 @@ try {
   # The keys are saved in data\.env now; don't leave them in settings.txt.
   Scrub-Settings $SettingsFile @("DEVELOPER_KEY", "CUSTOMER_KEY")
 
-  # ------------------------------------------------------------ 4. lab tracker sync
+  # ------------------------------------------------------------ 4. apps and network
 
-  Step "4/5  Lab tracker sync"
+  Step "4/6  Apps and network"
+  # Each program that calls the gateway gets its own key and only the permissions of its preset.
+  $appsText = ""
+  $networkChoice = ""
+  $haveApps = @($current.appList)
+  if ($haveApps.Count -gt 0) { Good ("Apps already set up: " + (($haveApps | ForEach-Object { if ($_.preset) { "$($_.name) ($($_.preset))" } else { $_.name } }) -join ", ")) }
+  if ($keepAll) {
+    Good "Keeping the apps and network setting"
+  } else {
+    if ($auto -and $st['APPS']) {
+      $appsText = $st['APPS']
+      Good "Apps from settings.txt: $appsText"
+    } elseif (-not $auto -or ($haveApps.Count -eq 0 -and -not ($st['LAB_SYNC'] -and (Is-Yes $st['LAB_SYNC'])))) {
+      # Ask when Setup isn't using settings.txt, or when nothing would run otherwise.
+      Say "   Each program that uses the gateway gets its own key, with only the permissions you pick."
+      $list = @()
+      $more = AskYes "Add an app key now?" ($haveApps.Count -eq 0)
+      while ($more) {
+        $n = Ask "App name (letters, numbers, - and _), e.g. my-dashboard"
+        if (-not $n) { break }
+        Say "   What may '$n' do?"
+        $presets = @($current.presets)
+        $def = 1
+        for ($i = 0; $i -lt $presets.Count; $i++) {
+          if ($presets[$i].name -eq "readonly") { $def = $i + 1 }
+          Say ("     {0,2} = {1}: {2}" -f ($i + 1), $presets[$i].name, $presets[$i].description) "DarkGray"
+        }
+        $pick = Ask "Choose a number" ([string]$def)
+        $idx = 0
+        if (-not [int]::TryParse($pick, [ref]$idx) -or $idx -lt 1 -or $idx -gt $presets.Count) { Warn "That's not one of the numbers; using readonly."; $idx = $def }
+        $list += "$($n):$($presets[$idx - 1].name)"
+        $more = AskYes "Add another app?" $false
+      }
+      $appsText = $list -join ","
+    }
+    if ($auto -and $st['ALLOW_NETWORK']) {
+      if (Is-Yes $st['ALLOW_NETWORK']) { $networkChoice = "network" }
+      elseif (Is-No $st['ALLOW_NETWORK']) { $networkChoice = "local" }
+      else { Warn "ALLOW_NETWORK should be yes or no; keeping the saved setting." }
+    } elseif (-not $auto) {
+      $networkChoice = if (AskYes "Let other computers on the office network use the gateway? (No = only programs on this server)" ([bool]$current.network)) { "network" } else { "local" }
+    }
+  }
+
+  # ------------------------------------------------------------ 5. lab tracker sync (optional)
+
+  Step "5/6  Lab tracker sync (optional)"
   $ls = $current.labSync
   $syncOn = $false
   $writeEnv = @{}
@@ -489,8 +550,8 @@ try {
   } elseif ($auto -and -not $st['LAB_SYNC'] -and $ls -and $ls.enabled) {
     $syncOn = $true
   } else {
-    Say "   Sends new Open Dental lab cases to a web lab tracker (patient as 'J. Smith' only)"
-    Say "   and writes 'ready' (and 'sent' for outside labs) back. See docs\lab-tracker-sync.md."
+    Say "   Only for the TDC Lab Tracker web app: sends new Open Dental lab cases to it (patient as"
+    Say "   'J. Smith' only) and writes 'ready' back. Most offices answer No. See docs\lab-tracker-sync.md."
     $syncOn = AskYes "Set up the lab tracker sync?" ([bool]($ls -and $ls.enabled))
   }
 
@@ -614,6 +675,8 @@ try {
   }
 
   if ($envMap['OD_API_PLAN']) { $writeEnv['SETUP_OD_PLAN'] = $envMap['OD_API_PLAN'] }
+  if ($appsText) { $writeEnv['SETUP_APPS'] = $appsText }
+  if ($networkChoice) { $writeEnv['SETUP_NETWORK'] = $networkChoice }
   # TDC Office stage: design while the gateway serves Open Dental's demo database to the prototype.
   if ($st['STAGE']) {
     if ($st['STAGE'] -match '^\s*(design|live)\s*$') { $writeEnv['SETUP_STAGE'] = $Matches[1].ToLower(); Good "Stage: $($writeEnv['SETUP_STAGE'])" }
@@ -623,6 +686,30 @@ try {
   try { $w = Helper @("write", $Config) } finally { foreach ($k in $writeEnv.Keys) { Remove-Item -Path "Env:$k" -ErrorAction SilentlyContinue } }
   if (-not $w.ok) { throw "Settings problem: $($w.error)" }
   Good "Settings saved to $Config"
+
+  # New app keys: shown once here, and saved for the administrator to copy.
+  $newKeys = @($w.newKeys | Where-Object { $_ })
+  if ($newKeys.Count -gt 0) {
+    $keyFile = Join-Path $DataDir "NEW-APP-KEYS.txt"
+    $addr = if ($w.network) { "http://$($env:COMPUTERNAME):$($w.port)" } else { "http://127.0.0.1:$($w.port)" }
+    $lines = @(
+      "New app keys made by Setup on $(Get-Date -Format 'yyyy-MM-dd HH:mm').",
+      "Put each key in that app's server-side settings (never in a web page or a shared file),",
+      "then delete this file. Lost a key? Remove the app from APPS, run Setup, add it back.",
+      "",
+      "Gateway address: $addr",
+      "Send the key in each request:  Authorization: Bearer <key>",
+      ""
+    )
+    Say ""
+    Say "   New app keys (shown once; also saved in $keyFile, readable only by administrators):" "White"
+    foreach ($k in $newKeys) {
+      $lines += "$($k.name) ($($k.preset)):  $($k.key)"
+      Say "     $($k.name) ($($k.preset)):  $($k.key)" "Yellow"
+    }
+    Write-PrivateFile $keyFile $lines
+    Say "   Put each key in its app's server-side settings, then delete NEW-APP-KEYS.txt." "DarkGray"
+  }
 
   if ($syncOn) {
     Say "   Preview (reads Open Dental, sends nothing):"
@@ -648,7 +735,7 @@ try {
 
   # ------------------------------------------------------------ 5. startup task
 
-  Step "5/5  Running in the background"
+  Step "6/6  Running in the background"
   # Automatic updates: the startup task runs the updater (gateway\runner.js), which runs the
   # gateway and installs each new regular release from GitHub at UPDATE_HOUR (3 am).
   $envNow = Read-EnvFile $EnvFile
@@ -665,8 +752,9 @@ try {
 
   $check = Run-Node @($CliJs, "check", $Config)
   if (-not $w.runnable) {
-    Warn "Nothing for the gateway to do yet: the lab sync is off and no apps are set up."
-    Say "   Add an app with:  $script:Node $CliJs new-key `"app name`"   then run Setup again." "DarkGray"
+    Warn "Nothing for the gateway to do yet: no apps are set up (and the lab sync is off)."
+    Say "   Add one: put  APPS=my-app:readonly  in $InstallDir\settings.txt and run Setup again," "DarkGray"
+    Say "   or run Setup again and answer Yes to 'Add an app key now?'." "DarkGray"
   } elseif ($check.code -ne 0) {
     Warn $check.err
   } else {
@@ -686,6 +774,18 @@ try {
       Warn "The startup task is '$state', not running. The log says:"
     }
     if ($tail) { Say (Indent $tail) "DarkGray" }
+
+    # Who can reach it: this server only, or office computers too (firewall: domain and
+    # private networks only; never port-forward it to the internet).
+    if ($w.network) {
+      if (-not (Get-NetFirewallRule -DisplayName $FirewallRule -ErrorAction SilentlyContinue)) {
+        New-NetFirewallRule -DisplayName $FirewallRule -Direction Inbound -Protocol TCP -LocalPort $w.port -Action Allow -Profile Domain,Private | Out-Null
+      }
+      Good "Office computers can reach it at http://$($env:COMPUTERNAME):$($w.port) (firewall opened for office networks only; never port-forward it)"
+    } else {
+      Remove-NetFirewallRule -DisplayName $FirewallRule -ErrorAction SilentlyContinue
+      Good "Only programs on this server can reach it, at http://127.0.0.1:$($w.port)"
+    }
   }
 
   # Keep a copy of the answers (without keys) next to the installed Setup.cmd for next time.

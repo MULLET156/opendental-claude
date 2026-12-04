@@ -146,20 +146,26 @@ function buildPlugin() {
 const WINDOWS_README = `Open Dental Gateway for Windows
 ==============================
 
+A small program for your Open Dental server that lets your own apps, reports and
+dashboards use Open Dental safely: each app gets its own key and only the
+permissions you pick. Open Dental's keys stay on the server.
+
 1. Extract this whole zip (right-click > Extract All).
 2. Optional but easiest: open settings.txt in Notepad, fill in your Open Dental
-   keys (and the lab tracker settings if you use it), and save. Setup then uses
-   those answers instead of asking, and blanks the keys out of the file once
-   they're saved securely.
+   keys and the apps you want keys for (e.g. APPS=my-dashboard:readonly), and
+   save. Setup then uses those answers instead of asking, and blanks the
+   Open Dental keys out of the file once they're saved securely.
 3. Double-click Setup.cmd. Windows asks for administrator permission; if it shows
    "Windows protected your PC", click More info > Run anyway.
 
 Setup downloads Node.js (checked against nodejs.org's checksums) into the install
-folder (C:\\OpenDentalGateway), tests your Open Dental keys, can set up the lab
-tracker sync, and starts the gateway in the background with Windows.
+folder (C:\\OpenDentalGateway), tests your Open Dental keys, makes a key for each
+app (shown once, and saved in C:\\OpenDentalGateway\\data\\NEW-APP-KEYS.txt for you
+to copy), can let other office computers reach it, and starts it in the background
+with Windows. It updates itself from GitHub once a day.
+
 To change settings later, edit C:\\OpenDentalGateway\\settings.txt and run
-C:\\OpenDentalGateway\\Setup.cmd. To update, download the newer zip and run its
-Setup.cmd; your keys and settings are kept.
+C:\\OpenDentalGateway\\Setup.cmd. Check it: http://127.0.0.1:8787/health
 
 Guide: https://github.com/MULLET156/opendental-claude/blob/main/docs/install-gateway-windows.md
 `;

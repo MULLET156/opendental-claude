@@ -113,12 +113,31 @@ const INSURANCE_WRITES = [
 
 PRESETS.insurance.allow.push(...INSURANCE_WRITES);
 
+/**
+ * General presets for anyone's own app (the Windows install, README "Use it from your own
+ * app"): readonly = read everything the modules can read, and every report; reports = only
+ * the reports (totals and lists from SQL), no direct Open Dental API reads.
+ */
+const MODULE_PRESET_NAMES = Object.keys(PRESETS);
+PRESETS.readonly = {
+  description: "Read only: everything the office modules can read (patients, schedule, chart, insurance, lab cases) and every report. Never writes.",
+  allow: MODULE_PRESET_NAMES.flatMap((k) => PRESETS[k].allow)
+    .filter((r) => r.methods.includes("GET"))
+    .map((r) => ({ methods: ["GET"], paths: r.paths })),
+  reports: ["*"],
+};
+PRESETS.reports = {
+  description: "Reports only: every report (production, schedule, patients, insurance, ...), no direct Open Dental reads or writes.",
+  allow: [],
+  reports: ["*"],
+};
+
 /** Everything every module may do (local development only). */
 PRESETS.dev = {
   description: "Local development only: everything the modules can do.",
   allow: [
     ...Object.entries(PRESETS)
-      .filter(([k]) => k !== "dev")
+      .filter(([k]) => MODULE_PRESET_NAMES.includes(k))
       .flatMap(([, p]) => p.allow),
     ...INSURANCE_WRITES,
   ],

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.38.0 — 2026-12-04
+
+**A Windows install for any office** (Ryan: "users should be able to install the Open Dental Claude connector on a Windows-based server… listed as a Windows install option versus our Docker/TrueNAS install"). The Windows gateway Setup was built for TDC's first install (lab tracker first, apps by hand). Now it's a general install:
+
+- **Setup makes app keys.** `APPS=my-dashboard:readonly, month-end:reports` in `settings.txt` (or answer Setup's questions) gives each program its own key with a preset's permissions.
+  - Each new key is shown once and saved in `C:\OpenDentalGateway\data\NEW-APP-KEYS.txt` (administrators only) to copy.
+  - Only its fingerprint is kept in the config.
+  - A name already set up keeps its key; `-name` removes one.
+  - Before, an office without the lab tracker got "Nothing for the gateway to do yet" and no gateway.
+- **Two general presets:** `readonly` (read everything the modules can read, every report, never writes) and `reports` (reports only).
+- **`ALLOW_NETWORK=yes`** lets office computers reach it: it listens on the network and Setup opens port 8787 in Windows Firewall for domain and private networks only. Uninstall removes the rule.
+- **Apps follow their preset after updates.** Apps that name a preset (Setup's, and `cli.js new-key --preset`) get the preset's current permissions each time the gateway starts, as module keys do (0.36.1).
+- **The lab sync is clearly optional.** It's for the TDC Lab Tracker only, and is off in the template (`LAB_SYNC=no`). The outdated `STAGE` setting left the template; the gateway tells demo from real by itself.
+- **README:** step 4 now offers the app gateway with three install options: A. Windows server (Setup.cmd), B. Docker (Linux, NAS, TrueNAS; TDC's Dental Office Suite), C. by hand. It includes the presets and how an app calls it. `docs/install-gateway-windows.md` and the zip's README.txt are rewritten to match, with troubleshooting for app keys and network access.
+
 ## 0.37.3 — 2026-12-04
 
 Six reports for Practice Numbers' Patients tab (#95, Ryan, 2026-12-04), counts and totals only, never names. Each has a demo answer, was checked on TDC's Open Dental (office closed), and the Practice Numbers key may run it. A new patient = first visit in the range, not deleted.

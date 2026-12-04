@@ -77,11 +77,13 @@ function createSelfUpdater({
   let checking = null;
   let lastCheckAt = 0;
 
+  let stateProblem = null; // shown in status(): why the saved state couldn't be read or saved
   const readState = () => {
     try {
       const s = JSON.parse(fs.readFileSync(stateFile, "utf8"));
       return { current: null, staged: null, trying: null, tries: 0, bad: [], lastCheck: null, result: null, ...s };
-    } catch {
+    } catch (e) {
+      if (e && e.code !== "ENOENT") stateProblem = `couldn't read the update state (${e.code || e.message})`;
       return { current: null, staged: null, trying: null, tries: 0, bad: [], lastCheck: null, result: null };
     }
   };
@@ -91,6 +93,7 @@ function createSelfUpdater({
       fs.writeFileSync(stateFile + ".tmp", JSON.stringify(s, null, 2));
       fs.renameSync(stateFile + ".tmp", stateFile);
     } catch (e) {
+      stateProblem = `couldn't save the update state (${e.code || e.message})`;
       log(`couldn't save update state: ${e.message}`);
     }
   };
@@ -200,6 +203,7 @@ function createSelfUpdater({
     return Buffer.from(await res.arrayBuffer());
   }
 
+  let latestSeen = null;
   async function checkNow() {
     const s0 = readState();
     let result;
@@ -212,8 +216,10 @@ function createSelfUpdater({
       const rel = await res.json();
       const v = String(rel.tag_name || "").replace(/^v/, "");
       const have = [running, s0.staged, s0.current].filter(Boolean).reduce((a, b) => (compareVersions(a, b) >= 0 ? a : b));
+      latestSeen = v || null;
       if (rel.prerelease || rel.draft || !/^\d+\.\d+\.\d+$/.test(v) || compareVersions(v, have) <= 0) {
-        result = "up to date";
+        // Say which versions were compared, so "up to date" can always be explained.
+        result = `up to date (GitHub's latest is ${v || "unknown"}; this computer has ${have})`;
       } else if (s0.bad.includes(v)) {
         result = `skipping v${v} (it didn't work here)`;
       } else {
@@ -286,6 +292,10 @@ function createSelfUpdater({
       ...(s.staged && compareVersions(s.staged, running) > 0 ? { next: s.staged, next_note: "Downloaded; used the next time Claude Desktop starts (quit and reopen it to switch now)." } : {}),
       last_check: s.lastCheck,
       last_result: s.result,
+      ...(latestSeen ? { latest_on_github: latestSeen } : {}),
+      ...(s.current ? { current_update: s.current } : {}),
+      ...(s.bad && s.bad.length ? { skipped_as_broken: s.bad } : {}),
+      ...(stateProblem ? { state_problem: stateProblem } : {}),
     };
   }
 

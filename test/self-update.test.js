@@ -75,7 +75,11 @@ test("self-update: downloads a newer release, uses it next start, confirms it", 
   u2.confirm();
   assert.equal(u2.readState().current, "9.9.9");
   assert.equal(u2.readState().trying, null);
-  assert.equal((await u2.check()).last_result, "up to date");
+  const st = await u2.check();
+  assert.equal(st.last_result, "up to date (GitHub's latest is 9.9.9; this computer has 9.9.9)", "says what it compared");
+  assert.equal(st.latest_on_github, "9.9.9");
+  assert.equal(st.current_update, "9.9.9");
+  assert.equal(st.state_problem, undefined);
 });
 
 test("self-update: refuses a bad checksum, a test build, and a version that fails its test start", async (t) => {
@@ -193,4 +197,17 @@ test("launcher runs the downloaded version and shows it in the connection check"
   assert.equal(check.connector.running, "99.0.0");
   assert.equal(check.connector.updates_itself, true);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8")).trying, "99.0.0");
+});
+
+test("a damaged update state is reported in the status, not silently ignored", () => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const { createSelfUpdater } = require("../extension/server/self-update");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "su-bad-"));
+  fs.writeFileSync(path.join(dir, "state.json"), "{ not json");
+  const u = createSelfUpdater({ installedVersion: "0.1.0", bakedDir: dir, updateDir: dir, fetch: async () => ({ ok: false, status: 500 }) });
+  u.readState();
+  assert.match(u.status().state_problem, /couldn't read the update state/);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

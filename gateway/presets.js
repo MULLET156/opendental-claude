@@ -15,7 +15,8 @@ const READ_PATIENT = ["/patients", "/patients/*"];
 
 const PRESETS = {
   daysheet: {
-    description: "Dental Daysheet: read today's schedule, x-rays, unscheduled treatment and lab cases.",
+    description: "Dental Daysheet: read today's schedule, x-rays, unscheduled treatment and lab cases; one write: plan an x-ray on a patient's upcoming appointment (action plan_xray, #78).",
+    actions: ["plan_xray"],
     allow: [{ methods: ["GET"], paths: [...READ_PATIENT, "/appointments", "/appointments/*", "/providers", "/operatories", "/definitions", "/procedurelogs", "/labcases", "/labcases/*", "/laboratories"] }],
     reports: ["daysheet", "daysheet_goals", "goals_by_day", "production_by_day", "production_by_provider", "plan_status", "daily_wins", "next_openings", "xray_history", "unscheduled_treatment", "unscheduled_by_patient", "unscheduled_totals", "insurance_remaining", "lab_cases_open", "patient_treatment_plan", "operatories"],
   },
@@ -128,6 +129,7 @@ function presetApp(name, preset, keyHash) {
     allow: p.allow,
     reports: p.reports,
     ...(p.maxBodyBytes ? { maxBodyBytes: p.maxBodyBytes } : {}),
+    ...(p.actions ? { actions: p.actions } : {}),
     ...(p.maxRows ? { maxRows: p.maxRows } : {}),
     ...(p.patientNames ? { patientNames: p.patientNames } : {}),
   };

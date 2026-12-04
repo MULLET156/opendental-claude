@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.37.0 — 2026-12-02
+
+- **Gateway action `plan_xray`** (#78, TDC-Office-Plan #285, approved by Ryan). It is the Dental Daysheet's only write: `POST /v1/actions/plan_xray {"PatNum", "AptNum", "code"}` plans one x-ray on that patient's upcoming scheduled appointment, as treatment planned, so it shows on the visit.
+  - The gateway checks everything itself, with the same code as `od_plan_procedure` (tested live on 8133). Codes are limited to the office list `xrayPlanCodes` in the gateway config (default D0272, D0274, D0210), and the same code isn't planned twice.
+  - Errors: 403 for a code that isn't allowed or someone else's / past appointment, and 409 if already planned.
+  - The audit log says `action:plan_xray` with no patient.
+  - Only keys whose preset lists the action may use it (the Daysheet's). The Daysheet key still can't `POST` to Open Dental directly.
+- Gateway client: `action(name, body)`.
 ## 0.36.5 — 2026-12-03
 
 Medication tools follow the cleaned-up TDC medication list (Ryan, 2026-12-03).

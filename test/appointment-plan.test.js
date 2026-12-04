@@ -63,3 +63,40 @@ test("od_plan_procedure apt_num: planned work goes on the patient's upcoming app
   const off = buildClinicalTools(od, { allowChartChanges: false }).find((x) => x.name === "od_plan_procedure");
   await assert.rejects(off.run({ pat_num: a.PatNum, proc_code: "D1110", apt_num: a.AptNum }));
 });
+
+test("gateway plan_xray action (#78): only the Daysheet key, only the office's x-ray codes, logged without the patient", async (t) => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const http = require("node:http");
+  const { createGateway } = require("../gateway/app");
+  const { validateConfig, hashKey } = require("../gateway/config");
+  const { presetApp } = require("../gateway/presets");
+  const { createGatewayClient } = require("../core/gateway-client");
+  const { od, o, upcoming } = await setup(t);
+  const logs = fs.mkdtempSync(path.join(os.tmpdir(), "planx-"));
+  t.after(() => fs.rmSync(logs, { recursive: true, force: true }));
+  const K = { daysheet: "odg_test_daysheet_key_000000001", finder: "odg_test_finder_key_0000000002", numbers: "odg_test_numbers_key_000000003" };
+  const config = validateConfig({ auditLogDir: logs, xrayPlanCodes: ["D0272", "D0274"], apps: Object.entries(K).map(([p, k]) => presetApp(p, p, hashKey(k))) });
+  const srv = http.createServer(createGateway({ config, od }));
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  t.after(() => new Promise((r) => (srv.closeAllConnections(), srv.close(r))));
+  const url = `http://127.0.0.1:${srv.address().port}`;
+  const ds = createGatewayClient({ url, key: K.daysheet });
+  const a = upcoming[2];
+  const r = await ds.action("plan_xray", { PatNum: a.PatNum, AptNum: a.AptNum, code: "D0272" });
+  assert.equal(r.action, "plan_xray");
+  assert.equal(o.procedurelog.find((p) => p.ProcNum === r.procedure.ProcNum).AptNum, a.AptNum);
+  await assert.rejects(ds.action("plan_xray", { PatNum: a.PatNum, AptNum: a.AptNum, code: "D0272" }), (e) => e.status === 409);
+  await assert.rejects(ds.action("plan_xray", { PatNum: a.PatNum, AptNum: a.AptNum, code: "D0210" }), (e) => e.status === 403, "not in this office's list");
+  await assert.rejects(ds.action("plan_xray", { PatNum: a.PatNum, AptNum: a.AptNum, code: "D2740" }), (e) => e.status === 403);
+  await assert.rejects(ds.action("nope", {}), (e) => e.status === 404);
+  for (const k of [K.finder, K.numbers]) await assert.rejects(createGatewayClient({ url, key: k }).action("plan_xray", { PatNum: a.PatNum, AptNum: a.AptNum, code: "D0274" }), (e) => e.status === 403);
+  // Still no direct writes for the Daysheet key.
+  await assert.rejects(ds.request("POST", "/procedurelogs", { body: { PatNum: a.PatNum, ProcStatus: "TP", procCode: "D0274" } }), (e) => e.status === 403);
+  await new Promise((r) => setTimeout(r, 100));
+  const log = fs.readdirSync(logs).map((f) => fs.readFileSync(path.join(logs, f), "utf8")).join("");
+  assert.match(log, /"target":"action:plan_xray"/);
+  assert.ok(!log.includes(String(a.PatNum)), "no PatNum in the audit log");
+  assert.throws(() => validateConfig({ xrayPlanCodes: ["D2740"], apps: [] }), /xrayPlanCodes/);
+});

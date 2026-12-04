@@ -20,9 +20,21 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { planXray, DEFAULT_XRAY_PLAN_CODES } = require("../core/appointment-plan");
 const { ODError, makeRedactor } = require("../core/odclient");
 const { runReport, describeReports, REPORTS } = require("../core/reports");
 const { findApp, allowsPath, allowsReport } = require("./config");
+
+/**
+ * Gateway actions (#78). plan_xray: the Dental Daysheet plans one of the office's x-ray codes
+ * on that patient's upcoming appointment (TDC-Office-Plan #285). Nothing else.
+ * Body: { "PatNum": 1003, "AptNum": 5001, "code": "D0274" }.
+ */
+const ACTIONS = {
+  plan_xray: async (od, b, config) => ({
+    procedure: await planXray(od, { patNum: b.PatNum, aptNum: b.AptNum, code: b.code, codes: config.xrayPlanCodes || DEFAULT_XRAY_PLAN_CODES }),
+  }),
+};
 
 const ERROR_STATUS = {
   bad_input: 400,
@@ -31,6 +43,8 @@ const ERROR_STATUS = {
   not_found: 404,
   busy: 503,
   cancelled: 499,
+  exists: 409,
+  not_applied: 502,
   not_implemented: 501,
   too_large: 413,
   rate_limited: 429,
@@ -246,6 +260,7 @@ function createGateway({ config, od: baseOd, version = "dev", fake = false, stag
         body: {
           app: app.name,
           allow: app.rules.map((r) => r.source),
+          actions: [...(app.actions || [])],
           reports: [...app.reports],
           rawSql: app.rawSql,
           patientNames: app.patientNames,
@@ -292,6 +307,18 @@ function createGateway({ config, od: baseOd, version = "dev", fake = false, stag
       const { rows, truncated } = await runReport(od, name, params, { limit: pageLimit(app, url.searchParams) });
       ctx.rows = rows.length;
       return { status: 200, body: { report: name, count: rows.length, truncated, rows: redact(rows) } };
+    }
+
+    // Gateway actions (#78): one narrow write, checked here in full, for apps that list it.
+    const am = p.match(/^\/v1\/actions\/([a-z0-9_]+)$/);
+    if (am && method === "POST") {
+      const name = am[1];
+      ctx.target = `action:${name}`; // logged without PatNum or names
+      if (!ACTIONS[name]) throw new HttpError(404, "not_found", `No gateway action "${name}".`);
+      if (!app.actions || !app.actions.has(name)) throw new HttpError(403, "forbidden", `App "${app.name}" may not use action "${name}".`);
+      const b = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+      const result = await ACTIONS[name](od, b, config);
+      return { status: 201, body: { action: name, ...result } };
     }
 
     if (p === "/v1/query" && method === "POST") {

@@ -112,6 +112,14 @@ function validateConfig(raw, { requireApps = true } = {}) {
     cfg.hygieneCodes = raw.hygieneCodes;
   }
 
+  // The office's x-ray codes the Daysheet may plan on an appointment (#78), e.g. ["D0272","D0274","D0210"].
+  if (raw.xrayPlanCodes !== undefined) {
+    if (!Array.isArray(raw.xrayPlanCodes) || !raw.xrayPlanCodes.length || raw.xrayPlanCodes.some((c) => !/^D0[0-9]{3}$/.test(String(c)))) {
+      throw new ConfigError("xrayPlanCodes must be a list of x-ray codes (D0 and 3 digits), e.g. [\"D0272\", \"D0274\", \"D0210\"].");
+    }
+    cfg.xrayPlanCodes = raw.xrayPlanCodes.map(String);
+  }
+
   // Office-wide report defaults, e.g. { "unscheduled_treatment": { "hygiene_codes": ["D1110", ...] } }.
   if (raw.reportDefaults !== undefined) {
     if (!raw.reportDefaults || typeof raw.reportDefaults !== "object" || Array.isArray(raw.reportDefaults)) throw new ConfigError("reportDefaults must be an object.");
@@ -181,6 +189,7 @@ function validateConfig(raw, { requireApps = true } = {}) {
       rateLimitPerMinute: Number(a.rateLimitPerMinute || 120),
       maxRows: a.maxRows ? Number(a.maxRows) : null,
       maxBodyBytes: a.maxBodyBytes ? Number(a.maxBodyBytes) : null,
+      actions: new Set(Array.isArray(a.actions) ? a.actions.map(String) : []),
     });
     const last = cfg.apps[cfg.apps.length - 1];
     if (last.maxBodyBytes !== null && (!Number.isFinite(last.maxBodyBytes) || last.maxBodyBytes < 1024 || last.maxBodyBytes > 100 * 1024 * 1024)) {

@@ -895,6 +895,23 @@ function addHistory(o, { today, seed, code, appt, proc, pats }) {
     }
   }
   o.timeadjust.push({ TimeAdjustNum: 1, EmployeeNum: 3, TimeEntry: `${addDays(today, -30)} 12:00:00`, RegHours: "01:30:00", OTimeHours: "00:00:00", Note: "Forgot to clock in (fake)" });
+
+  // Referral sources (#82): where new patients came from. A source, a referring doctor, a patient
+  // who referred someone, and another person (whose name a report must never show).
+  const someone = o.patient.find((pt) => pt.PatStatus === 0);
+  o.referral = [
+    { ReferralNum: 1, LName: "WORD OF MOUTH", FName: "", NotPerson: 1, IsDoctor: 0, PatNum: 0 },
+    { ReferralNum: 2, LName: "Facebook", FName: "", NotPerson: 1, IsDoctor: 0, PatNum: 0 },
+    { ReferralNum: 3, LName: "Rivera (fake)", FName: "Dana", NotPerson: 0, IsDoctor: 1, PatNum: 0 },
+    { ReferralNum: 4, LName: someone.LName, FName: someone.FName, NotPerson: 0, IsDoctor: 0, PatNum: someone.PatNum },
+    { ReferralNum: 5, LName: "Neighbor (fake)", FName: "Sam", NotPerson: 0, IsDoctor: 0, PatNum: 0 },
+  ];
+  o.refattach = [];
+  for (const pt of o.patient) {
+    if (!pt.DateFirstVisit || pt.DateFirstVisit < "1900") continue;
+    const k = pt.PatNum % 6; // 0 = no referral recorded ("Unknown")
+    if (k) o.refattach.push({ RefAttachNum: o.refattach.length + 1, ReferralNum: k === 5 ? 5 : k, PatNum: pt.PatNum, RefType: 1, ItemOrder: 0 });
+  }
 }
 
 module.exports = { buildOffice, addDays, addMonths, localToday, MIN_DATE, MIN_DATETIME };

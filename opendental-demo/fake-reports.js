@@ -180,6 +180,14 @@ const FAKES = {
       .slice(0, p.limit);
   },
 
+  finder_counts(o, ix, p, today) {
+    const hyg = ["D0120", "D0140", "D0150", "D0210", "D0272", "D0274", "D1110", "D1120", "D1206", "D1208", "D4341", "D4342", "D4346", "D4355", "D4910"];
+    const noFuture = FAKES.no_future_appointment(o, ix, { hygiene_codes: hyg, include_never_seen: "false", limit: 1e9 }, today).length;
+    const recall = new Set(FAKES.recall_overdue(o, ix, { limit: 1e9 }, today).map((r) => r.PatNum)).size;
+    const left = FAKES.insurance_remaining(o, ix, { limit: 1e9 }, today).filter((r) => r.AnnualMax !== null && r.AnnualMax !== undefined && Number(r.AnnualMax) - Number(r.Used || 0) > 0).length;
+    return [{ NoFuture: noFuture, RecallOverdue: recall, BenefitsLeft: left, AsOf: today }];
+  },
+
   no_future_appointment(o, ix, p, today) {
     return o.patient
       .filter((pt) => pt.PatStatus === 0 && (!p.provider || pt.PriProv === p.provider))

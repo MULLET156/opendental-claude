@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.36.2 — 2026-12-03
+
+**Urgent fix** for the gateway stopping at TDC after about 2 hours (#88, TDC-Office-Plan #317) and Treatment Finder lock-ups (#87). Each Finder page load ran a whole-office insurance report that took about 50 s. A few of those filled the gateway's 4 Open Dental slots, and every other request waited, even ones whose module had already given up.
+
+- **Slots can't get stuck.**
+  - Each Open Dental request now gives up after **25 s** (`OD_TIMEOUT_MS`), and a hard timer frees its slot even if it never settles.
+  - A request that waits longer than that for a slot is answered **busy** (HTTP 503) instead of queueing forever.
+  - When a module stops waiting (closes the connection), its requests leave the queue, or are cut off, so they never run for nobody.
+- **`/health` shows slot use** (`openDentalSlots`: limit, inUse, waiting, oldestMs, oldestWaitMs, timeoutMs; numbers only), so modules can say "Open Dental is busy".
+- **`insurance_remaining` and `xray_history` are fast** (Finder agent's measured fix).
+  - Benefit lookups no longer match `PlanNum OR PatPlanNum` per patient. `benefit.PatPlanNum` has no index, so that read the whole table for every patient.
+  - Patient-level overrides are now read once and grouped, then the plan's own benefit is looked up by its index.
+  - At TDC the whole office (2,567 primary plans) now answers at once instead of timing out. Same answers: 150 plans checked against the old SQL, 0 different.
+- **New `finder_counts`:** the Treatment Finder's quick-pick counts in one row (NoFuture, RecallOverdue, BenefitsLeft), with the same rules as the lists they open. At TDC: 2,689 · 4,274 · 2,123. The Finder key may run it.
+
 ## 0.36.1 — 2026-12-02
 
 - **Fix: module keys kept their install-day permissions** (#85, found by the Treatment Finder agent at TDC). A module's key never got the reports or rules added to its preset later. The runner inside an old Docker image even made *new* keys from its own old presets. So at TDC the Finder couldn't use `unscheduled_by_patient` / `unscheduled_totals` and fell back to a list cut at 1,000 rows ("at least $633,118 · 158 patients" instead of $6.5M · 1,590).

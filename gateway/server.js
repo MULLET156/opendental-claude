@@ -106,6 +106,8 @@ function main() {
       plan: process.env.OD_API_PLAN || config.openDental.plan,
       minIntervalMs: process.env.OD_MIN_INTERVAL_MS ?? config.openDental.minIntervalMs,
       concurrency: process.env.OD_CONCURRENCY || undefined,
+      // #88: an Open Dental request gives up (and frees its slot) after 25 s by default.
+      timeoutMs: Number(process.env.OD_TIMEOUT_MS) || 25000,
     });
   } catch (e) {
     console.error(`Open Dental settings problem: ${e.message}`);

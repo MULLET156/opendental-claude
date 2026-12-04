@@ -317,6 +317,44 @@ function nextOpenings(rows, p) {
   return out.filter((x) => (seen[x.Kind] = (seen[x.Kind] || 0) + 1) <= n);
 }
 
+/*
+ * Benefit lookups (#87). A benefit belongs to a plan (PlanNum) or overrides it for one patient
+ * (PatPlanNum); the patient's own wins, then the lowest BenefitNum. benefit.PatPlanNum has no
+ * index in Open Dental, so "PlanNum = … OR PatPlanNum = …" per patient read the whole table
+ * each time (about 50 s for TDC's 2,567 primary plans). Instead: the overrides once, grouped
+ * (benefitOverrides, joined on pp.PatPlanNum), then the plan's own benefit by its index.
+ */
+const benefitOverrides = (value, where, alias) =>
+  `LEFT JOIN (SELECT b.PatPlanNum, SUBSTRING_INDEX(GROUP_CONCAT(${value} ORDER BY b.BenefitNum SEPARATOR '~'), '~', 1) AS V
+    FROM benefit b WHERE b.PatPlanNum > 0 AND ${where} GROUP BY b.PatPlanNum) ${alias} ON ${alias}.PatPlanNum = pp.PatPlanNum`;
+const benefitPick = (value, where, alias) =>
+  `COALESCE(${alias}.V, (SELECT ${value} FROM benefit b WHERE b.PlanNum = ip.PlanNum AND ${where} ORDER BY b.PatPlanNum DESC, b.BenefitNum LIMIT 1))`;
+const ANNUAL_MAX_WHERE = "b.BenefitType = 5 AND b.CovCatNum = 0 AND b.CodeNum = 0 AND b.MonetaryAmt > 0 AND b.QuantityQualifier = 0 AND b.TimePeriod IN (1, 2) AND b.CoverageLevel <> 2";
+const FREQ_VALUE = "CONCAT_WS('|', b.Quantity, b.QuantityQualifier, b.TimePeriod)";
+
+/** insurance_remaining without its order and limit (also counted by finder_counts). */
+const insuranceRemainingBase = (p) => `SELECT t.PatNum, t.LName, t.FName, t.Carrier, t.GroupName, t.BenefitYearStart, t.AnnualMax,
+  (SELECT ROUND(IFNULL(SUM(CASE WHEN cp.Status = 0 THEN cp.InsPayEst ELSE cp.InsPayAmt END), 0), 2) FROM claimproc cp
+    WHERE cp.PatNum = t.PatNum AND cp.InsSubNum = t.InsSubNum AND cp.Status IN (0, 1, 3, 4, 9)
+      AND cp.ProcDate >= t.BenefitYearStart AND cp.ProcDate < DATE_ADD(t.BenefitYearStart, INTERVAL 1 YEAR)) AS Used,
+  t.LastVerified, t.AsOf
+FROM (SELECT pp.PatNum, p.LName, p.FName, pp.InsSubNum, ca.CarrierName AS Carrier, ip.GroupName,
+    CASE WHEN ip.MonthRenew IN (0, 1) THEN MAKEDATE(YEAR(CURDATE()), 1)
+         WHEN ip.MonthRenew <= MONTH(CURDATE()) THEN STR_TO_DATE(CONCAT(YEAR(CURDATE()), '-', ip.MonthRenew, '-01'), '%Y-%m-%d')
+         ELSE STR_TO_DATE(CONCAT(YEAR(CURDATE()) - 1, '-', ip.MonthRenew, '-01'), '%Y-%m-%d') END AS BenefitYearStart,
+    ${benefitPick("b.MonetaryAmt", ANNUAL_MAX_WHERE, "bo")} AS AnnualMax,
+    NULLIF(GREATEST(
+      IFNULL((SELECT DATE(MAX(iv.DateLastVerified)) FROM insverify iv WHERE iv.FKey = pp.PatPlanNum AND iv.VerifyType = 2), '0001-01-01'),
+      IFNULL((SELECT DATE(MAX(iv.DateLastVerified)) FROM insverify iv WHERE iv.FKey = ip.PlanNum AND iv.VerifyType = 1), '0001-01-01')), '0001-01-01') AS LastVerified,
+    CURDATE() AS AsOf
+  FROM patplan pp
+  JOIN patient p ON p.PatNum = pp.PatNum
+  JOIN inssub isub ON isub.InsSubNum = pp.InsSubNum
+  JOIN insplan ip ON ip.PlanNum = isub.PlanNum
+  JOIN carrier ca ON ca.CarrierNum = ip.CarrierNum
+  ${benefitOverrides("b.MonetaryAmt", ANNUAL_MAX_WHERE, "bo")}
+  WHERE pp.Ordinal = 1 AND p.PatStatus = 0${and(p.patients && `pp.PatNum IN (${p.patients})`)}${and(p.carrier && `ip.CarrierNum = ${p.carrier}`)}) t`;
+
 /** One provider's goal row (daysheet_goals, goals_by_day): hourly goal x scheduled hours. */
 function goalRow(r) {
   const hourly = round2(Number(r.HourlyGoal || 0));
@@ -529,6 +567,25 @@ JOIN patient p ON p.PatNum = r.PatNum
 WHERE r.DateDue < CURDATE() AND r.DateDue > '0001-01-01' AND r.DateScheduled = '0001-01-01'
   AND r.IsDisabled = 0 AND p.PatStatus = 0
 ORDER BY r.DateDue LIMIT ${Math.min(Math.max(Number(p.limit), 1), 5000)}`,
+  },
+
+  // Issue #87: the Treatment Finder's quick-pick counts in one row, so a page load never pages
+  // through thousands of rows just to count them. Same rules as the lists they open.
+  finder_counts: {
+    category: "patients",
+    description:
+      "Counts for the Treatment Finder's quick picks, one row: NoFuture (active patients seen before, with no scheduled appointment from today on; as no_future_appointment), RecallOverdue (active patients with a recall past due and not scheduled; as recall_overdue), BenefitsLeft (active patients whose primary plan has an annual maximum with some left this benefit year; as insurance_remaining). Counts only.",
+    params: {},
+    columns: ["NoFuture", "RecallOverdue", "BenefitsLeft", "AsOf"],
+    sql: () => `SELECT
+  (SELECT COUNT(*) FROM patient p WHERE p.PatStatus = 0
+    AND NOT EXISTS (SELECT 1 FROM appointment a WHERE a.PatNum = p.PatNum AND a.AptStatus = 1 AND a.AptDateTime >= CURDATE())
+    AND EXISTS (SELECT 1 FROM appointment a WHERE a.PatNum = p.PatNum AND a.AptStatus = 2)) AS NoFuture,
+  (SELECT COUNT(DISTINCT r.PatNum) FROM recall r JOIN patient p ON p.PatNum = r.PatNum
+    WHERE r.DateDue < CURDATE() AND r.DateDue > '0001-01-01' AND r.DateScheduled = '0001-01-01' AND r.IsDisabled = 0 AND p.PatStatus = 0) AS RecallOverdue,
+  (SELECT COUNT(*) FROM (${insuranceRemainingBase({})}) q WHERE q.AnnualMax IS NOT NULL AND q.AnnualMax - q.Used > 0) AS BenefitsLeft,
+  CURDATE() AS AsOf`,
+    post: (rows) => rows.map((r) => ({ NoFuture: Number(r.NoFuture || 0), RecallOverdue: Number(r.RecallOverdue || 0), BenefitsLeft: Number(r.BenefitsLeft || 0), AsOf: dateOnly(r.AsOf) })),
   },
 
   // Issue #80 (Practice Numbers, Hygiene page): counts only, no names.
@@ -887,22 +944,22 @@ ORDER BY LastVisit DESC, p.PatNum LIMIT ${cap(p.limit)}`,
       const blocks = Object.entries(XRAY_CATEGORIES).map(([cat, codes]) => {
         const list = codes.map((c) => `'${c}'`).join(",");
         const inGroup = codes.map((c) => `LOCATE('${c}', cg.ProcCodes) > 0`).join(" OR ");
+        const freqWhere = `b.BenefitType = 5 AND b.QuantityQualifier IN (1, 4, 5)
+      AND (b.CodeNum IN (SELECT pc2.CodeNum FROM procedurecode pc2 WHERE pc2.ProcCode IN (${list}))
+        OR b.CodeGroupNum IN (SELECT cg.CodeGroupNum FROM codegroup cg WHERE ${inGroup}))`;
         return `SELECT ps.PatNum, p.LName, p.FName, '${cat}' AS Category,
   (SELECT GROUP_CONCAT(DISTINCT DATE(pl.ProcDate) ORDER BY pl.ProcDate DESC SEPARATOR ',') FROM procedurelog pl JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum
     WHERE pl.PatNum = ps.PatNum AND pl.ProcStatus IN (2, 3, 4) AND pc.ProcCode IN (${list}) AND pl.ProcDate >= DATE_SUB(CURDATE(), INTERVAL 10 YEAR)) AS Dates,
   ca.CarrierName AS Carrier, ip.MonthRenew,
-  (SELECT CONCAT_WS('|', b.Quantity, b.QuantityQualifier, b.TimePeriod) FROM benefit b
-    WHERE b.BenefitType = 5 AND (b.PlanNum = ip.PlanNum OR b.PatPlanNum = pp.PatPlanNum) AND b.QuantityQualifier IN (1, 4, 5)
-      AND (b.CodeNum IN (SELECT pc2.CodeNum FROM procedurecode pc2 WHERE pc2.ProcCode IN (${list}))
-        OR b.CodeGroupNum IN (SELECT cg.CodeGroupNum FROM codegroup cg WHERE ${inGroup}))
-    ORDER BY b.PatPlanNum DESC, b.BenefitNum LIMIT 1) AS Frequency,
+  ${benefitPick(FREQ_VALUE, freqWhere, "bf")} AS Frequency,
   CURDATE() AS AsOf
 FROM ${who} ps
 JOIN patient p ON p.PatNum = ps.PatNum
 LEFT JOIN patplan pp ON pp.PatNum = ps.PatNum AND pp.Ordinal = 1
 LEFT JOIN inssub isub ON isub.InsSubNum = pp.InsSubNum
 LEFT JOIN insplan ip ON ip.PlanNum = isub.PlanNum
-LEFT JOIN carrier ca ON ca.CarrierNum = ip.CarrierNum`;
+LEFT JOIN carrier ca ON ca.CarrierNum = ip.CarrierNum
+${benefitOverrides(FREQ_VALUE, freqWhere, "bf")}`;
       });
       return `SELECT * FROM (\n${blocks.join("\nUNION ALL\n")}\n) x ORDER BY x.LName, x.FName, x.PatNum, FIELD(x.Category, ${Object.keys(XRAY_CATEGORIES).map((c) => `'${c}'`).join(", ")}) LIMIT ${cap(p.limit)}`;
     },
@@ -1058,29 +1115,7 @@ FROM insplan ip WHERE ip.PlanNum IN (${p.plans}) ORDER BY ip.PlanNum`,
       "ESTIMATE of each patient's primary dental plan for the current benefit year: annual maximum, insurance used so far (paid plus pending estimates) and remaining. Based on what's recorded in Open Dental, not a live check with the insurer.",
     params: { patients: { type: "ids" }, carrier: { type: "id" }, min_remaining: { type: "money" }, limit: { type: "int", default: 2000 } },
     columns: ["PatNum", "LName", "FName", "Carrier", "BenefitYearStart", "AnnualMax", "Used", "Remaining", "IsEstimate", "LastVerified", "AsOf"],
-    sql: (p) => `SELECT t.PatNum, t.LName, t.FName, t.Carrier, t.GroupName, t.BenefitYearStart, t.AnnualMax,
-  (SELECT ROUND(IFNULL(SUM(CASE WHEN cp.Status = 0 THEN cp.InsPayEst ELSE cp.InsPayAmt END), 0), 2) FROM claimproc cp
-    WHERE cp.PatNum = t.PatNum AND cp.InsSubNum = t.InsSubNum AND cp.Status IN (0, 1, 3, 4, 9)
-      AND cp.ProcDate >= t.BenefitYearStart AND cp.ProcDate < DATE_ADD(t.BenefitYearStart, INTERVAL 1 YEAR)) AS Used,
-  t.LastVerified, t.AsOf
-FROM (SELECT pp.PatNum, p.LName, p.FName, pp.InsSubNum, ca.CarrierName AS Carrier, ip.GroupName,
-    CASE WHEN ip.MonthRenew IN (0, 1) THEN MAKEDATE(YEAR(CURDATE()), 1)
-         WHEN ip.MonthRenew <= MONTH(CURDATE()) THEN STR_TO_DATE(CONCAT(YEAR(CURDATE()), '-', ip.MonthRenew, '-01'), '%Y-%m-%d')
-         ELSE STR_TO_DATE(CONCAT(YEAR(CURDATE()) - 1, '-', ip.MonthRenew, '-01'), '%Y-%m-%d') END AS BenefitYearStart,
-    (SELECT b.MonetaryAmt FROM benefit b
-      WHERE b.BenefitType = 5 AND b.CovCatNum = 0 AND b.CodeNum = 0 AND b.MonetaryAmt > 0 AND b.QuantityQualifier = 0
-        AND b.TimePeriod IN (1, 2) AND b.CoverageLevel <> 2 AND (b.PlanNum = ip.PlanNum OR b.PatPlanNum = pp.PatPlanNum)
-      ORDER BY b.PatPlanNum DESC, b.BenefitNum LIMIT 1) AS AnnualMax,
-    NULLIF(GREATEST(
-      IFNULL((SELECT DATE(MAX(iv.DateLastVerified)) FROM insverify iv WHERE iv.FKey = pp.PatPlanNum AND iv.VerifyType = 2), '0001-01-01'),
-      IFNULL((SELECT DATE(MAX(iv.DateLastVerified)) FROM insverify iv WHERE iv.FKey = ip.PlanNum AND iv.VerifyType = 1), '0001-01-01')), '0001-01-01') AS LastVerified,
-    CURDATE() AS AsOf
-  FROM patplan pp
-  JOIN patient p ON p.PatNum = pp.PatNum
-  JOIN inssub isub ON isub.InsSubNum = pp.InsSubNum
-  JOIN insplan ip ON ip.PlanNum = isub.PlanNum
-  JOIN carrier ca ON ca.CarrierNum = ip.CarrierNum
-  WHERE pp.Ordinal = 1 AND p.PatStatus = 0${and(p.patients && `pp.PatNum IN (${p.patients})`)}${and(p.carrier && `ip.CarrierNum = ${p.carrier}`)}) t
+    sql: (p) => `${insuranceRemainingBase(p)}
 ORDER BY t.LName, t.FName, t.PatNum LIMIT ${cap(p.limit)}`,
     post(rows, p) {
       return rows

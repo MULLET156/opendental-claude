@@ -195,7 +195,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * @param {string} opts.developerKey
  * @param {string} opts.customerKey
  * @param {number} [opts.maxRows=500]   Hard cap on rows any paged call returns.
- * @param {number} [opts.timeoutMs=60000]
+ * @param {number} [opts.timeoutMs=60000]  Per request; the slot is freed when it runs out (issue #88).
+ * @param {number} [opts.queueTimeoutMs]   Longest wait for a free slot before answering "busy" (default timeoutMs).
  * @param {number} [opts.maxResponseBytes=20MB]
  * @param {string} [opts.plan]          Open Dental API plan for cloud pacing: read-all | standard | enterprise.
  * @param {number} [opts.minIntervalMs] Spacing between requests; overrides plan. Default: plan pacing for the cloud API, 0 otherwise.
@@ -241,13 +242,43 @@ function createClient(opts = {}) {
     throw new ODError("Requests at once (concurrency) must be a whole number from 1 to 8.", { code: "config" });
   }
   if (minIntervalMs > 0) concurrency = 1;
-  let active = 0;
+  const queueTimeoutMs = Number(opts.queueTimeoutMs) > 0 ? Number(opts.queueTimeoutMs) : timeoutMs;
+  // Slots (issue #88). A request holds a slot until Open Dental answers or its time runs out;
+  // a hard timer frees the slot even if the request never settles. Requests whose caller gave
+  // up (signal) leave the queue; one that waits longer than queueTimeoutMs is answered "busy".
+  const running = new Set(); // start times of requests holding a slot
   let lastStart = 0;
   const waiting = [];
+  const busy = () =>
+    new ODError("Open Dental is busy (all requests at once are in use); try again shortly.", { code: "busy" });
   function pump() {
-    while (active < concurrency && waiting.length) {
+    while (running.size < concurrency && waiting.length) {
       const job = waiting.shift();
-      active++;
+      if (job.done) continue;
+      job.done = true;
+      if (job.signal && job.signal.aborted) {
+        job.reject(new ODError("Cancelled: the caller stopped waiting.", { code: "cancelled" }));
+        continue;
+      }
+      if (Date.now() - job.queued > queueTimeoutMs) {
+        job.reject(busy());
+        continue;
+      }
+      const slot = { started: Date.now() };
+      running.add(slot);
+      let freed = false;
+      const free = () => {
+        if (freed) return;
+        freed = true;
+        running.delete(slot);
+        pump();
+      };
+      // Never hold a slot past the timeout, even if the request never settles.
+      const hard = setTimeout(() => {
+        job.reject(new ODError(`Could not reach Open Dental at ${baseUrl} (no answer after ${Math.round(timeoutMs / 1000)} s).`, { code: "unreachable" }));
+        free();
+      }, timeoutMs + 5000);
+      if (hard.unref) hard.unref();
       (async () => {
         const wait = lastStart + minIntervalMs - Date.now();
         if (wait > 0) await sleep(wait);
@@ -256,16 +287,49 @@ function createClient(opts = {}) {
       })()
         .then(job.resolve, job.reject)
         .finally(() => {
-          active--;
-          pump();
+          clearTimeout(hard);
+          free();
         });
     }
   }
-  function schedule(fn) {
+  function schedule(fn, signal) {
     return new Promise((resolve, reject) => {
-      waiting.push({ fn, resolve, reject });
+      const job = { fn, resolve, reject, signal, queued: Date.now(), done: false };
+      waiting.push(job);
+      if (signal) {
+        signal.addEventListener(
+          "abort",
+          () => {
+            if (job.done) return;
+            job.done = true;
+            const i = waiting.indexOf(job);
+            if (i >= 0) waiting.splice(i, 1);
+            reject(new ODError("Cancelled: the caller stopped waiting.", { code: "cancelled" }));
+          },
+          { once: true },
+        );
+      }
+      // Don't leave a request waiting forever behind stuck ones.
+      const t = setTimeout(() => {
+        if (job.done) return;
+        job.done = true;
+        const i = waiting.indexOf(job);
+        if (i >= 0) waiting.splice(i, 1);
+        reject(busy());
+      }, queueTimeoutMs);
+      if (t.unref) t.unref();
+      const settle = (f) => (v) => (clearTimeout(t), f(v));
+      job.resolve = settle(resolve);
+      job.reject = settle(reject);
       pump();
     });
+  }
+  /** Slot use for /health: no paths or patient data. */
+  function stats() {
+    const now = Date.now();
+    const oldest = [...running].reduce((m, s) => Math.max(m, now - s.started), 0);
+    const oldestWait = waiting.filter((j) => !j.done).reduce((m, j) => Math.max(m, now - j.queued), 0);
+    return { limit: concurrency, inUse: running.size, waiting: waiting.filter((j) => !j.done).length, oldestMs: oldest, oldestWaitMs: oldestWait, timeoutMs };
   }
 
   function buildUrl(path, params) {
@@ -292,7 +356,7 @@ function createClient(opts = {}) {
   }
 
   /** One request. Returns parsed JSON (or {ok:true} for empty bodies). */
-  async function request(method, path, { params, body } = {}) {
+  async function request(method, path, { params, body, signal } = {}) {
     checkKey("Open Dental Developer Key", developerKey);
     checkKey("Open Dental Customer Key", customerKey);
     method = String(method || "GET").toUpperCase();
@@ -302,7 +366,8 @@ function createClient(opts = {}) {
     for (let attempt = 0; ; attempt++) {
       let res;
       try {
-        res = await schedule(() =>
+        res = await schedule(
+          () =>
           fetchImpl(url, {
             method,
             redirect: "manual",
@@ -312,11 +377,14 @@ function createClient(opts = {}) {
               Accept: "application/json",
             },
             body: body === undefined ? undefined : JSON.stringify(body),
-            signal: AbortSignal.timeout(timeoutMs),
-          })
+            signal: signal ? AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]) : AbortSignal.timeout(timeoutMs),
+          }),
+          signal,
         );
       } catch (e) {
-        const why = e && e.name === "TimeoutError" ? "timed out" : (e && e.cause && e.cause.code) || "network error";
+        if (e instanceof ODError) throw e; // busy / cancelled
+        if (signal && signal.aborted) throw new ODError("Cancelled: the caller stopped waiting.", { code: "cancelled" });
+        const why = e && e.name === "TimeoutError" ? `timed out after ${Math.round(timeoutMs / 1000)} s` : (e && e.cause && e.cause.code) || "network error";
         throw new ODError(
           `Could not reach Open Dental at ${baseUrl} (${why}). Check the API URL and that the API Service or eConnector is running.`,
           { code: "unreachable" }
@@ -367,7 +435,7 @@ function createClient(opts = {}) {
   }
 
   /** Follow Open Dental's Offset paging until a short page or the row cap. */
-  async function getAll(path, params = {}, { limit, method = "GET", body, allRows = false } = {}) {
+  async function getAll(path, params = {}, { limit, method = "GET", body, allRows = false, signal } = {}) {
     // allRows: for reference lists (e.g. procedure codes) that must be complete; still bounded.
     const ceiling = allRows ? 100000 : maxRows;
     const cap = Math.max(1, Math.min(Number(limit) || ceiling, ceiling));
@@ -378,7 +446,7 @@ function createClient(opts = {}) {
       const p = { ...params };
       if (offset) p.Offset = offset;
       else delete p.Offset;
-      const page = await request(method, path, { params: p, body });
+      const page = await request(method, path, { params: p, body, signal });
       if (!Array.isArray(page)) {
         if (rows.length) throw new ODError("Open Dental returned an unexpected page.", { code: "bad_response" });
         return { rows: [page], truncated: false };
@@ -394,12 +462,12 @@ function createClient(opts = {}) {
     return { rows: rows.slice(0, cap), truncated: rows.length >= cap };
   }
 
-  async function shortQuery(sql, { limit } = {}) {
+  async function shortQuery(sql, { limit, signal } = {}) {
     const safe = guardReadOnlySql(sql);
-    return getAll("/queries/ShortQuery", {}, { limit, method: "PUT", body: { SqlCommand: safe } });
+    return getAll("/queries/ShortQuery", {}, { limit, method: "PUT", body: { SqlCommand: safe }, signal });
   }
 
-  return { mode: "direct", baseUrl, isCloud, maxRows, minIntervalMs, concurrency, request, getAll, shortQuery };
+  return { mode: "direct", baseUrl, isCloud, maxRows, minIntervalMs, concurrency, request, getAll, shortQuery, stats };
 }
 
 /**

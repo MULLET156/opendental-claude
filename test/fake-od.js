@@ -106,7 +106,13 @@ function startFakeOD({ port = 0, onRequest, demo = false } = {}) {
         return json(200, Array.from({ length: n }, (_, i) => ({ PatNum: off + i + 1, LName: "Smith", SSN: "999-99-9999", nested: { PatientSSN: "x" } })));
       }
       if (/^\/patients\/\d+$/.test(p)) return json(200, { PatNum: Number(p.split("/")[2]), LName: "Smith", SSN: "999", Email: "a@b.c" });
-      if (p === "/queries/ShortQuery") return json(200, [{ ProvNum: 1, GrossProduction: 1234.5 }]);
+      if (p === "/queries/ShortQuery") {
+        // Open Dental's /medications list has no RxCui; the medication tools read it this way.
+        if (/FROM medication\b/i.test(String(rec.body && rec.body.SqlCommand))) {
+          return json(200, Object.values(state.medications || {}).map((m) => ({ MedicationNum: m.MedicationNum, RxCui: state.rxcuis ? state.rxcuis[m.MedicationNum] || 0 : 0 })));
+        }
+        return json(200, [{ ProvNum: 1, GrossProduction: 1234.5 }]);
+      }
       if (p === "/appointments" && req.method === "GET") return json(200, [{ AptNum: 9, PatNum: 1, AptDateTime: "2026-11-13 08:00:00" }]);
       if (p === "/appointments" && req.method === "POST") {
         const ap = { AptNum: 77, AptStatus: "Scheduled", Note: "", Confirmed: 19, confirmed: "Unconfirmed", ...rec.body };

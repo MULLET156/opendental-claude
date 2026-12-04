@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.36.5 — 2026-12-03
+
+Medication tools follow the cleaned-up TDC medication list (Ryan, 2026-12-03).
+
+- **Plain names.** `od_create_medication` now asks for the generic name alone for a generic ("Atorvastatin", combinations "Lisinopril / Hydrochlorothiazide") and the brand name alone for a brand ("Lipitor", linked to its generic), with no parentheses, because Open Dental shows the generic in its own column. The od-clinical skill says the same, and that category entries ("Statin", "other") are hidden.
+- **RxCui shows the real code.** Open Dental's medication list leaves out RxCui, so every entry read as 0. The tools now read the codes from the medication table with a read-only query; if that query isn't allowed, RxCui is `null` (unknown) instead of a wrong 0.
+- **Notes.** `od_set_medication_notes` lists brands whose own copy of the note now differs (`brands_with_old_note`); Open Dental's API can't change a brand's note. The office warnings (BLEEDING RISK, MRONJ RISK, INFECTION RISK, SEDATION CAUTION, EPINEPHRINE CAUTION, STEROID CAUTION, OPIOID BLOCKER) are in the tool and skill text.
+
 ## 0.36.4 — 2026-12-03
 
 - **The connector's update status explains itself.** On Ryan's computer, the connector said "up to date" for a day while newer versions were out, and nothing showed why. `od_connection_check` now shows:

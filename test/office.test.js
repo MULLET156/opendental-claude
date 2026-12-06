@@ -353,7 +353,10 @@ test("direct mode runs the same post step on Open Dental's rows", async () => {
 
 test("Daysheet requests #19 and #20: daysheet_goals, and the new daysheet columns (age, never the birthdate)", async () => {
   const od = client("daysheet");
-  const today = new Date().toISOString().slice(0, 10);
+  // The latest clinic day (Mon-Thu): the demo has no weekend appointments.
+  const d = new Date();
+  while (![1, 2, 3, 4].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() - 1);
+  const today = d.toISOString().slice(0, 10);
   const { rows: apts } = await od.runReport("daysheet", { date: today });
   assert.ok(apts.length);
   for (const k of ["ScheduledFee", "ProvNum", "ProvHyg", "OpNum", "OpOrder", "Age", "ProcDescript"]) assert.ok(k in apts[0], k);

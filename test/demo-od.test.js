@@ -456,4 +456,8 @@ test("Patients tab reports (#95): new patients by month/provider, retention, acc
   assert.ok(flow.every((r) => r.Active > 0 && r.LapseMonths === 18));
   const f12 = (await gw.runReport("patient_flow", { from: "2026-11-01", to: "2026-11-30", lapse_months: 12 })).rows[0];
   assert.ok(f12.Active <= flow[5].Active, "a shorter window counts fewer as active");
+  // #99: the 36 months it promises, in one go.
+  const long = (await gw.runReport("patient_flow", { from: "2024-01-01", to: "2026-12-31" })).rows;
+  assert.equal(long.length, 36);
+  assert.deepEqual(long.slice(29, 35), flow);
 });

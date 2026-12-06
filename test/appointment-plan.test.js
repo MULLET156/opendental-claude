@@ -100,3 +100,41 @@ test("gateway plan_xray action (#78): only the Daysheet key, only the office's x
   assert.ok(!log.includes(String(a.PatNum)), "no PatNum in the audit log");
   assert.throws(() => validateConfig({ xrayPlanCodes: ["D2740"], apps: [] }), /xrayPlanCodes/);
 });
+
+test("gateway lab_sync_keys action (#100): the lab key turns the tracker's case keys into LabCaseNums; the secret stays in the gateway", async (t) => {
+  const http = require("node:http");
+  const { createGateway } = require("../gateway/app");
+  const { validateConfig, hashKey } = require("../gateway/config");
+  const { presetApp } = require("../gateway/presets");
+  const { createGatewayClient } = require("../core/gateway-client");
+  const { caseKey } = require("../gateway/lab-sync");
+  const { od, o } = await setup(t);
+  const secret = "s".repeat(40);
+  const K = { lab: "odg_test_lab_key_00000000000001", daysheet: "odg_test_daysheet_key_000000001" };
+  const config = validateConfig({ apps: Object.entries(K).map(([p, k]) => presetApp(p, p, hashKey(k))) });
+  const start = async (labSyncSecret) => {
+    const srv = http.createServer(createGateway({ config, od, labSyncSecret }));
+    await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+    t.after(() => new Promise((r) => (srv.closeAllConnections(), srv.close(r))));
+    return `http://127.0.0.1:${srv.address().port}`;
+  };
+  const url = await start(secret);
+  const lab = createGatewayClient({ url, key: K.lab });
+  const nums = o.labcase.map((lc) => lc.LabCaseNum).slice(0, 5);
+  assert.ok(nums.length >= 2, "the demo has lab cases");
+  const keys = [...nums.map((n) => caseKey(secret, n)), caseKey("x".repeat(40), nums[0])];
+  const r = await lab.action("lab_sync_keys", { keys });
+  assert.deepEqual(r.matches.map((m) => m.labCaseNum).sort((a, b) => a - b), [...nums].sort((a, b) => a - b));
+  assert.ok(r.matches.every((m) => m.key === caseKey(secret, m.labCaseNum)));
+  assert.equal(r.unmatched, 1, "a key made with another secret matches nothing");
+  assert.ok(!JSON.stringify(r).includes(secret));
+  await assert.rejects(lab.action("lab_sync_keys", { keys: ["od-nothex"] }), (e) => e.status === 400);
+  await assert.rejects(lab.action("lab_sync_keys", { keys: Array(2001).fill(keys[0]) }), (e) => e.status === 400);
+  await assert.rejects(createGatewayClient({ url, key: K.daysheet }).action("lab_sync_keys", { keys }), (e) => e.status === 403);
+  // Without the secret on this gateway: a clear "not configured".
+  const bare = createGatewayClient({ url: await start(""), key: K.lab });
+  await assert.rejects(bare.action("lab_sync_keys", { keys }), (e) => e.status === 503);
+  // The board report from #100 is on the lab key.
+  const board = await lab.runReport("lab_cases_for_sync", { since: "2020-01-01" });
+  assert.ok(Array.isArray(board.rows));
+});

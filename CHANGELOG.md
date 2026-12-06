@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.38.2 (2026-12-05)
+
+- **`patient_flow` takes the 36 months it promises** (#99). It used to fail with "Query is too long" past about 9 months, because each month repeated the whole query. It is now one short query (about 3,000 characters for 3 years). Checked live at TDC after hours: same counts as before for the months both could run, and 13 months now work.
+- New test: every report with a date range stays under the 20,000-character query limit for 3 years.
+- **Lab module hand-over** (#100, TDC-Lab-Tracker phase 6):
+  - The `lab` preset may run `lab_cases_for_sync`. It lists open cases plus cases checked in the last 30 days, with the provider, for the board.
+  - New gateway action **`lab_sync_keys`** for the `lab` key. It turns up to 2,000 of the Hostinger tracker's case keys (`od-…`) into LabCaseNums for the one-time import. The lab sync secret stays in the gateway; the action is read only.
+  - New report `lab_case_numbers`: numbers only, used by that action.
+  - `docs/lab-tracker-sync.md` has the switch-day steps.
+- Test fix: the Daysheet columns test used today's date and failed on weekends (the demo has no weekend appointments). It now uses the latest clinic day.
+
 ## 0.38.1 — 2026-12-04
 
 The Windows install keeps step with the gateway (Ryan: "Let's have the Windows install… keep updating to line up with the gateway changes").

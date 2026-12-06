@@ -782,6 +782,17 @@ WHERE lc.DateTimeCreated >= ${p.since}
 ORDER BY lc.DateTimeCreated, lc.LabCaseNum LIMIT ${Math.min(Math.max(Number(p.limit), 1), 5000)}`,
   },
 
+  // #100: the gateway's lab_sync_keys action pages through these to match the old lab sync's
+  // case keys. Numbers only.
+  lab_case_numbers: {
+    category: "lab",
+    description: "Every lab case's LabCaseNum, in order, after 'after' (for paging). Numbers only; used by the gateway to match the lab tracker sync's case keys.",
+    params: { after: { type: "int", default: 0 }, limit: { type: "int", default: 5000 } },
+    columns: ["LabCaseNum"],
+    sql: (p) => `SELECT lc.LabCaseNum FROM labcase lc WHERE lc.LabCaseNum > ${Math.max(Number(p.after) || 0, 0)} ORDER BY lc.LabCaseNum LIMIT ${Math.min(Math.max(Number(p.limit) || 5000, 1), 5000)}`,
+    post: (rows) => rows.map((r) => ({ LabCaseNum: Number(r.LabCaseNum) })),
+  },
+
   // ---------------------------------------------------------------- TDC Office reports
   // Each lists its output `columns`; `post` runs after the query (here and in the
   // demo gateway) to add values that are clearer in code than in SQL.
@@ -1515,24 +1526,28 @@ WHERE a.AptStatus = 2 AND a.AptDateTime >= ${p.from} AND a.AptDateTime < DATE_AD
     columns: ["Month", "Active", "New", "Returned", "Lost", "Net", "LapseMonths"],
     sql: (p) => {
       const L = Math.min(Math.max(Number(p.lapse_months) || 18, 1), 60);
-      const months = monthsBetween(p.from, p.to);
-      const visits = (until) => `SELECT a.PatNum, a.AptDateTime FROM appointment a JOIN patient pt ON pt.PatNum = a.PatNum AND pt.PatStatus <> 4
-        WHERE a.AptStatus = 2 AND a.AptDateTime < ${until}`;
-      return months
-        .map((ms) => {
-          const start = `'${ms}'`;
-          const next = `DATE_ADD('${ms}', INTERVAL 1 MONTH)`;
-          return `SELECT '${ms.slice(0, 7)}' AS Month,
-  (SELECT COUNT(DISTINCT v.PatNum) FROM (${visits(next)}) v WHERE v.AptDateTime >= DATE_SUB(${next}, INTERVAL ${L} MONTH)) AS Active,
-  (SELECT COUNT(*) FROM patient p WHERE p.DateFirstVisit >= ${start} AND p.DateFirstVisit < ${next} AND p.PatStatus <> 4) AS New_,
-  (SELECT COUNT(*) FROM (SELECT v.PatNum, MIN(v.AptDateTime) AS First FROM (${visits(next)}) v WHERE v.AptDateTime >= ${start} GROUP BY v.PatNum) m
-    WHERE (SELECT MAX(a2.AptDateTime) FROM appointment a2 WHERE a2.PatNum = m.PatNum AND a2.AptStatus = 2 AND a2.AptDateTime < ${start}) < DATE_SUB(m.First, INTERVAL ${L} MONTH)) AS Returned,
-  (SELECT COUNT(*) FROM (SELECT v.PatNum, MAX(v.AptDateTime) AS Last FROM (${visits(next)}) v GROUP BY v.PatNum) l
-    WHERE l.Last >= DATE_SUB(${start}, INTERVAL ${L} MONTH) AND l.Last < DATE_SUB(${next}, INTERVAL ${L} MONTH)
-      AND NOT EXISTS (SELECT 1 FROM appointment a3 WHERE a3.PatNum = l.PatNum AND a3.AptStatus = 1 AND a3.AptDateTime > l.Last)) AS Lost,
-  ${L} AS LapseMonths`;
+      // One short query for any range (#99): the months are a small table, and each count is a
+      // subquery on that month's row, so the SQL no longer grows with every month.
+      const months = monthsBetween(p.from, p.to)
+        .map((ms, i) => {
+          const [y, m] = ms.split("-").map(Number);
+          const nx = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
+          return i ? `SELECT '${ms}', '${nx}'` : `SELECT '${ms}' AS ms, '${nx}' AS nx`;
         })
-        .join("\nUNION ALL\n");
+        .join(" UNION ALL ");
+      const done = (a) => `${a}.AptStatus = 2 AND ${a}.PatNum IN (SELECT PatNum FROM patient WHERE PatStatus <> 4)`;
+      return `SELECT LEFT(m.ms, 7) AS Month,
+  (SELECT COUNT(DISTINCT a.PatNum) FROM appointment a WHERE ${done("a")} AND a.AptDateTime < m.nx AND a.AptDateTime >= DATE_SUB(m.nx, INTERVAL ${L} MONTH)) AS Active,
+  (SELECT COUNT(*) FROM patient p WHERE p.DateFirstVisit >= m.ms AND p.DateFirstVisit < m.nx AND p.PatStatus <> 4) AS New_,
+  (SELECT COUNT(DISTINCT a.PatNum) FROM appointment a WHERE ${done("a")} AND a.AptDateTime >= m.ms AND a.AptDateTime < m.nx
+    AND NOT EXISTS (SELECT 1 FROM appointment b WHERE b.PatNum = a.PatNum AND b.AptStatus = 2 AND b.AptDateTime >= m.ms AND b.AptDateTime < a.AptDateTime)
+    AND (SELECT MAX(c.AptDateTime) FROM appointment c WHERE c.PatNum = a.PatNum AND c.AptStatus = 2 AND c.AptDateTime < m.ms) < DATE_SUB(a.AptDateTime, INTERVAL ${L} MONTH)) AS Returned,
+  (SELECT COUNT(DISTINCT a.PatNum) FROM appointment a WHERE ${done("a")}
+    AND a.AptDateTime >= DATE_SUB(m.ms, INTERVAL ${L} MONTH) AND a.AptDateTime < DATE_SUB(m.nx, INTERVAL ${L} MONTH)
+    AND NOT EXISTS (SELECT 1 FROM appointment b WHERE b.PatNum = a.PatNum AND b.AptStatus = 2 AND b.AptDateTime > a.AptDateTime AND b.AptDateTime < m.nx)
+    AND NOT EXISTS (SELECT 1 FROM appointment c WHERE c.PatNum = a.PatNum AND c.AptStatus = 1 AND c.AptDateTime > a.AptDateTime)) AS Lost,
+  ${L} AS LapseMonths
+FROM (${months}) m`;
     },
     post: (rows) =>
       rows

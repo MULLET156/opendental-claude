@@ -1106,6 +1106,16 @@ Object.assign(FAKES, {
     return rows.slice(0, Math.min(Math.max(p.limit, 1), 5000)).map(({ lc, a }) => ({ LabCaseNum: lc.LabCaseNum, PatNum: lc.PatNum, AptNum: lc.AptNum, ApptDateTime: a.AptDateTime, DateTimeRecd: lc.DateTimeRecd, Lab: (ix.lab.get(lc.LaboratoryNum) || {}).Description || null }));
   },
 
+  lab_case_numbers(o, ix, p) {
+    const after = Math.max(Number(p.after) || 0, 0);
+    return o.labcase
+      .map((lc) => lc.LabCaseNum)
+      .filter((n) => n > after)
+      .sort((a, b) => a - b)
+      .slice(0, Math.min(Math.max(Number(p.limit) || 5000, 1), 5000))
+      .map((n) => ({ LabCaseNum: n }));
+  },
+
   lab_cases_for_sync(o, ix, p, today) {
     const keep = `${addDays(today, -p.keep_days)} 00:00:00`;
     return o.labcase

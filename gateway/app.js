@@ -24,6 +24,7 @@ const { planXray, DEFAULT_XRAY_PLAN_CODES } = require("../core/appointment-plan"
 const { ODError, makeRedactor } = require("../core/odclient");
 const { runReport, describeReports, REPORTS } = require("../core/reports");
 const { findApp, allowsPath, allowsReport } = require("./config");
+const { matchCaseKeys } = require("./lab-sync");
 
 /**
  * Gateway actions (#78). plan_xray: the Dental Daysheet plans one of the office's x-ray codes
@@ -34,6 +35,9 @@ const ACTIONS = {
   plan_xray: async (od, b, config) => ({
     procedure: await planXray(od, { patNum: b.PatNum, aptNum: b.AptNum, code: b.code, codes: config.xrayPlanCodes || DEFAULT_XRAY_PLAN_CODES }),
   }),
+  // #100: the Lab module's one-time import matches the Hostinger tracker's case keys to
+  // LabCaseNums. Read only; the sync secret stays here. Body: { "keys": ["od-…", …] } (up to 2,000).
+  lab_sync_keys: async (od, b, config, env) => matchCaseKeys(od, b.keys, env.labSyncSecret),
 };
 
 const ERROR_STATUS = {
@@ -93,7 +97,7 @@ function withSignal(od, signal) {
   return w;
 }
 
-function createGateway({ config, od: baseOd, version = "dev", fake = false, stage, detect = null, now = () => Date.now() }) {
+function createGateway({ config, od: baseOd, version = "dev", fake = false, stage, detect = null, now = () => Date.now(), labSyncSecret = process.env.LAB_SYNC_SECRET }) {
   const gatewayStage = stage || config.stage || "live";
   const buckets = new Map(); // app name -> { tokens, updated }
   const redactors = new Map(
@@ -317,7 +321,7 @@ function createGateway({ config, od: baseOd, version = "dev", fake = false, stag
       if (!ACTIONS[name]) throw new HttpError(404, "not_found", `No gateway action "${name}".`);
       if (!app.actions || !app.actions.has(name)) throw new HttpError(403, "forbidden", `App "${app.name}" may not use action "${name}".`);
       const b = body && typeof body === "object" && !Array.isArray(body) ? body : {};
-      const result = await ACTIONS[name](od, b, config);
+      const result = await ACTIONS[name](od, b, config, { labSyncSecret });
       return { status: 201, body: { action: name, ...result } };
     }
 

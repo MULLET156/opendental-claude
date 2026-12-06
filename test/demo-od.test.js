@@ -428,7 +428,8 @@ test("Practice Numbers reports (#82): hours per employee, case acceptance, new p
 });
 
 test("Patients tab reports (#95): new patients by month/provider, retention, acceptance, patients seen, patient flow", async (t) => {
-  const { gw } = await stack(t);
+  const s = await stack(t);
+  const { gw } = s;
   const yr = { from: "2025-12-01", to: "2026-11-30" };
   const bySrc = (await gw.runReport("new_patients_by_source", yr)).rows;
   const byMonth = (await gw.runReport("new_patients_by_month", yr)).rows;
@@ -456,6 +457,17 @@ test("Patients tab reports (#95): new patients by month/provider, retention, acc
   assert.ok(flow.every((r) => r.Active > 0 && r.LapseMonths === 18));
   const f12 = (await gw.runReport("patient_flow", { from: "2026-11-01", to: "2026-11-30", lapse_months: 12 })).rows[0];
   assert.ok(f12.Active <= flow[5].Active, "a shorter window counts fewer as active");
+  // #102: the Daysheet's recall check for one day's patients.
+  const o = s.demo.demo.office();
+  const someone = o.recall.find((r) => !r.IsDisabled && r.DateDue > "1880");
+  const pats = [...new Set([someone.PatNum, ...o.patient.slice(0, 20).map((p) => p.PatNum)])];
+  const rc = (await gw.runReport("recall_for_patients", { patients: pats, date: "2026-11-16" })).rows;
+  assert.equal(rc.length, pats.length, "one row per patient");
+  assert.deepEqual(Object.keys(rc[0]), ["PatNum", "RecallType", "RecallDue", "NextVisit"]);
+  assert.ok(rc.some((r) => r.RecallDue && ["Prophy", "Child Prophy", "Perio"].includes(r.RecallType)));
+  assert.ok(rc.every((r) => !r.NextVisit || r.NextVisit.slice(0, 10) > "2026-11-16"));
+  await assert.rejects(gw.runReport("recall_for_patients", { date: "2026-11-16" }));
+
   // #99: the 36 months it promises, in one go.
   const long = (await gw.runReport("patient_flow", { from: "2024-01-01", to: "2026-12-31" })).rows;
   assert.equal(long.length, 36);

@@ -138,3 +138,64 @@ test("gateway lab_sync_keys action (#100): the lab key turns the tracker's case 
   const board = await lab.runReport("lab_cases_for_sync", { since: "2020-01-01" });
   assert.ok(Array.isArray(board.rows));
 });
+
+test("gateway lab_ready_note action (#100): the line goes on the case's seat appointment once, read back; wrong patient, appointment or unchecked case refused", async (t) => {
+  const http = require("node:http");
+  const { createGateway } = require("../gateway/app");
+  const { validateConfig, hashKey } = require("../gateway/config");
+  const { presetApp } = require("../gateway/presets");
+  const { createGatewayClient } = require("../core/gateway-client");
+  const { od, o } = await setup(t);
+  const K = { lab: "odg_test_lab_key_00000000000002", daysheet: "odg_test_daysheet_key_000000002" };
+  const config = validateConfig({ apps: Object.entries(K).map(([p, k]) => presetApp(p, p, hashKey(k))) });
+  const srv = http.createServer(createGateway({ config, od }));
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  t.after(() => new Promise((r) => (srv.closeAllConnections(), srv.close(r))));
+  const url = `http://127.0.0.1:${srv.address().port}`;
+  const lab = createGatewayClient({ url, key: K.lab });
+
+  const d = new Date();
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const appt = o.appointment.find((a) => a.AptStatus === 1 && a.AptDateTime.slice(0, 10) > today);
+  assert.ok(appt, "the demo has a future scheduled appointment");
+  const lc = o.labcase[0];
+  Object.assign(lc, { PatNum: appt.PatNum, AptNum: appt.AptNum, DateTimeChecked: "0001-01-01 00:00:00" });
+  const body = { PatNum: appt.PatNum, AptNum: appt.AptNum, LabCaseNum: lc.LabCaseNum };
+  const labName = o.laboratory.find((l) => l.LaboratoryNum === lc.LaboratoryNum).Description;
+
+  await assert.rejects(lab.action("lab_ready_note", body), (e) => e.status === 403 && /isn't marked Checked/.test(e.message));
+  lc.DateTimeChecked = `${today} 09:00:00`;
+  await assert.rejects(lab.action("lab_ready_note", { ...body, PatNum: appt.PatNum + 1 }), (e) => e.status === 403);
+  const other = o.appointment.find((a) => a.AptStatus === 1 && a.AptNum !== appt.AptNum);
+  await assert.rejects(lab.action("lab_ready_note", { ...body, AptNum: other.AptNum }), (e) => e.status === 403);
+  await assert.rejects(lab.action("lab_ready_note", { ...body, AptNum: "x" }), (e) => e.status === 400);
+
+  const first = await lab.action("lab_ready_note", body);
+  assert.equal(first.note.added, true);
+  assert.equal(first.note.text, `Lab case ready to deliver (${labName})`);
+  assert.ok(appt.Note.includes(first.note.text));
+  const again = await lab.action("lab_ready_note", body);
+  assert.equal(again.note.added, false, "asking again changes nothing");
+  assert.equal(appt.Note.split(first.note.text).length - 1, 1, "the line is there once");
+  await assert.rejects(createGatewayClient({ url, key: K.daysheet }).action("lab_ready_note", body), (e) => e.status === 403);
+});
+
+test("gateway row cap (#101): a key's own maxRows raises its limit above the gateway-wide default; others keep the default", async (t) => {
+  const http = require("node:http");
+  const { createGateway } = require("../gateway/app");
+  const { validateConfig, hashKey } = require("../gateway/config");
+  const { presetApp } = require("../gateway/presets");
+  const { createGatewayClient } = require("../core/gateway-client");
+  const { od } = await setup(t);
+  const K = { finder: "odg_test_finder_key_0000000000003", daysheet: "odg_test_daysheet_key_000000003" };
+  const config = validateConfig({ maxRows: 5, apps: Object.entries(K).map(([p, k]) => presetApp(p, p, hashKey(k))) });
+  assert.equal(config.apps.find((a) => a.name === "finder").maxRows, 5000);
+  const srv = http.createServer(createGateway({ config, od }));
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  t.after(() => new Promise((r) => (srv.closeAllConnections(), srv.close(r))));
+  const url = `http://127.0.0.1:${srv.address().port}`;
+  const finder = await createGatewayClient({ url, key: K.finder }).runReport("no_future_appointment", { limit: 5000 });
+  assert.ok(finder.rows.length > 5, `the finder key gets more than the default 5 (${finder.rows.length})`);
+  const ds = await createGatewayClient({ url, key: K.daysheet }).runReport("unscheduled_by_patient", {});
+  assert.ok(ds.rows.length <= 5, "a key without its own maxRows keeps the default");
+});

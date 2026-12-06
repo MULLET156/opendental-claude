@@ -18,7 +18,7 @@ const PRESETS = {
     description: "Dental Daysheet: read today's schedule, x-rays, unscheduled treatment and lab cases; one write: plan an x-ray on a patient's upcoming appointment (action plan_xray, #78).",
     actions: ["plan_xray"],
     allow: [{ methods: ["GET"], paths: [...READ_PATIENT, "/appointments", "/appointments/*", "/providers", "/operatories", "/definitions", "/procedurelogs", "/labcases", "/labcases/*", "/laboratories"] }],
-    reports: ["daysheet", "daysheet_goals", "goals_by_day", "production_by_day", "production_by_provider", "plan_status", "daily_wins", "next_openings", "xray_history", "unscheduled_treatment", "unscheduled_by_patient", "unscheduled_totals", "insurance_remaining", "lab_cases_open", "patient_treatment_plan", "operatories"],
+    reports: ["daysheet", "daysheet_goals", "goals_by_day", "production_by_day", "production_by_provider", "plan_status", "daily_wins", "next_openings", "xray_history", "unscheduled_treatment", "unscheduled_by_patient", "unscheduled_totals", "insurance_remaining", "lab_cases_open", "patient_treatment_plan", "operatories", "recall_for_patients"],
   },
   finder: {
     description: "Treatment Finder: read-only patient filters and lists; adds call notes as commlogs (never edits or deletes).",
@@ -61,7 +61,7 @@ const PRESETS = {
       { methods: ["PUT"], paths: ["/labcases/*"] },
     ],
     reports: ["lab_cases_open", "lab_turnaround", "lab_cases_for_sync"],
-    actions: ["lab_sync_keys"],
+    actions: ["lab_sync_keys", "lab_ready_note"],
   },
   numbers: {
     description: "Practice Numbers: production, collections and A/R reports only.",

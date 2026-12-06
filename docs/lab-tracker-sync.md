@@ -133,6 +133,15 @@ The body always includes `op` and a random `nonce`. The tracker must reject a ba
 
 The tracker should keep returning an event until it's acknowledged as done, and match cases on `key` only.
 
+## Moving to the Lab module (TDC)
+
+TDC is replacing the Hostinger tracker with the Lab module in the Dental Office Suite (TDC-Lab-Tracker `module/`). On switch day:
+
+1. Export the tracker's data, then import it into the Lab module. The import matches each tracker case to its Open Dental lab case with the gateway action `lab_sync_keys`. The sync secret never leaves the gateway, so the gateway the Lab module uses must have `LAB_SYNC_SECRET` at this step. At TDC the sync ran on the old standalone gateway, which is gone, so copy `LAB_SYNC_SECRET` from its kept data folder's `.env` into the suite gateway's `.env` (`dental-office-suite/gateway/.env`), restart the suite, and remove it again after the import. Without the secret, the Lab module matches cases by patient, date and lab instead.
+2. The Lab module goes live in the Dashboard.
+3. Turn the sync off, if it still runs anywhere (at TDC it no longer does): Windows: run Setup with `LAB_SYNC=no`. Docker/TrueNAS: remove the `labSync` section from the gateway config, or set `"enabled": false`, and restart the gateway. Remove `LAB_SYNC_SECRET` after the import. No gateway release is needed.
+4. Delete the data on the Hostinger tracker.
+
 ## Troubleshooting
 
 - **`401 bad_signature`**: the secrets in `.env` and `config.php` differ, or one has extra spaces.

@@ -130,6 +130,7 @@ All endpoints except `/health` need `Authorization: Bearer <app key>`. Responses
 | `GET /v1/reports/{name}?from=…&to=…` | Run a report with query-string parameters. |
 | `POST /v1/reports/{name}` | Run a report: body `{"params": {"from": "2026-11-01", "to": "2026-11-30"}}`. |
 | `POST /v1/query` | `{"sql": "SELECT …", "limit": 100}`. Read-only SQL, `rawSql` apps only. |
+| `POST /v1/actions/{name}` | A gateway action, for apps whose key lists it: `plan_xray` (Daysheet: plans one of the office's x-ray codes on the patient's upcoming appointment, body `{"PatNum", "AptNum", "code"}`), `lab_sync_keys` (Lab module: turns up to 2,000 lab tracker case keys `od-…` into LabCaseNums for its one-time import, body `{"keys": […]}`, answer `{"matches": [{"key", "labCaseNum"}], "unmatched": N}`; needs the lab sync secret on this gateway). |
 | `GET/POST/PUT/DELETE /v1/od/{path}` | Pass-through to Open Dental's API at `{path}`, if allowed. Query strings and JSON bodies are forwarded as-is, so Open Dental's [API documentation](https://www.opendental.com/site/apispecification.html) applies directly. |
 
 Pass-through extras for GET: `all=true` follows Open Dental's paging and returns every row up to the limit; `limit=N` lowers that limit. The response headers `X-Row-Count` and `X-Truncated` tell you if rows were cut off.
@@ -166,6 +167,7 @@ Status codes: `400` bad input, `401` missing/invalid key, `403` not allowed, `40
 | `operatories` | none |
 | `lab_cases_open` | lab?, days_ahead?, limit? |
 | `lab_turnaround` | from, to |
+| `lab_cases_for_sync` | since, keep_days?, limit? (open cases and cases checked in the last keep_days days) |
 | `lab_cases_unreceived_completed` | before?, count_only? (`true`/`false`), limit? |
 
 Dates are `yyyy-MM-dd` and inclusive. The full catalog with SQL is in [`core/reports.js`](../core/reports.js); add your own there and send a pull request.

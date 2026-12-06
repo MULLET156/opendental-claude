@@ -275,4 +275,39 @@ function startLabSync({ od, cfg, secret, log = console.log, audit = () => {}, fe
   };
 }
 
-module.exports = { validateLabSync, runLabSync, startLabSync, caseKey, patientLabel, eventTime, toTracker, SyncError };
+// ------------------------------------------------------------------ hand-over (#100)
+
+/**
+ * Turns the lab tracker's case keys ("od-…") back into LabCaseNums, for the Lab module's
+ * one-time import from the Hostinger tracker. The secret never leaves the gateway: every
+ * lab case number is hashed here and compared. Returns the matches and how many weren't found.
+ */
+async function matchCaseKeys(od, keys, secret) {
+  if (typeof secret !== "string" || secret.length < 32) {
+    throw new ODError("This gateway has no lab sync secret (LAB_SYNC_SECRET), so the lab tracker's case keys can't be matched.", { code: "not_configured" });
+  }
+  if (!Array.isArray(keys) || !keys.length || keys.length > 2000) throw new ODError("keys must be a list of 1 to 2000 lab tracker case keys.", { code: "bad_input" });
+  const want = new Set();
+  for (const k of keys) {
+    if (typeof k !== "string" || !KEY_RE.test(k)) throw new ODError('Each key must look like "od-" followed by 24 letters a-f or digits.', { code: "bad_input" });
+    want.add(k);
+  }
+  const matches = [];
+  let after = 0;
+  for (let page = 0; page < 200 && want.size; page++) {
+    const { rows } = await runReport(od, "lab_case_numbers", { after, limit: 5000 }, { limit: 5000 });
+    for (const r of rows) {
+      const n = Number(r.LabCaseNum);
+      const k = caseKey(secret, n);
+      if (want.has(k)) {
+        matches.push({ key: k, labCaseNum: n });
+        want.delete(k);
+      }
+    }
+    if (rows.length < 5000) break;
+    after = Number(rows[rows.length - 1].LabCaseNum);
+  }
+  return { matches, unmatched: want.size };
+}
+
+module.exports = { matchCaseKeys, validateLabSync, runLabSync, startLabSync, caseKey, patientLabel, eventTime, toTracker, SyncError };

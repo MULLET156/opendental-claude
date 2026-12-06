@@ -142,6 +142,18 @@ test("reports: every report builds valid read-only SQL", () => {
   assert.equal(describeReports().length, Object.keys(REPORTS).length);
 });
 
+test("reports: the longest date range a report takes stays under the 20,000-character query limit (#99)", () => {
+  for (const [name, def] of Object.entries(REPORTS)) {
+    if (!def.params.from || !def.params.to) continue;
+    const params = {};
+    for (const [k, s] of Object.entries(def.params)) if (s.required) params[k] = { from: "2024-01-01", to: "2026-12-31", since: "2024-01-01", date: "2026-11-16", patient: 5, codes: ["D2740", "D2950"] }[k];
+    if (def.check) continue;
+    const sql = buildReport(name, params);
+    assert.ok(sql.length < 20000, `${name}: ${sql.length} characters for 3 years`);
+    assert.doesNotThrow(() => guardReadOnlySql(sql), name);
+  }
+});
+
 test("reports: the label reaches Open Dental through runReport, and can't close its comment", async () => {
   let sent;
   const od = { shortQuery: async (sql) => ((sent = sql), { rows: [{ NewPatients: 3 }] }) };

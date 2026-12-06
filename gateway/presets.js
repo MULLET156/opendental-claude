@@ -60,7 +60,8 @@ const PRESETS = {
       { methods: ["POST"], paths: ["/labcases"] },
       { methods: ["PUT"], paths: ["/labcases/*"] },
     ],
-    reports: ["lab_cases_open", "lab_turnaround"],
+    reports: ["lab_cases_open", "lab_turnaround", "lab_cases_for_sync"],
+    actions: ["lab_sync_keys"],
   },
   numbers: {
     description: "Practice Numbers: production, collections and A/R reports only.",

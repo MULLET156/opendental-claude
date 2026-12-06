@@ -101,7 +101,7 @@ The gateway can also keep a web-hosted lab case tracker in step with Open Dental
 | `tls` | Optional. Serve HTTPS directly with these PEM files (paths relative to the config). Otherwise put a reverse proxy in front. |
 | `trustProxy` | Use `X-Forwarded-For` for the audit log's IP (only behind your own proxy). |
 | `auditLogDir` | Folder for daily `audit-YYYY-MM-DD.jsonl` files. `null` turns logging off (not recommended). |
-| `maxRows` | Ceiling on rows per response for every app. |
+| `maxRows` | Rows per response for apps without their own `maxRows` (default 1,000). |
 | `openDental.plan` | Your Open Dental API plan: `read-all` (1 request / 5 s), `standard` (1 / s) or `enterprise` (1 / 0.5 s). Paces cloud requests so Open Dental doesn't refuse them; ignored for the API Service and Local API. Env `OD_API_PLAN` overrides. |
 | `openDental.minIntervalMs` | Exact spacing between Open Dental requests in milliseconds, overriding the plan (rarely needed). Env `OD_MIN_INTERVAL_MS` overrides. |
 | `maxBodyBytes` | Largest request body any app may send. Default 1 MB. |
@@ -112,6 +112,7 @@ The gateway can also keep a web-hosted lab case tracker in step with Open Dental
 | `apps[].redact` | Extra fields to remove from everything this app receives (SSN-type fields are always removed). |
 | `apps[].maxBodyBytes` | Larger body limit for this app, e.g. `15728640` (15 MB) for an app that uploads documents. Open Dental's document upload sends the file as base64, which is about a third larger than the file. Up to 100 MB. |
 | `apps[].rateLimitPerMinute` | Per-app request limit. Default 120. |
+| `apps[].maxRows` | Rows per response for this app, above or below the gateway-wide `maxRows` (at most 20,000). The `finder` preset sets 5,000. |
 | `apps[].disabled` | Turn an app off without deleting it. |
 
 Each app's allow list is the real control over what it can change: **Open Dental's own user permissions and date locks don't apply to API changes.** Grant writes to Payments, Insurance, ProcedureLogs and Patients only to apps that need them.
@@ -130,7 +131,7 @@ All endpoints except `/health` need `Authorization: Bearer <app key>`. Responses
 | `GET /v1/reports/{name}?from=…&to=…` | Run a report with query-string parameters. |
 | `POST /v1/reports/{name}` | Run a report: body `{"params": {"from": "2026-11-01", "to": "2026-11-30"}}`. |
 | `POST /v1/query` | `{"sql": "SELECT …", "limit": 100}`. Read-only SQL, `rawSql` apps only. |
-| `POST /v1/actions/{name}` | A gateway action, for apps whose key lists it: `plan_xray` (Daysheet: plans one of the office's x-ray codes on the patient's upcoming appointment, body `{"PatNum", "AptNum", "code"}`), `lab_sync_keys` (Lab module: turns up to 2,000 lab tracker case keys `od-…` into LabCaseNums for its one-time import, body `{"keys": […]}`, answer `{"matches": [{"key", "labCaseNum"}], "unmatched": N}`; needs the lab sync secret on this gateway). |
+| `POST /v1/actions/{name}` | A gateway action, for apps whose key lists it: `plan_xray` (Daysheet: plans one of the office's x-ray codes on the patient's upcoming appointment, body `{"PatNum", "AptNum", "code"}`), `lab_ready_note` (Lab module: after a case is marked Checked, adds "Lab case ready to deliver (lab)" once to its seat appointment, body `{"PatNum", "AptNum", "LabCaseNum"}`; the case must be the patient's, checked and linked to that appointment, which must be scheduled and today or later), `lab_sync_keys` (Lab module: turns up to 2,000 lab tracker case keys `od-…` into LabCaseNums for its one-time import, body `{"keys": […]}`, answer `{"matches": [{"key", "labCaseNum"}], "unmatched": N}`; needs the lab sync secret on this gateway). |
 | `GET/POST/PUT/DELETE /v1/od/{path}` | Pass-through to Open Dental's API at `{path}`, if allowed. Query strings and JSON bodies are forwarded as-is, so Open Dental's [API documentation](https://www.opendental.com/site/apispecification.html) applies directly. |
 
 Pass-through extras for GET: `all=true` follows Open Dental's paging and returns every row up to the limit; `limit=N` lowers that limit. The response headers `X-Row-Count` and `X-Truncated` tell you if rows were cut off.
@@ -167,6 +168,7 @@ Status codes: `400` bad input, `401` missing/invalid key, `403` not allowed, `40
 | `operatories` | none |
 | `lab_cases_open` | lab?, days_ahead?, limit? |
 | `lab_turnaround` | from, to |
+| `recall_for_patients` | patients (up to 500 ids), date: each patient's soonest hygiene recall and first scheduled visit after date |
 | `lab_cases_for_sync` | since, keep_days?, limit? (open cases and cases checked in the last keep_days days) |
 | `lab_cases_unreceived_completed` | before?, count_only? (`true`/`false`), limit? |
 

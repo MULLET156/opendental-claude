@@ -102,7 +102,9 @@ function main() {
       baseUrl: process.env.OD_BASE_URL,
       developerKey: settings ? settings.developerKey : process.env.OD_DEVELOPER_KEY,
       customerKey: settings ? settings.customerKey : process.env.OD_CUSTOMER_KEY,
-      maxRows: config.maxRows,
+      // #101: each call passes the calling key's own limit (gateway/app.js pageLimit), so the
+      // client only needs the overall ceiling.
+      maxRows: Math.max(config.maxRows, 20000),
       plan: process.env.OD_API_PLAN || config.openDental.plan,
       minIntervalMs: process.env.OD_MIN_INTERVAL_MS ?? config.openDental.minIntervalMs,
       concurrency: process.env.OD_CONCURRENCY || undefined,

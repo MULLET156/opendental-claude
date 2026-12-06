@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.38.3 (2026-12-05)
+
+- **Treatment Finder lists aren't cut at 1,000 rows** (#101). A key's own `maxRows` now sets its limit, even above the gateway-wide default. The `finder` preset's 5,000 from #85 now takes effect. Keys without one keep the default; nothing goes above 20,000.
+- **New report `recall_for_patients`** for the Daysheet (#102):
+  - For one day's patients (up to 500), each patient's soonest hygiene recall (Prophy, Child Prophy, Perio) and first scheduled visit after that day. A recall due with no next visit means the patient is leaving without the next visit booked.
+  - It's in the `daysheet` preset.
+  - Checked live at TDC (counts only): Wednesday 12/2, 1 of 15 patients left unbooked.
+- **New gateway action `lab_ready_note`** for the Lab module (#100). It puts "Lab case ready to deliver (lab)" on a checked case's seat appointment once, and reads it back.
+  - It refuses a case that isn't the patient's, isn't checked, or isn't linked to that appointment.
+  - It refuses an appointment that isn't the patient's, isn't scheduled, or is in the past.
+  - Live-tested on test patient 8133 before merging (test appointment 70900, since broken).
+
 ## 0.38.2 (2026-12-05)
 
 - **`patient_flow` takes the 36 months it promises** (#99). It used to fail with "Query is too long" past about 9 months, because each month repeated the whole query. It is now one short query (about 3,000 characters for 3 years). Checked live at TDC after hours: same counts as before for the months both could run, and 13 months now work.

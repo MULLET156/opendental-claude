@@ -1060,6 +1060,24 @@ Object.assign(FAKES, {
     return [{ FromDate: p.from, ToDate: p.to, HygieneVisits: visits.size, Reappointed: back }];
   },
 
+  recall_for_patients(o, ix, p) {
+    const want = new Set((Array.isArray(p.patients) ? p.patients : String(p.patients).split(",")).map(Number));
+    const types = new Map((o.recalltype || []).filter((t) => ["Prophy", "Child Prophy", "Perio"].includes(t.Description)).map((t) => [t.RecallTypeNum, t.Description]));
+    return o.patient
+      .filter((pt) => want.has(pt.PatNum))
+      .sort((a, b) => a.PatNum - b.PatNum)
+      .map((pt) => {
+        const r = (o.recall || [])
+          .filter((x) => x.PatNum === pt.PatNum && types.has(x.RecallTypeNum) && !x.IsDisabled && realDate(x.DateDue))
+          .sort((a, b) => (a.DateDue < b.DateDue ? -1 : a.DateDue > b.DateDue ? 1 : a.RecallNum - b.RecallNum))[0];
+        const next = o.appointment
+          .filter((a) => a.PatNum === pt.PatNum && aptStatus(a) === 1 && day(a.AptDateTime) > p.date)
+          .map((a) => a.AptDateTime)
+          .sort()[0];
+        return { PatNum: pt.PatNum, RecallType: r ? types.get(r.RecallTypeNum) : null, RecallDue: r ? r.DateDue : null, NextVisit: next || null };
+      });
+  },
+
   patient_recall(o, ix, p) {
     const rt = new Map((o.recalltype || []).map((t) => [t.RecallTypeNum, t]));
     return (o.recall || []).filter((r) => r.PatNum === p.patient).map((r) => ({ PatNum: r.PatNum, RecallType: rt.get(r.RecallTypeNum).Description, DateDue: r.DateDue, DateScheduled: r.DateScheduled, IsDisabled: r.IsDisabled }));

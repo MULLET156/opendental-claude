@@ -25,6 +25,10 @@ const { ODError, makeRedactor } = require("../core/odclient");
 const { runReport, describeReports, REPORTS } = require("../core/reports");
 const { findApp, allowsPath, allowsReport } = require("./config");
 const { matchCaseKeys } = require("./lab-sync");
+const { labReadyNote } = require("../core/lab-ready");
+
+// The most rows any key may ask for in one call (#101).
+const MAX_ROWS_LIMIT = 20000;
 
 /**
  * Gateway actions (#78). plan_xray: the Dental Daysheet plans one of the office's x-ray codes
@@ -38,6 +42,9 @@ const ACTIONS = {
   // #100: the Lab module's one-time import matches the Hostinger tracker's case keys to
   // LabCaseNums. Read only; the sync secret stays here. Body: { "keys": ["od-…", …] } (up to 2,000).
   lab_sync_keys: async (od, b, config, env) => matchCaseKeys(od, b.keys, env.labSyncSecret),
+  // #100: after staff mark a lab case Checked, the Lab module puts "Lab case ready to deliver
+  // (lab)" on its seat appointment. Body: { PatNum, AptNum, LabCaseNum }. Adds the line once.
+  lab_ready_note: async (od, b) => ({ note: await labReadyNote(od, { patNum: b.PatNum, aptNum: b.AptNum, labCaseNum: b.LabCaseNum }) }),
 };
 
 const ERROR_STATUS = {
@@ -245,7 +252,9 @@ function createGateway({ config, od: baseOd, version = "dev", fake = false, stag
   }
 
   const pageLimit = (app, q) => {
-    const cap = Math.min(app.maxRows || config.maxRows, config.maxRows);
+    // #101: a key's own maxRows (e.g. the finder preset's 5,000) sets its cap, above or below
+    // the gateway-wide default; keys without one get the default. Never above 20,000.
+    const cap = Math.min(app.maxRows || config.maxRows, MAX_ROWS_LIMIT);
     const asked = Number(q.get("limit"));
     return Number.isFinite(asked) && asked > 0 ? Math.min(asked, cap) : cap;
   };

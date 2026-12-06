@@ -1186,6 +1186,25 @@ ORDER BY t.LName, t.FName, t.PatNum LIMIT ${cap(p.limit)}`,
     },
   },
 
+  // #102: the Daysheet's "leaving without the next visit booked". One row per patient asked for.
+  recall_for_patients: {
+    category: "schedule",
+    description:
+      "For a list of patients (up to 500, e.g. one day's): the hygiene recall due soonest (Prophy, Child Prophy or Perio) and the first scheduled appointment after date. RecallDue set and NextVisit empty = leaving without the next visit booked.",
+    params: { patients: { type: "ids", required: true }, date: { type: "date", required: true } },
+    columns: ["PatNum", "RecallType", "RecallDue", "NextVisit"],
+    sql: (p) => {
+      const hyg = `FROM recall r JOIN recalltype rt ON rt.RecallTypeNum = r.RecallTypeNum
+    WHERE r.PatNum = p.PatNum AND rt.Description IN (${HYGIENE_RECALL_TYPES}) AND r.IsDisabled = 0 AND r.DateDue > '0001-01-01'`;
+      return `SELECT p.PatNum,
+  (SELECT rt.Description ${hyg} ORDER BY r.DateDue, r.RecallNum LIMIT 1) AS RecallType,
+  (SELECT MIN(r.DateDue) ${hyg}) AS RecallDue,
+  (SELECT MIN(a.AptDateTime) FROM appointment a WHERE a.PatNum = p.PatNum AND a.AptStatus = 1 AND a.AptDateTime >= DATE_ADD(${p.date}, INTERVAL 1 DAY)) AS NextVisit
+FROM patient p WHERE p.PatNum IN (${p.patients}) ORDER BY p.PatNum`;
+    },
+    post: (rows) => rows.map((r) => ({ PatNum: Number(r.PatNum), RecallType: r.RecallType || null, RecallDue: dateOnly(r.RecallDue), NextVisit: dateOnly(r.NextVisit) ? String(r.NextVisit).replace("T", " ").slice(0, 19) : null })),
+  },
+
   daysheet: {
     category: "schedule",
     description:

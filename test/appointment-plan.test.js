@@ -135,8 +135,17 @@ test("gateway lab_sync_keys action (#100): the lab key turns the tracker's case 
   const bare = createGatewayClient({ url: await start(""), key: K.lab });
   await assert.rejects(bare.action("lab_sync_keys", { keys }), (e) => e.status === 503);
   // The board report from #100 is on the lab key.
-  const board = await lab.runReport("lab_cases_for_sync", { since: "2020-01-01" });
-  assert.ok(Array.isArray(board.rows));
+  // #105: a Cancelled column (0/1) from the instructions, without the instructions text.
+  const open = o.labcase.filter((lc) => !lc.DateTimeChecked || lc.DateTimeChecked < "1880");
+  assert.ok(open.length >= 2, "the demo has open lab cases");
+  open[0].Instructions = "  CANCELLED - patient moved (2026-12-07, RM)";
+  open[1].Instructions = "Shade A2, note: not CANCELLED";
+  const board = (await lab.runReport("lab_cases_for_sync", { since: "2000-01-01" })).rows;
+  const row = (n) => board.find((r) => r.LabCaseNum === n);
+  assert.equal(row(open[0].LabCaseNum).Cancelled, 1);
+  assert.equal(row(open[1].LabCaseNum).Cancelled, 0);
+  assert.ok(board.every((r) => r.Cancelled === 0 || r.Cancelled === 1));
+  assert.ok(!JSON.stringify(board).includes("patient moved") && !("Instructions" in board[0]), "no instructions text");
 });
 
 test("gateway lab_ready_note action (#100): the line goes on the case's seat appointment once, read back; wrong patient, appointment or unchecked case refused", async (t) => {

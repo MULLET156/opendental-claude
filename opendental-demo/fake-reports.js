@@ -1160,6 +1160,7 @@ Object.assign(FAKES, {
           AptNum: lc.AptNum,
           SeatAppt: a ? a.AptDateTime : null,
           SeatStatus: a ? aptStatus(a) : null,
+          Cancelled: /^CANCELLED/.test(String(lc.Instructions || "").trimStart()) ? 1 : 0,
         };
       });
   },

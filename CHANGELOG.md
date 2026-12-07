@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.4 (2026-12-07)
+
+- **`lab_cases_for_sync` has a `Cancelled` column** (#105): 1 when the case's instructions start with "CANCELLED", otherwise 0. The Lab module and staff mark cancelled cases that way, because Open Dental never deletes a lab case. The Lab module can now hide cases cancelled anywhere, not just the ones it cancelled itself. The report carries no instructions text. Checked at TDC on test patient 8133: 3 cases, 3 cancelled.
+- Test fix: the Daysheet columns test now uses the demo's fixed day. The real date failed on weekends and once past the demo's appointments.
+
 ## 0.38.3 (2026-12-05)
 
 - **Treatment Finder lists aren't cut at 1,000 rows** (#101). A key's own `maxRows` now sets its limit, even above the gateway-wide default. The `finder` preset's 5,000 from #85 now takes effect. Keys without one keep the default; nothing goes above 20,000.

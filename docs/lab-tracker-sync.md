@@ -135,7 +135,7 @@ The tracker should keep returning an event until it's acknowledged as done, and 
 
 ## Moving to the Lab module (TDC)
 
-TDC is replacing the Hostinger tracker with the Lab module in the Dental Office Suite (TDC-Lab-Tracker `module/`). On switch day:
+TDC is replacing the Hostinger tracker with the Lab module in the Dental Office Suite (`MULLET156/lab-tracker`, renamed from TDC-Lab-Tracker). On switch day:
 
 1. Export the tracker's data, then import it into the Lab module. The import matches each tracker case to its Open Dental lab case with the gateway action `lab_sync_keys`. The sync secret never leaves the gateway, so the gateway the Lab module uses must have `LAB_SYNC_SECRET` at this step. At TDC the sync ran on the old standalone gateway, which is gone, so copy `LAB_SYNC_SECRET` from its kept data folder's `.env` into the suite gateway's `.env` (`dental-office-suite/gateway/.env`), restart the suite, and remove it again after the import. Without the secret, the Lab module matches cases by patient, date and lab instead.
 2. The Lab module goes live in the Dashboard.

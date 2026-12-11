@@ -685,7 +685,7 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
       name: "od_swap_planned_codes",
       annotations: WRITE,
       description:
-        "CHART CHANGE. Cleanup: change the code of treatment-planned (TP) procedures from one code to another in place, e.g. a retired D9981 seat placeholder to N2740. Everything else stays: patient, tooth, surfaces, range, date, priority, provider, treatment plans and appointment. Both codes must have the same treatment area. Up to 50 per call. Each procedure is checked first and skipped (with the reason) if it isn't treatment-planned or doesn't have from_code. Every write is read back. Never deletes and never touches completed work. With preview=true (the default) nothing is written: show the user the preview, then call again with preview=false after a clear yes. Find candidates with od_run_report 'planned_procs_with_codes'.",
+        "CHART CHANGE. Cleanup: change the code of treatment-planned (TP) procedures from one code to another in place, e.g. a retired D9981 seat placeholder to N2740. Everything else stays: patient, tooth, surfaces, range, date, priority, provider, treatment plans and appointment. Both codes must have the same treatment area. Up to 50 per call. Each procedure is checked first and skipped (with the reason) if it isn't treatment-planned or doesn't have from_code. Every write is read back. Never deletes and never touches completed work. With preview=true (the default) nothing is written: show the user the preview, then call again with preview=false after a clear yes. Open Dental keeps each procedure's fee when its code changes (it isn't re-figured from the new code); results show FeeBefore/FeeAfter. Find candidates with od_run_report 'planned_procs_with_codes'.",
       inputSchema: obj(
         {
           from_code: str("The code the procedures have now, e.g. D9981."),
@@ -757,7 +757,9 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
         }
         const bucket = (s) => (s.startsWith("would") ? "would change" : s.startsWith("changed") ? "changed" : s);
         const tally = results.reduce((t, r) => ((t[bucket(r.result)] = (t[bucket(r.result)] || 0) + 1), t), {});
-        return out(results, { preview, from_code: from, to_code: to, summary: tally, ...(stopped ? { stopped: `Stopped early: ${stopped}` } : {}) });
+        const withFee = results.filter((r) => Number(r.FeeBefore) > 0).length;
+        const feeNote = withFee ? { fee_note: `${withFee} of these have a fee; Open Dental keeps the old fee after the code changes.` } : {};
+        return out(results, { preview, from_code: from, to_code: to, summary: tally, ...feeNote, ...(stopped ? { stopped: `Stopped early: ${stopped}` } : {}) });
       },
     },
     {

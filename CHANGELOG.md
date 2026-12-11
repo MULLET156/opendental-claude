@@ -7,6 +7,8 @@
   - Both codes must have the same treatment area.
   - Up to 50 per call, preview by default, every write read back. A problem with Open Dental stops the batch; a procedure with the wrong status or code is skipped with the reason.
   - Needs "Allow chart changes".
+  - Open Dental keeps a procedure's fee when its code changes; the results show the fee before and after and say how many had a fee.
+  - Checked live first on test patient 8133 with the existing code-change path: a planned D2950 on an appointment changed to D2954 in place, kept its tooth and appointment, and the appointment's description updated; the fee stayed. Then removed.
 - **New report `planned_procs_with_codes`**: treatment-planned procedures with given codes, filtered by date and appointment (future, none, other), with the other planned codes and the codes completed on the same tooth since then. `count_only` gives totals per code. Numbers and codes only.
 
 ## 0.38.4 (2026-12-07)

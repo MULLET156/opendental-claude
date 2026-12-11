@@ -779,6 +779,59 @@ const FAKES = {
 
   // ---- a few of the older reports, for modules that already use them
 
+  planned_procs_with_codes(o, ix, p, today) {
+    const codes = new Set(p.codes);
+    const c = (pl) => ix.code.get(pl.CodeNum).ProcCode;
+    const future = (pl) => scheduledFromToday(ix, today, pl.AptNum);
+    const keepAppt = (pl) =>
+      p.appointment === "future" ? future(pl) : p.appointment === "none" ? !pl.AptNum : p.appointment === "other" ? pl.AptNum > 0 && !future(pl) : true;
+    const rows = o.procedurelog
+      .filter((pl) => pl.ProcStatus === 1 && codes.has(c(pl)) && (!p.from_date || pl.ProcDate >= p.from_date) && (!p.before || pl.ProcDate < p.before) && keepAppt(pl))
+      .sort(cmp("ProcDate", "ProcNum"));
+    if (p.count_only === "true") {
+      const by = new Map();
+      for (const pl of rows) {
+        const k = c(pl);
+        if (!by.has(k)) by.set(k, []);
+        by.get(k).push(pl);
+      }
+      return [...by.keys()].sort().map((k) => {
+        const list = by.get(k);
+        const d = list.map((pl) => pl.ProcDate).sort();
+        return {
+          ProcCode: k,
+          Planned: list.length,
+          Patients: new Set(list.map((pl) => pl.PatNum)).size,
+          OnFutureAppt: list.filter(future).length,
+          NoAppt: list.filter((pl) => !pl.AptNum).length,
+          OtherAppt: list.filter((pl) => pl.AptNum > 0 && !future(pl)).length,
+          Earliest: d[0],
+          Latest: d[d.length - 1],
+        };
+      });
+    }
+    const join = (list) => [...new Set(list.map(c))].join(",") || null;
+    return rows.slice(0, Math.min(Math.max(p.limit, 1), 5000)).map((pl) => {
+      const a = ix.apt.get(pl.AptNum);
+      const same = (x) => x.PatNum === pl.PatNum && pl.ToothNum && x.ToothNum === pl.ToothNum;
+      return {
+        ProcNum: pl.ProcNum,
+        PatNum: pl.PatNum,
+        ProcCode: c(pl),
+        ProcDate: pl.ProcDate,
+        ToothNum: pl.ToothNum,
+        Surf: pl.Surf,
+        ToothRange: pl.ToothRange || "",
+        ProcFee: pl.ProcFee,
+        AptNum: pl.AptNum,
+        AptDateTime: a ? a.AptDateTime : null,
+        AptStatus: a ? aptStatus(a) : null,
+        OtherPlannedOnTooth: join(o.procedurelog.filter((x) => same(x) && x.ProcStatus === 1 && x.ProcNum !== pl.ProcNum)),
+        DoneOnToothSince: join(o.procedurelog.filter((x) => same(x) && x.ProcStatus === 2 && x.ProcDate >= pl.ProcDate)),
+      };
+    });
+  },
+
   tooth_numbering() {
     return [{ Value: 0 }];
   },

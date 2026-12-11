@@ -31,6 +31,7 @@ test("clinical tools: names and change markings", async (t) => {
     "od_set_procedure_status",
     "od_set_tooth_status",
     "od_set_treatment_plan_priorities",
+    "od_swap_planned_codes",
     "od_update_planned_procedure",
     "od_update_treatment_plan",
   ]);
@@ -73,6 +74,7 @@ test("every chart change is refused while chart changes are off", async (t) => {
     ["od_add_to_treatment_note", { pat_num: 1, text: "x" }],
     ["od_replace_treatment_note", { pat_num: 1, current_text: "", new_text: "x" }],
     ["od_set_treatment_plan_priorities", { pat_num: 1, treat_plan_num: 9, items: [{ proc_nums: [103], priority: "1" }] }],
+    ["od_swap_planned_codes", { from_code: "D2740", to_code: "D2393", proc_nums: [103], preview: false }],
   ];
   for (const [name, args] of calls) await assert.rejects(run(name, args), /Chart changes are turned off/, name);
   assert.equal(writes().length, 0);
@@ -372,4 +374,44 @@ test("Treatment Notes box: read, add a line (keeps the rest), replace only from 
   // A write Open Dental ignores is reported as not made.
   od.state.ignoreNotePut = true;
   await assert.rejects(run("od_add_to_treatment_note", { pat_num: 1, text: "Lost" }), /NOT made/);
+});
+
+test("od_swap_planned_codes: preview, swap in place, skips and checks", async (t) => {
+  const { run, od, writes } = await setup(t);
+  od.state.procs[120] = { ProcNum: 120, PatNum: 1, ProcStatus: "TP", procCode: "D9981", ToothNum: "30", AptNum: 55, ProcFee: 0 };
+  od.state.procs[121] = { ProcNum: 121, PatNum: 2, ProcStatus: 1, procCode: "D9981", ToothNum: "14", ProcFee: 0 };
+  od.state.procs[122] = { ProcNum: 122, PatNum: 1, ProcStatus: "C", procCode: "D9981", ToothNum: "3", ProcFee: 0 };
+  // Preview writes nothing and reports each one.
+  const p = await run("od_swap_planned_codes", { from_code: "D9981", to_code: "N2740", proc_nums: [120, 121, 122, 103, 999] });
+  assert.equal(p.preview, true);
+  assert.deepEqual(p.summary, { "would change": 2, skipped: 3 });
+  assert.match(p.results.find((r) => r.ProcNum === 122).reason, /not treatment-planned/);
+  assert.match(p.results.find((r) => r.ProcNum === 103).reason, /has code D2740, not D9981/);
+  assert.match(p.results.find((r) => r.ProcNum === 999).reason, /not found/);
+  assert.equal(writes().length, 0);
+  // The real run changes only the code; tooth and appointment stay.
+  const done = await run("od_swap_planned_codes", { from_code: "D9981", to_code: "N2740", proc_nums: [120, 121], preview: false });
+  assert.deepEqual(done.summary, { changed: 2 });
+  assert.equal(od.state.procs[120].procCode, "N2740");
+  assert.equal(od.state.procs[120].ToothNum, "30");
+  assert.equal(od.state.procs[120].AptNum, 55);
+  assert.equal(od.state.procs[121].procCode, "N2740");
+  assert.equal(od.state.procs[122].procCode, "D9981");
+  assert.deepEqual(writes().map((w) => w.body), [{ procCode: "N2740" }, { procCode: "N2740" }]);
+  // Different treatment areas, unknown codes, same code and bad lists are refused up front.
+  await assert.rejects(run("od_swap_planned_codes", { from_code: "D2740", to_code: "D0120", proc_nums: [103] }), /same treatment area/);
+  await assert.rejects(run("od_swap_planned_codes", { from_code: "D9981", to_code: "N9999", proc_nums: [120] }), /no procedure code N9999/);
+  await assert.rejects(run("od_swap_planned_codes", { from_code: "N2740", to_code: "N2740", proc_nums: [120] }), /same/);
+  await assert.rejects(run("od_swap_planned_codes", { from_code: "D9981", to_code: "N2740", proc_nums: [] }), /1-50/);
+});
+
+test("od_swap_planned_codes: a change Open Dental doesn't apply stops the batch", async (t) => {
+  const { run, od } = await setup(t);
+  od.state.procs[120] = { ProcNum: 120, PatNum: 1, ProcStatus: "TP", procCode: "D9981", ToothNum: "30" };
+  od.state.procs[121] = { ProcNum: 121, PatNum: 1, ProcStatus: "TP", procCode: "D9981", ToothNum: "31" };
+  od.state.ignoreProcPut = true;
+  const r = await run("od_swap_planned_codes", { from_code: "D9981", to_code: "N2740", proc_nums: [120, 121], preview: false });
+  assert.equal(r.results[0].result, "failed");
+  assert.equal(r.results[1].result, "not attempted");
+  assert.match(r.stopped, /Stopped early: .*did not apply/);
 });

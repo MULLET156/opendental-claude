@@ -48,6 +48,7 @@ If procedures aren't marked complete yet, say so; the group note covers complete
 7. **Ordering a plan:** `od_set_treatment_plan_priorities` with groups, e.g. crown + buildup #2 = "1", RCT #4 = "2", bridge 18-20 = "3". Show the whole ordering as a table and get one yes. Everything is checked before anything changes.
 8. **Priority is kept in sync.** A procedure has its own priority (shown in the Chart) and each plan item has one (orders the plan). The tools set both to the same value by default; pass `sync_plan_items: false` / `sync_procedures: false` only if the user wants them different. "none" clears a priority.
 9. Changes: `od_update_planned_procedure` (planned only), `od_remove_planned_procedure` (planned only, confirm first), `od_update_treatment_plan` for names and notes.
+10. Code cleanup (a retired code to its replacement on many plans): list candidates with `od_run_report` `planned_procs_with_codes` (use `count_only` first), then `od_swap_planned_codes` in batches of up to 50: preview first, show the summary, get a yes for that batch, then run with `preview: false`. It only changes planned procedures, keeps tooth, plan and appointment, and never deletes. If a batch reports "Stopped early", stop and show the reason.
 
 Every chart change is read back from Open Dental after saving. If a tool says Open Dental "did not apply" a change, tell the user it was NOT made and show the detail; never report it as done.
 

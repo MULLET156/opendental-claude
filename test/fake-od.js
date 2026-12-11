@@ -203,6 +203,8 @@ function startFakeOD({ port = 0, onRequest, demo = false } = {}) {
           { CodeNum: 1, ProcCode: "D0120", Descript: "periodic oral evaluation", TreatArea: "Mouth" },
           { CodeNum: 2, ProcCode: "D2393", Descript: "resin-based composite - three surfaces, posterior", TreatArea: "Surf" },
           { CodeNum: 3, ProcCode: "D2740", Descript: "crown - porcelain/ceramic", TreatArea: "Tooth" },
+          { CodeNum: 4, ProcCode: "D9981", Descript: "Crown Seat", TreatArea: "Tooth" },
+          { CodeNum: 5, ProcCode: "N2740", Descript: "Crown seat", TreatArea: "Tooth" },
         ]);
       }
       if (p === "/definitions") {

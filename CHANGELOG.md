@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.39.1 (2026-12-10)
+
+- **Connector updates stop marking good versions broken.** On Ryan's computer 0.39.0 was skipped as "it didn't work here", but it starts fine (checked with that computer's 0.37.1 launcher on Node 22 and 24). Claude Desktop starts several copies of the connector at once (the app, each chat, the computer bridge), and three quick starts before the 20-second check counted as two failures.
+  - The connector now confirms a new version as soon as Claude has its tool list. This works with launchers already installed, so 0.39.1 can install itself on computers still on an older launcher.
+  - Launchers from this version on only count a start as failed if that copy died before it was confirmed; copies still running don't count, and it takes three failures.
+
 ## 0.39.0 (2026-12-10)
 
 - **New tool `od_swap_planned_codes`** for code cleanup after the procedure-button redesign. It changes treatment-planned procedures from a retired code to its replacement (e.g. D9981 → N2740) in place, so tooth, surfaces, date, priority, provider, treatment plans and appointment all stay.

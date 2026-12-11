@@ -405,6 +405,33 @@ test("od_swap_planned_codes: preview, swap in place, skips and checks", async (t
   await assert.rejects(run("od_swap_planned_codes", { from_code: "D9981", to_code: "N2740", proc_nums: [] }), /1-50/);
 });
 
+test("od_swap_planned_codes: whole-mouth and no-area codes swap; a chosen fee is set", async (t) => {
+  const { run, od, writes } = await setup(t);
+  od.state.procs[130] = { ProcNum: 130, PatNum: 1, ProcStatus: "TP", procCode: "D9998", AptNum: 56, ProcFee: 0 };
+  od.state.procs[131] = { ProcNum: 131, PatNum: 1, ProcStatus: "TP", procCode: "D9998", ProcFee: 150 };
+  const kept = await run("od_swap_planned_codes", { from_code: "D9998", to_code: "N9998", proc_nums: [130], preview: false });
+  assert.deepEqual(kept.summary, { changed: 1 });
+  assert.equal(od.state.procs[130].procCode, "N9998");
+  assert.equal(od.state.procs[130].AptNum, 56);
+  // Back the other way works too (Mouth -> None).
+  od.state.procs[130].procCode = "N9998";
+  const back = await run("od_swap_planned_codes", { from_code: "N9998", to_code: "D9998", proc_nums: [130] });
+  assert.deepEqual(back.summary, { "would change": 1 });
+  // A chosen fee is written and read back; preview shows it without writing.
+  const n = writes().length;
+  const pv = await run("od_swap_planned_codes", { from_code: "D9998", to_code: "N9998", proc_nums: [131], fee: 95 });
+  assert.equal(pv.results[0].FeeAfter, "95.00");
+  assert.equal(writes().length, n);
+  const set = await run("od_swap_planned_codes", { from_code: "D9998", to_code: "N9998", proc_nums: [131], fee: 95, preview: false });
+  assert.deepEqual(set.summary, { changed: 1 });
+  assert.equal(od.state.procs[131].ProcFee, 95);
+  assert.deepEqual(writes().at(-1).body, { procCode: "N9998", ProcFee: 95 });
+  assert.match(set.fee_note, /\$95\.00/);
+  await assert.rejects(run("od_swap_planned_codes", { from_code: "D9998", to_code: "N9998", proc_nums: [131], fee: -1 }), /fee must be/);
+  // Tooth codes still don't swap with whole-mouth codes.
+  await assert.rejects(run("od_swap_planned_codes", { from_code: "D9998", to_code: "N2740", proc_nums: [131] }), /same treatment area/);
+});
+
 test("od_swap_planned_codes: a change Open Dental doesn't apply stops the batch", async (t) => {
   const { run, od } = await setup(t);
   od.state.procs[120] = { ProcNum: 120, PatNum: 1, ProcStatus: "TP", procCode: "D9981", ToothNum: "30" };

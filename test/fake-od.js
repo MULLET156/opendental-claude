@@ -205,6 +205,8 @@ function startFakeOD({ port = 0, onRequest, demo = false } = {}) {
           { CodeNum: 3, ProcCode: "D2740", Descript: "crown - porcelain/ceramic", TreatArea: "Tooth" },
           { CodeNum: 4, ProcCode: "D9981", Descript: "Crown Seat", TreatArea: "Tooth" },
           { CodeNum: 5, ProcCode: "N2740", Descript: "Crown seat", TreatArea: "Tooth" },
+          { CodeNum: 6, ProcCode: "D9998", Descript: "Cosmetic consult (old)", TreatArea: "None" },
+          { CodeNum: 7, ProcCode: "N9998", Descript: "Cosmetic Consult", TreatArea: "Mouth" },
         ]);
       }
       if (p === "/definitions") {

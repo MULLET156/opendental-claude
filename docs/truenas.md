@@ -5,7 +5,7 @@
 The TDC Office apps run **inside the office**, on the TrueNAS box (Ryan, 2026-11-27): the Dental Dashboard, the modules (Daysheet, Treatment Finder, Voice Charting, Practice Numbers) and this gateway, which is their only way to Open Dental. It updates itself from GitHub releases.
 
 ```
-Office browsers ──► Dashboard (TrueNAS :3443) ◄── Cloudflare Tunnel + Access (later, for outside use)
+Office browsers ──► Dashboard (TrueNAS :3443) ◄── Tailscale (from home: the Dashboard's port only)
                         │ 127.0.0.1 only
                    modules :3101–3107
                         │ 127.0.0.1:8787 (only inside the NAS)
@@ -16,8 +16,8 @@ Office browsers ──► Dashboard (TrueNAS :3443) ◄── Cloudflare Tunnel 
 
 - This is the **live stage** of the plan (CONTRACT.md §1): patients are shown in full, so **nothing leaves the office** and nothing outside the NAS can reach the gateway. It listens only on the NAS itself (`127.0.0.1`).
 - Every request needs that module's key, and each key can only do what its module needs. `/health` says `"opendental": "real"` (or `"demo"` when the Dashboard chose the demo Open Dental); the modules run without `TDC_DEMO_ONLY`.
-- **Never point a tunnel at the gateway.** Outside use goes only through the Dashboard, behind a Cloudflare Access sign-in ([below](#using-it-from-outside-the-office)).
-- The **lab tracker sync** keeps running on the Open Dental PC's gateway for now. It can move here later.
+- **Never make the gateway reachable from outside.** Outside use goes only to the Dashboard, through Tailscale ([below](#using-it-from-outside-the-office)). Never point a tunnel, a Tailscale rule or a router port at the gateway (8787) or a module port.
+- The **lab tracker sync** is retired at TDC. The Lab module in the suite reads and writes Open Dental through this gateway ([lab-tracker-sync.md](lab-tracker-sync.md#moving-to-the-lab-module-tdc)).
 
 You need:
 - TrueNAS SCALE **24.10 (Electric Eel) or newer**, which has Docker apps with "Install via YAML".
@@ -145,58 +145,13 @@ To replace a key later (for example if one leaks), run the command in step 2 aga
 
 ## Using it from outside the office
 
-Later, when the Dashboard is running on the NAS: a **Cloudflare Tunnel** publishes **the Dashboard only** at an address like `https://office.toledodentalcare.com`, and **Cloudflare Access** asks for a sign-in (an emailed code to an address you've approved) before any page loads. The Dashboard's own login comes after that. Nothing opens on the router.
+TDC uses **Tailscale** (Ryan, 2026-12-08; TDC-Office-Plan CONTRACT §1). The setup steps are in TDC-Office-Installer; this is what matters for the gateway:
 
-### a. Move toledodentalcare.com's DNS to Cloudflare
-
-Cloudflare can only make a tunnel address on a domain whose DNS it runs. Moving the DNS doesn't move your website or email: they stay where they are, and Cloudflare just answers "where is it?" instead of GoDaddy. Your domain stays registered at GoDaddy. Do this at a quiet time; it usually takes under an hour, sometimes up to a day.
-
-1. **Write down what you have now.** In GoDaddy: **My Products → toledodentalcare.com → DNS**. Take screenshots of every record. The ones that matter most:
-   - **A** and **CNAME** records for `@` and `www` (the website)
-   - **MX** records (email)
-   - **TXT** records (email checks like SPF `v=spf1 ...`, DKIM, DMARC, and any "verification" records)
-2. **Add the site to Cloudflare.** Sign up at [dash.cloudflare.com](https://dash.cloudflare.com) → **Add a domain** → `toledodentalcare.com` → **Free** plan. Cloudflare copies your records.
-3. **Check the copy against your screenshots.** Add anything missing. For the website and email records, set the cloud to **grey ("DNS only")**, so everything works exactly as before. You can turn Cloudflare's proxy on later if you want to.
-4. **Turn off DNSSEC at GoDaddy**, if it's on (GoDaddy → the domain → **DNS → DNSSEC**). Leaving it on while you switch can take the domain offline.
-5. **Switch the nameservers.** Cloudflare shows two nameservers (like `xxx.ns.cloudflare.com`). In GoDaddy: the domain → **DNS → Nameservers → Change → I'll use my own nameservers**, enter Cloudflare's two, and save.
-6. Cloudflare emails you when the domain is **Active**. Check the website opens and send yourself a test email both ways.
-
-### b. Create the tunnel to the Dashboard
-
-1. In Cloudflare: **Networking → Tunnels → Create a tunnel** (older dashboards: **Zero Trust → Networks → Tunnels**). Choose **Cloudflared**, name it `tdc-office`, and copy the **token** (the long text after `--token`). Treat it like a password.
-2. In the tunnel's **Routes** tab (older: **Public Hostname**) → **Add route → Published application**:
-   - Subdomain `office`, domain `toledodentalcare.com`
-   - Service URL: `https://127.0.0.1:3443`, the Dashboard (it listens on port 3443). Under **TLS**, turn on **No TLS Verify** (the Dashboard's own certificate is for office browsers).
-   - **Never** `127.0.0.1:8787` or a module port.
-
-### c. Put a sign-in in front of it (do this before anyone uses the address)
-
-In Cloudflare **Zero Trust → Access → Applications → Add an application → Self-hosted**:
-- Application domain: `office.toledodentalcare.com`
-- Policy: **Allow**, with **Emails** listing each person who may sign in (or **Emails ending in** your practice domain).
-- Login method: **One-time PIN** (an emailed code).
-
-Then open `https://office.toledodentalcare.com` on your phone (off the office Wi-Fi): you should get Cloudflare's sign-in page first.
-
-### d. Run the tunnel on the NAS
-
-In the one-file install, paste the token in the Dental Dashboard (**Settings → Connections**). It writes the token alone to `/module-settings/tunnel/token` (mode 600), and `tdc-office.yaml`'s tunnel container reads it with `--token-file` (CONTRACT §8). Nothing else to do.
-
-On its own, next to the gateway, save the token in a file only the apps user can read, for example `/mnt/<pool>/dental-office-suite/module-settings/tunnel/token` (owner 568, mode 600), and install this via YAML:
-
-```yaml
-services:
-  cloudflared:
-    image: cloudflare/cloudflared:latest
-    restart: unless-stopped
-    network_mode: host
-    user: "568:568"
-    command: tunnel --no-autoupdate run --token-file /token
-    volumes:
-      - /mnt/<pool>/dental-office-suite/module-settings/tunnel/token:/token:ro
-```
-
-The log shows `Registered tunnel connection` and the tunnel turns **Healthy** in Cloudflare.
+- **Tailscale is end-to-end encrypted;** Tailscale can't read the traffic. It replaced the planned Cloudflare Tunnel, because Cloudflare signs a BAA only on Enterprise plans and a Tunnel decrypts traffic on its servers.
+- **It runs as its own TrueNAS app** (`tailscale`, host network) and advertises only the office server's address (`192.168.1.200/32`).
+- **Tailscale's access rules allow only `192.168.1.200:3443`, the Dashboard.** Never add the gateway (8787), a module port, Open Dental (30223) or another office machine. The gateway listens only on `127.0.0.1`, so a wrong rule still can't reach it, but keep the rule narrow anyway.
+- **From home,** a device signed in to the practice's Tailscale account opens the same `https://office.toledodentalcare.app:3443`, then the Dashboard's own login.
+- **Nothing opens on the router,** and nothing is published on the internet.
 
 ## Settings from the Dental Dashboard
 
@@ -262,7 +217,7 @@ To stay on one version, set `AUTO_UPDATE` to `"off"` in the app's YAML. To roll 
 ## Turning it off later
 
 - **Stop the gateway:** stop or delete the `opendental-gateway` app. The settings stay in the folder.
-- **Stop outside access:** in Cloudflare, delete the tunnel's route (or the tunnel), or stop the `cloudflared` app.
+- **Stop outside access:** stop the `tailscale` app on the NAS, or remove the device or the access rule in Tailscale's admin page.
 - Remove the Open Dental PC's firewall rule: `Remove-NetFirewallRule -DisplayName "Open Dental API from TrueNAS"`.
 
 ## Troubleshooting
@@ -275,5 +230,4 @@ To stay on one version, set `AUTO_UPDATE` to `"off"` in the app's YAML. To roll 
 | A module refuses to show patients ("TDC_DEMO_ONLY is on") | Remove `TDC_DEMO_ONLY` (and any old `TDC_STAGE=design`) from the module's settings in the office. |
 | `Too many wrong app keys from this address` | A module is using an old or mistyped key. That address waits 15 minutes; fix the key in that module. |
 | App log: `update check failed` | Usually a temporary GitHub problem; it tries again the next day. The running version keeps working. |
-| Outside address shows a Cloudflare error (502, 1033) | Check the tunnel is **Healthy**, the route points to `https://127.0.0.1:3443` with No TLS Verify, and the Dashboard is running. |
-| Website or email stopped after the DNS move | Compare Cloudflare's DNS records with your GoDaddy screenshots and add what's missing (as **DNS only**). |
+| Outside address doesn't open from home | The device must be signed in to the practice's Tailscale account and connected; the `tailscale` app must be running and its route to `192.168.1.200/32` approved in Tailscale's admin page; the access rule must allow port 3443. |

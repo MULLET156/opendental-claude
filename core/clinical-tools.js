@@ -685,13 +685,14 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
       name: "od_swap_planned_codes",
       annotations: WRITE,
       description:
-        "CHART CHANGE. Cleanup: change the code of treatment-planned (TP) procedures from one code to another in place, e.g. a retired D9981 seat placeholder to N2740. Everything else stays: patient, tooth, surfaces, range, date, priority, provider, treatment plans and appointment. Both codes must have the same treatment area. Up to 50 per call. Each procedure is checked first and skipped (with the reason) if it isn't treatment-planned or doesn't have from_code. Every write is read back. Never deletes and never touches completed work. With preview=true (the default) nothing is written: show the user the preview, then call again with preview=false after a clear yes. Open Dental keeps each procedure's fee when its code changes (it isn't re-figured from the new code); results show FeeBefore/FeeAfter. Find candidates with od_run_report 'planned_procs_with_codes'.",
+        "CHART CHANGE. Cleanup: change the code of treatment-planned (TP) procedures from one code to another in place, e.g. a retired D9981 seat placeholder to N2740. Everything else stays: patient, tooth, surfaces, range, date, priority, provider, treatment plans and appointment. Both codes must have the same treatment area; codes charted for the whole mouth or with no area count as the same. Up to 50 per call. Each procedure is checked first and skipped (with the reason) if it isn't treatment-planned or doesn't have from_code. Every write is read back. Never deletes and never touches completed work. With preview=true (the default) nothing is written: show the user the preview, then call again with preview=false after a clear yes. Open Dental keeps each procedure's fee when its code changes (it isn't re-figured from the new code); results show FeeBefore/FeeAfter. To set a new fee on every changed procedure, pass fee (only after the user chose it). Find candidates with od_run_report 'planned_procs_with_codes'.",
       inputSchema: obj(
         {
           from_code: str("The code the procedures have now, e.g. D9981."),
           to_code: str("The code to change them to, e.g. N2740."),
           proc_nums: intList("ProcNums of treatment-planned procedures that have from_code."),
           preview: bool("Default true: only check and report what would change."),
+          fee: { type: "number", description: "Optional: set this fee (dollars) on every changed procedure instead of keeping its old fee. Only when the user chose it." },
         },
         ["from_code", "to_code", "proc_nums"]
       ),
@@ -709,7 +710,18 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
         const fromCode = find(from);
         const toCode = find(to);
         if (!toCode) throw new ODError(`There is no procedure code ${to} in Open Dental. Nothing was changed.`, { code: "bad_input" });
-        if (fromCode && String(fromCode.TreatArea || "") !== String(toCode.TreatArea || "")) {
+        let fee;
+        if (a.fee !== undefined && a.fee !== null) {
+          fee = Number(a.fee);
+          if (!Number.isFinite(fee) || fee < 0 || fee > 100000) throw new ODError("fee must be a dollar amount from 0 to 100000.", { code: "bad_input" });
+          fee = Math.round(fee * 100) / 100;
+        }
+        // "Mouth" and "None" (or no area) are both charted without a tooth, so they swap freely.
+        const area = (c) => {
+          const t = String(c.TreatArea ?? "").trim().toLowerCase();
+          return ["", "none", "0", "mouth", "3"].includes(t) ? "whole mouth" : t;
+        };
+        if (fromCode && area(fromCode) !== area(toCode)) {
           throw new ODError(
             `${from} is charted by ${fromCode.TreatArea || "unknown"} but ${to} by ${toCode.TreatArea || "unknown"}; a code can only be swapped for one with the same treatment area. Nothing was changed.`,
             { code: "bad_input" }
@@ -738,9 +750,12 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
             for (const k of ["ToothNum", "Surf", "ToothRange", "AptNum", "ProcStatus"]) if (p[k] !== undefined && p[k] !== null && p[k] !== "") keep[k] = k === "ProcStatus" ? status : p[k];
             if (preview) {
               r.result = `would change ${from} → ${to}`;
+              if (fee !== undefined) r.FeeAfter = fee.toFixed(2);
             } else {
-              await od.request("PUT", `/procedurelogs/${num}`, { body: { procCode: to } });
-              const after = await verifyProc(num, { procCode: to, ...keep });
+              const body = { procCode: to };
+              if (fee !== undefined) body.ProcFee = fee;
+              await od.request("PUT", `/procedurelogs/${num}`, { body });
+              const after = await verifyProc(num, { procCode: to, ...keep, ...(fee !== undefined ? { ProcFee: fee } : {}) });
               if (Number(after.PatNum) !== Number(p.PatNum)) throw new ODError(`Procedure ${num} now shows a different patient. Check it in Open Dental.`, { code: "not_applied" });
               r.FeeAfter = after.ProcFee;
               r.result = `changed ${from} → ${to}`;
@@ -758,7 +773,12 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
         const bucket = (s) => (s.startsWith("would") ? "would change" : s.startsWith("changed") ? "changed" : s);
         const tally = results.reduce((t, r) => ((t[bucket(r.result)] = (t[bucket(r.result)] || 0) + 1), t), {});
         const withFee = results.filter((r) => Number(r.FeeBefore) > 0).length;
-        const feeNote = withFee ? { fee_note: `${withFee} of these have a fee; Open Dental keeps the old fee after the code changes.` } : {};
+        const feeNote =
+          fee !== undefined
+            ? { fee_note: `Each changed procedure gets the fee $${fee.toFixed(2)}.` }
+            : withFee
+              ? { fee_note: `${withFee} of these have a fee; Open Dental keeps the old fee after the code changes.` }
+              : {};
         return out(results, { preview, from_code: from, to_code: to, summary: tally, ...feeNote, ...(stopped ? { stopped: `Stopped early: ${stopped}` } : {}) });
       },
     },

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.39.2 (2026-12-11)
+
+- **`od_swap_planned_codes` handles the rest of the code cleanup.**
+  - Codes charted for the whole mouth and codes with no treatment area now swap with each other (e.g. D6010.1 → N6010, D9998 → N9998, chart → N0012). Neither takes a tooth. Tooth, surface and range codes still only swap with their own kind.
+  - New optional `fee`: sets that fee on every changed procedure instead of keeping the old one, for codes whose fee should change with the code (e.g. D0364 → D0367). The fee is read back like the code.
+
 ## 0.39.1 (2026-12-10)
 
 - **Connector updates stop marking good versions broken.** On Ryan's computer 0.39.0 was skipped as "it didn't work here", but it starts fine (checked with that computer's 0.37.1 launcher on Node 22 and 24). Claude Desktop starts several copies of the connector at once (the app, each chat, the computer bridge), and three quick starts before the 20-second check counted as two failures.

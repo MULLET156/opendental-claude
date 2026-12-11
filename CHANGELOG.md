@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.39.0 (2026-12-10)
+
+- **New tool `od_swap_planned_codes`** for code cleanup after the procedure-button redesign. It changes treatment-planned procedures from a retired code to its replacement (e.g. D9981 → N2740) in place, so tooth, surfaces, date, priority, provider, treatment plans and appointment all stay.
+  - Treatment-planned only; completed work is never touched and nothing is deleted.
+  - Both codes must have the same treatment area.
+  - Up to 50 per call, preview by default, every write read back. A problem with Open Dental stops the batch; a procedure with the wrong status or code is skipped with the reason.
+  - Needs "Allow chart changes".
+  - Open Dental keeps a procedure's fee when its code changes; the results show the fee before and after and say how many had a fee.
+  - Checked live first on test patient 8133 with the existing code-change path: a planned D2950 on an appointment changed to D2954 in place, kept its tooth and appointment, and the appointment's description updated; the fee stayed. Then removed.
+- **New report `planned_procs_with_codes`**: treatment-planned procedures with given codes, filtered by date and appointment (future, none, other), with the other planned codes and the codes completed on the same tooth since then. `count_only` gives totals per code. Numbers and codes only.
+
 ## 0.38.4 (2026-12-07)
 
 - **`lab_cases_for_sync` has a `Cancelled` column** (#105): 1 when the case's instructions start with "CANCELLED", otherwise 0. The Lab module and staff mark cancelled cases that way, because Open Dental never deletes a lab case. The Lab module can now hide cases cancelled anywhere, not just the ones it cancelled itself. The report carries no instructions text. Checked at TDC on test patient 8133: 3 cases, 3 cancelled.

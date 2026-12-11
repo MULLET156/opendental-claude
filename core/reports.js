@@ -1642,6 +1642,45 @@ ORDER BY pl.ProcDate, pl.ProcNum LIMIT ${cap(p.limit)}`;
         : rows.map((r) => ({ ...r, ProcDate: dateOnly(r.ProcDate), NoteEntered: String(r.NoteEntered || "").replace("T", " ").slice(0, 19) })),
   },
 
+  // Code cleanup: treatment-planned procedures with given codes, for od_swap_planned_codes /
+  // od_remove_planned_procedure. Numbers and codes only (no names).
+  planned_procs_with_codes: {
+    category: "chart",
+    description:
+      "Cleanup list: treatment-planned (TP) procedures with any of the given codes. Optional from_date / before limit the procedure date; appointment = future (on a scheduled appointment today or later), none (not on an appointment), other (on a past, broken or unscheduled appointment) or any. Each row shows the other planned codes and the codes completed on the same tooth since then, to help decide what is stale. Use count_only for totals per code.",
+    params: {
+      codes: { type: "codes", required: true },
+      from_date: { type: "date" },
+      before: { type: "date" },
+      appointment: { type: enumType("any", "future", "none", "other"), default: "any" },
+      count_only: { type: enumType("true", "false"), default: "false" },
+      limit: { type: "int", default: 1000 },
+    },
+    sql: (p) => {
+      const future = "(a.AptNum IS NOT NULL AND a.AptStatus = 1 AND a.AptDateTime >= CURDATE())";
+      const apptFilter = { any: "", future, none: "pl.AptNum = 0", other: `pl.AptNum > 0 AND NOT ${future}` }[p.appointment] || "";
+      const from = `FROM procedurelog pl
+JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum
+LEFT JOIN appointment a ON a.AptNum = pl.AptNum AND pl.AptNum > 0
+WHERE pl.ProcStatus = 1 AND pc.ProcCode IN (${p.codes})${and(p.from_date && `pl.ProcDate >= ${p.from_date}`)}${and(p.before && `pl.ProcDate < ${p.before}`)}${and(apptFilter)}`;
+      if (p.count_only === "true") {
+        return `SELECT pc.ProcCode, COUNT(*) AS Planned, COUNT(DISTINCT pl.PatNum) AS Patients,
+  SUM(${future}) AS OnFutureAppt, SUM(pl.AptNum = 0) AS NoAppt, SUM(pl.AptNum > 0 AND NOT ${future}) AS OtherAppt,
+  MIN(pl.ProcDate) AS Earliest, MAX(pl.ProcDate) AS Latest
+${from}
+GROUP BY pc.ProcCode ORDER BY pc.ProcCode`;
+      }
+      return `SELECT pl.ProcNum, pl.PatNum, pc.ProcCode, pl.ProcDate, pl.ToothNum, pl.Surf, pl.ToothRange, pl.ProcFee,
+  pl.AptNum, a.AptDateTime, a.AptStatus,
+  (SELECT GROUP_CONCAT(DISTINCT c2.ProcCode) FROM procedurelog o JOIN procedurecode c2 ON c2.CodeNum = o.CodeNum
+    WHERE o.PatNum = pl.PatNum AND o.ProcStatus = 1 AND o.ProcNum <> pl.ProcNum AND pl.ToothNum <> '' AND o.ToothNum = pl.ToothNum) AS OtherPlannedOnTooth,
+  (SELECT GROUP_CONCAT(DISTINCT c3.ProcCode) FROM procedurelog d JOIN procedurecode c3 ON c3.CodeNum = d.CodeNum
+    WHERE d.PatNum = pl.PatNum AND d.ProcStatus = 2 AND d.ProcDate >= pl.ProcDate AND pl.ToothNum <> '' AND d.ToothNum = pl.ToothNum) AS DoneOnToothSince
+${from}
+ORDER BY pl.ProcDate, pl.ProcNum LIMIT ${Math.min(Math.max(Number(p.limit), 1), 5000)}`;
+    },
+  },
+
   tooth_numbering: {
     category: "chart",
     description: "The office's tooth-numbering system (Open Dental preference UseInternationalToothNumbers): universal, fdi, haderup or palmer. Only that one setting.",

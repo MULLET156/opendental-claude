@@ -13,6 +13,11 @@ const { createSelfUpdater, ASSET } = require("../extension/server/self-update");
 const { startFakeOD } = require("./fake-od");
 
 const ROOT = path.join(__dirname, "..");
+/** A pid that is certainly not running: a child that has already exited. */
+function deadPid() {
+  const r = require("node:child_process").spawnSync(process.execPath, ["-e", "0"]);
+  return r.pid;
+}
 const BAKED = path.join(ROOT, "extension", "server");
 const CORE = ["odclient.js", "reports.js", "tools.js", "clinical-tools.js", "lab-tools.js", "medication-tools.js", "insurance-tools.js", "appointment-plan.js", "mcp-stdio.js", "update-check.js"];
 
@@ -116,14 +121,24 @@ test("self-update: when a separate test start can't run (inside Claude desktop),
   assert.equal((await u2.check()).next, "9.9.9");
 });
 
-test("self-update: a new version that doesn't start twice is dropped; failed() goes back", (t) => {
+test("self-update: a new version whose starts die unconfirmed three times is dropped; failed() goes back", (t) => {
   const dir = tmpDir(t);
   fs.mkdirSync(path.join(dir, "9.9.9", "server"), { recursive: true });
   fs.writeFileSync(path.join(dir, "9.9.9", "version.json"), JSON.stringify({ version: "9.9.9" }));
   fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ staged: "9.9.9" }));
   const mk = () => createSelfUpdater({ installedVersion: "0.1.0", bakedDir: BAKED, updateDir: dir, api: "http://127.0.0.1:9" });
-  assert.equal(mk().choose().version, "9.9.9"); // try 1, never confirmed
-  assert.equal(mk().choose().version, "9.9.9"); // try 2, never confirmed
+  // Each start records this process; make it look like that copy then died unconfirmed.
+  const died = () => {
+    const s = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+    s.tryPids = s.tryPids.map((p) => ({ ...p, pid: deadPid() }));
+    fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify(s));
+  };
+  assert.equal(mk().choose().version, "9.9.9"); // try 1
+  died();
+  assert.equal(mk().choose().version, "9.9.9"); // try 2
+  died();
+  assert.equal(mk().choose().version, "9.9.9"); // try 3
+  died();
   const u = mk();
   assert.equal(u.choose().version, "0.1.0");
   assert.deepEqual(u.readState().bad, ["9.9.9"]);
@@ -232,4 +247,36 @@ test("a saved version this computer can't run is forgotten, so the check still f
   const s = u.readState();
   assert.equal(s.current, null, "stale current forgotten");
   assert.equal(s.staged, null, "stale staged forgotten");
+});
+
+test("self-update: copies still running at the same time don't count as failed starts", (t) => {
+  // Claude Desktop starts several copies at once (Ryan's computer, 2026-12-10).
+  const dir = tmpDir(t);
+  fs.mkdirSync(path.join(dir, "9.9.9", "server"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "9.9.9", "version.json"), JSON.stringify({ version: "9.9.9" }));
+  fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ staged: "9.9.9" }));
+  const mk = () => createSelfUpdater({ installedVersion: "0.1.0", bakedDir: BAKED, updateDir: dir, api: "http://127.0.0.1:9" });
+  for (let i = 0; i < 5; i++) assert.equal(mk().choose().version, "9.9.9");
+  const u = mk();
+  assert.equal(u.choose().version, "9.9.9");
+  assert.deepEqual(u.readState().bad, []);
+  u.confirm();
+  const s = u.readState();
+  assert.equal(s.current, "9.9.9");
+  assert.equal(s.trying, null);
+  assert.deepEqual(s.tryPids, []);
+});
+
+test("connector confirms a new version once Claude has its tool list", async () => {
+  const { confirmOnHandshake } = require("../extension/server/main");
+  let confirmed = 0;
+  const h = confirmOnHandshake(async (m) => ({ id: m.id, result: { ok: true } }), { confirm: () => confirmed++ });
+  await h({ id: 1, method: "initialize" });
+  assert.equal(confirmed, 0);
+  await h({ id: 2, method: "tools/list" });
+  await h({ id: 3, method: "tools/list" });
+  assert.equal(confirmed, 1);
+  // No updater (or an old one without confirm): the handler is used as is.
+  const plain = async () => ({});
+  assert.equal(confirmOnHandshake(plain, null), plain);
 });

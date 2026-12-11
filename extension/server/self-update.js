@@ -8,7 +8,9 @@
  *    builds). A newer one's opendental-connector-<version>.tar.gz is downloaded, checked
  *    against the release's SHA256SUMS, unpacked into the update folder and test-started
  *    (main.js --selftest). It is used the next time Claude Desktop starts the connector.
- *  - A new version that fails to start twice is marked bad and the one before is used.
+ *  - A new version whose starts die three times before it is confirmed is marked bad and
+ *    the one before is used. Copies still running at the same time don't count, and the
+ *    connector confirms a version as soon as Claude has its tool list.
  *  - Only GitHub is contacted, with nothing about the office.
  *
  * The update folder: %LOCALAPPDATA%\TDC Connector (Windows), ~/Library/Application
@@ -49,6 +51,17 @@ function defaultUpdateDir(env = process.env) {
   if (process.platform === "win32") return path.join(env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "TDC Connector");
   if (process.platform === "darwin") return path.join(os.homedir(), "Library", "Application Support", "TDC Connector");
   return path.join(env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "tdc-connector");
+}
+
+/** Is that process still running? (Same computer; a pid that's gone or reused rarely matters here.) */
+function isAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
 }
 
 const versionIn = (dir) => {
@@ -102,13 +115,23 @@ function createSelfUpdater({
   /** Pick what to run now: { dir (holds main.js), version }. */
   function choose() {
     const s = readState();
-    // The last start of a new version never got going: count it; twice is bad.
+    // A start of the new version that died before it was confirmed counts as a failure;
+    // copies still running don't (Claude Desktop runs several at once). Three failures and
+    // it's bad. State from older launchers (tries only) is read as before.
+    if (s.trying && Array.isArray(s.tryPids)) {
+      const still = s.tryPids.filter((p) => isAlive(p.pid));
+      s.fails = (s.fails || 0) + (s.tryPids.length - still.length);
+      s.tryPids = still;
+      s.tries = s.fails >= 3 ? 2 : 0;
+    }
     if (s.trying && s.tries >= 2) {
       log(`v${s.trying} didn't start twice; going back`);
       s.bad = [...new Set([...s.bad, s.trying])];
       if (s.staged === s.trying) s.staged = null;
       s.trying = null;
       s.tries = 0;
+      s.tryPids = [];
+      s.fails = 0;
       s.result = "rolled back";
       writeState(s);
     }
@@ -116,8 +139,10 @@ function createSelfUpdater({
     if (usable(s.trying, s)) pick = s.trying;
     else if (usable(s.staged, s) && compareVersions(s.staged, s.current || "0.0.0") > 0) pick = s.staged;
     if (pick) {
+      if (s.trying !== pick) (s.tryPids = []), (s.fails = 0);
       s.tries = (s.trying === pick ? s.tries : 0) + 1;
       s.trying = pick;
+      s.tryPids = [...(s.tryPids || []), { pid: process.pid, at: new Date(now()).toISOString() }];
       writeState(s);
       running = pick;
       return { dir: path.join(updateDir, pick, "server"), version: pick, trying: true };
@@ -143,7 +168,7 @@ function createSelfUpdater({
     const s = readState();
     log(`v${version} failed to load (${why}); using the one before`);
     s.bad = [...new Set([...s.bad, version])];
-    if (s.trying === version) s.trying = null;
+    if (s.trying === version) (s.trying = null), (s.tryPids = []), (s.fails = 0);
     if (s.staged === version) s.staged = null;
     if (s.current === version) s.current = null;
     s.tries = 0;
@@ -159,6 +184,8 @@ function createSelfUpdater({
     s.current = running;
     s.trying = null;
     s.tries = 0;
+    s.tryPids = [];
+    s.fails = 0;
     if (s.staged && compareVersions(s.staged, running) <= 0) s.staged = null;
     s.result = `updated to ${running}`;
     writeState(s);

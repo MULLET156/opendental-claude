@@ -8,7 +8,7 @@ This is how the TDC Office modules (Daysheet, Treatment Finder, Voice Charting, 
                                                  (or the demo, when the Dashboard chooses it)
 ```
 
-The same module code and the same gateway run everywhere; only what the gateway is connected to changes. **The gateway works out demo or real by itself** (the demo marks every answer `X-TDC-OpenDental: demo`); nobody types it. On laptops, in tests and in CI a module runs with `TDC_DEMO_ONLY=on`: `checkDemoOnly()` (at startup and every 5 minutes) then refuses to serve patient pages unless the gateway says `"demo"`. In the office `TDC_DEMO_ONLY` is unset, and the Dashboard shows a **Demo data** badge whenever the gateway is on the demo (TDC-Office-Plan CONTRACT §1). The office apps and the gateway run on the office TrueNAS box ([truenas.md](truenas.md)); outside use goes only through the Dashboard behind a Cloudflare Access sign-in.
+The same module code and the same gateway run everywhere; only what the gateway is connected to changes. **The gateway works out demo or real by itself** (the demo marks every answer `X-TDC-OpenDental: demo`); nobody types it. On laptops, in tests and in CI a module runs with `TDC_DEMO_ONLY=on`: `checkDemoOnly()` (at startup and every 5 minutes) then refuses to serve patient pages unless the gateway says `"demo"`. In the office `TDC_DEMO_ONLY` is unset, and the Dashboard shows a **Demo data** badge whenever the gateway is on the demo (TDC-Office-Plan CONTRACT §1). The office apps and the gateway run on the office TrueNAS box ([truenas.md](truenas.md)); outside use goes only to the Dashboard, through Tailscale (end-to-end encrypted, port 3443 only).
 
 ## The demo Open Dental
 

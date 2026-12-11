@@ -7,7 +7,7 @@ services:
     restart: unless-stopped
     # Host network: the gateway listens on 127.0.0.1:8787 of the NAS, where only the modules
     # (also on the host network) reach it. Nothing else on the office network can, and no
-    # tunnel may ever point at it.
+    # tunnel or Tailscale rule may ever point at it.
     network_mode: host
     user: "568:568" # TrueNAS's "apps" user; it must own the dataset below
     environment:

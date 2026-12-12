@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.42.0 (2026-12-12)
+
+- **Smart Notes can sign a visit's note on its provider's tap** (Ryan, 2026-12-12, dental-office-suite#5). New gateway action **`sign_note`**, on the `notes` key only.
+  - **Body:** `{PatNum, ProcNum, ProvNum, login, shownNote}`.
+  - **What it signs:** only completed work (C or EC), never plans. The asking provider must be the procedure's own provider. The note on file must be exactly the text they were shown, and not signed yet.
+  - **What it writes:** the shown text plus "Reviewed and signed by Dr. …, MM/DD/YYYY h:mm AM (Smart Notes, signed in as …)", posted with Open Dental's `isSigned`, then read back as signed.
+  - **Why the extra line:** Open Dental's API signs as the program ("Digitally Signed by [API developer]"), so the note itself names the provider, as in Open Dental's own example. Smart Notes keeps the signing record, as Open Dental requires of programs that sign through its API.
+- **The gateway refuses `isSigned` in any other write** (pass-through `POST /procnotes`, `/procedurelogs/GroupNote`, …), for every key. Before this, the `voice` and `notes` keys could have signed a note with none of these checks. The connector's own tools still never sign.
+- The demo Open Dental signs notes like the API ("Digitally Signed by Demo Developer …") and answers `GET /providers/{ProvNum}`.
 ## 0.41.2 (2026-12-12)
 
 For the Treatment Finder's ready-made lists and call-list results (#122), read only. On the `finder` key:

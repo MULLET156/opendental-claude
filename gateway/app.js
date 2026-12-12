@@ -26,6 +26,7 @@ const { runReport, describeReports, REPORTS } = require("../core/reports");
 const { findApp, allowsPath, allowsReport } = require("./config");
 const { matchCaseKeys } = require("./lab-sync");
 const { labReadyNote } = require("../core/lab-ready");
+const { signNote, asksToSign } = require("../core/sign-note");
 
 // The most rows any key may ask for in one call (#101).
 const MAX_ROWS_LIMIT = 20000;
@@ -44,6 +45,10 @@ const ACTIONS = {
   lab_sync_keys: async (od, b, config, env) => matchCaseKeys(od, b.keys, env.labSyncSecret),
   // #100: after staff mark a lab case Checked, the Lab module puts "Lab case ready to deliver
   // (lab)" on its seat appointment. Body: { PatNum, AptNum, LabCaseNum }. Adds the line once.
+  // dental-office-suite#5 (Ryan, 2026-12-12): Smart Notes signs a visit's note on its own
+  // provider's tap, after showing the final text. Body: { PatNum, ProcNum, ProvNum, login,
+  // shownNote }. All checks in core/sign-note.js; the note says who signed.
+  sign_note: async (od, b) => ({ signed: await signNote(od, { patNum: b.PatNum, procNum: b.ProcNum, provNum: b.ProvNum, login: b.login, shownNote: b.shownNote }) }),
   lab_ready_note: async (od, b) => ({ note: await labReadyNote(od, { patNum: b.PatNum, aptNum: b.AptNum, labCaseNum: b.LabCaseNum }) }),
 };
 
@@ -356,6 +361,10 @@ function createGateway({ config, od: baseOd, version = "dev", fake = false, stag
       }
       if ((method === "POST" || method === "PUT") && body !== undefined && (typeof body !== "object" || body === null)) {
         throw new HttpError(400, "bad_input", "Body must be a JSON object or array.");
+      }
+      // Notes are signed only through the sign_note action and its checks (dental-office-suite#5).
+      if (method !== "GET" && asksToSign(body)) {
+        throw new HttpError(403, "forbidden", "Notes are signed only through the sign_note action (the note's own provider, the text they saw). Nothing was written.");
       }
       const params = {};
       let all = false;

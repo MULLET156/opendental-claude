@@ -564,3 +564,40 @@ test("module id planner (Treatment Planner, was Voice Charting) gets the voice p
   assert.equal(MODULE_PRESETS["treatment-planner"], "voice");
   assert.equal(MODULE_PRESETS.voice, "voice");
 });
+
+test("sign_note (dental-office-suite#5): the note's own provider, the text they saw, done work only; the note says who signed; signing any other way is refused", async (t) => {
+  const { startDemoStack, TEST_KEYS } = require("../opendental-demo/stack");
+  const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
+  t.after(() => s.close());
+  const notes = createGatewayClient({ url: s.url, key: TEST_KEYS.notes });
+  const o = s.office();
+  const done = o.procedurelog.find((p) => p.ProcStatus === 2 && p.ProvNum === 1);
+  const plan = o.procedurelog.find((p) => p.ProcStatus === 1 && p.ProvNum === 1);
+  const text = "Tooth #30: crown seated, occlusion checked.";
+  await notes.request("POST", "/procnotes", { body: { PatNum: done.PatNum, ProcNum: done.ProcNum, Note: text } });
+  const base = { PatNum: done.PatNum, ProcNum: done.ProcNum, ProvNum: 1, login: "avery", shownNote: text };
+  const refused = async (body, code, re) =>
+    assert.rejects(notes.action("sign_note", body), (e) => e.status === code && (!re || re.test(e.message)), JSON.stringify(body).slice(0, 80));
+
+  // Signing in the pass-through is refused, for every key that may write notes.
+  await assert.rejects(notes.request("POST", "/procnotes", { body: { PatNum: done.PatNum, ProcNum: done.ProcNum, Note: text, isSigned: "true" } }), (e) => e.status === 403 && /sign_note/.test(e.message));
+  const voice = createGatewayClient({ url: s.url, key: TEST_KEYS.voice });
+  await assert.rejects(voice.request("POST", "/procedurelogs/GroupNote", { body: { PatNum: done.PatNum, Note: "x", ProcNums: [done.ProcNum], isSigned: true } }), (e) => e.status === 403);
+  await assert.rejects(voice.action("sign_note", base), (e) => e.status === 403, "only the notes key signs");
+
+  await refused({ ...base, ProvNum: 2 }, 403, /own provider/);
+  await refused({ ...base, PatNum: done.PatNum + 1 }, 403, /different patient/);
+  await refused({ ...base, shownNote: text + " Extra." }, 409, /changed since it was shown/);
+  await refused({ ...base, login: "" }, 400);
+  if (plan) await refused({ ...base, PatNum: plan.PatNum, ProcNum: plan.ProcNum }, 403, /never treatment plans/);
+  assert.ok(!o.procnote.some((n) => n.ProcNum === done.ProcNum && n.Signature), "nothing signed yet");
+
+  const r = (await notes.action("sign_note", base)).signed;
+  assert.match(r.attestation, /^Reviewed and signed by Dr\. Avery Demo, DDS, \d\d\/\d\d\/\d{4} \d{1,2}:\d\d (AM|PM) \(Smart Notes, signed in as avery\)$/);
+  assert.equal(r.note, `${text}\n${r.attestation}`);
+  assert.match(r.signature, /^Digitally Signed by Demo Developer/);
+  const latest = o.procnote.filter((n) => n.ProcNum === done.ProcNum).sort((a, b) => b.ProcNoteNum - a.ProcNoteNum)[0];
+  assert.ok(latest.Signature && latest.Note.endsWith(r.attestation));
+  await refused(base, 409, /changed since it was shown|already signed/);
+  await refused({ ...base, shownNote: r.note }, 409, /already signed/);
+});

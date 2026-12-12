@@ -30,6 +30,9 @@ const MODULE_PRESETS = {
   "treatment-finder": "finder",
   voice: "voice",
   "voice-charting": "voice",
+  // Voice Charting is Treatment Planner now (dental-office-suite, Ryan 2026-12-12): same preset.
+  planner: "voice",
+  "treatment-planner": "voice",
   numbers: "numbers",
   "practice-numbers": "numbers",
   lab: "lab",

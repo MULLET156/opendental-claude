@@ -496,3 +496,10 @@ test("Patients tab reports (#95): new patients by month/provider, retention, acc
   assert.equal(long.length, 36);
   assert.deepEqual(long.slice(29, 35), flow);
 });
+
+test("module id planner (Treatment Planner, was Voice Charting) gets the voice preset", () => {
+  const { MODULE_PRESETS } = require("../gateway/module-keys");
+  assert.equal(MODULE_PRESETS.planner, "voice");
+  assert.equal(MODULE_PRESETS["treatment-planner"], "voice");
+  assert.equal(MODULE_PRESETS.voice, "voice");
+});

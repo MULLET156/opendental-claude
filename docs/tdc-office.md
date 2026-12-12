@@ -1,6 +1,6 @@
 # TDC Office: the gateway for the office web apps
 
-This is how the TDC Office modules (Daysheet, Treatment Finder, Voice Charting, Practice Numbers, Lab Tracker) reach Open Dental. The overall plan is in [TDC-Office-Plan](https://github.com/MULLET156/TDC-Office-Plan). This page covers this repo's part: the **demo Open Dental**, **gateway mode** for the shared `core/` code, **reports**, and **sync-core**.
+This is how the Dental Office Suite's modules (Daysheet, Treatment Finder, Treatment Planner, Smart Notes, Practice Numbers, Insurance, Lab Tracker) reach Open Dental. The suite and its plan are one repo, [dental-office-suite](https://github.com/MULLET156/dental-office-suite) (the plan is its `plan/` folder). This page covers this repo's part: the **demo Open Dental**, **gateway mode** for the shared `core/` code, **reports**, and **sync-core**.
 
 ```
  building and testing     module ──► gateway ──► demo Open Dental (opendental-demo, invented practice)   /health "opendental":"demo"
@@ -8,7 +8,7 @@ This is how the TDC Office modules (Daysheet, Treatment Finder, Voice Charting, 
                                                  (or the demo, when the Dashboard chooses it)
 ```
 
-The same module code and the same gateway run everywhere; only what the gateway is connected to changes. **The gateway works out demo or real by itself** (the demo marks every answer `X-TDC-OpenDental: demo`); nobody types it. On laptops, in tests and in CI a module runs with `TDC_DEMO_ONLY=on`: `checkDemoOnly()` (at startup and every 5 minutes) then refuses to serve patient pages unless the gateway says `"demo"`. In the office `TDC_DEMO_ONLY` is unset, and the Dashboard shows a **Demo data** badge whenever the gateway is on the demo (TDC-Office-Plan CONTRACT §1). The office apps and the gateway run on the office TrueNAS box ([truenas.md](truenas.md)); outside use goes only to the Dashboard, through Tailscale (end-to-end encrypted, port 3443 only).
+The same module code and the same gateway run everywhere; only what the gateway is connected to changes. **The gateway works out demo or real by itself** (the demo marks every answer `X-TDC-OpenDental: demo`); nobody types it. On laptops, in tests and in CI a module runs with `TDC_DEMO_ONLY=on`: `checkDemoOnly()` (at startup and every 5 minutes) then refuses to serve patient pages unless the gateway says `"demo"`. In the office `TDC_DEMO_ONLY` is unset, and the Dashboard shows a **Demo data** badge whenever the gateway is on the demo (`plan/CONTRACT.md` §1). The office apps and the gateway run on the office TrueNAS box ([truenas.md](truenas.md)); outside use goes only to the Dashboard, through Tailscale (end-to-end encrypted, port 3443 only).
 
 ## The demo Open Dental
 
@@ -78,7 +78,7 @@ const { rows } = await runReport(od, "daysheet", { date: "2026-11-16" });   // o
 const patient = await od.request("GET", "/patients/1001");                   // Open Dental API, through the gateway
 ```
 
-The connector's tools take this client unchanged, for example Voice Charting:
+The connector's tools take this client unchanged, for example Treatment Planner:
 
 ```js
 const { buildClinicalTools } = require("./vendor/opendental-core/clinical-tools");
@@ -94,9 +94,11 @@ Errors are `ODError`s with `status` (401 bad key, 403 not allowed for this modul
 |---|---|---|
 | daysheet | read appointments, patients, providers, operatories, procedures, lab cases | daysheet, xray_history, unscheduled_treatment, insurance_remaining, lab_cases_open, patient_treatment_plan, operatories |
 | finder | read patients, appointments, providers, carriers | unscheduled_treatment, no_future_appointment, insurance_remaining, xray_history, recall_overdue, patient_treatment_plan, patient_recall |
-| voice | read the chart, procedure default notes and Auto Notes; plan procedures, priorities, status, notes, group notes, treatment plans, tooth chart, Treatment Notes box | patient_treatment_plan, unsigned_notes, daysheet, tooth_numbering |
+| voice (Treatment Planner, id `planner`) | read the chart, procedure default notes and Auto Notes; plan procedures, priorities, status, notes, group notes, treatment plans, tooth chart, Treatment Notes box | patient_treatment_plan, unsigned_notes, daysheet, tooth_numbering |
+| notes (Smart Notes) | read the chart, appointments, plans, notes and Auto Notes; write only the visit's group note and added procedure notes; never plans, charts or signs | daysheet, unsigned_notes, patient_treatment_plan, tooth_numbering, procedure_buttons |
 | numbers | providers | the 16 Practice Numbers reports below (read only) |
-| lab | read lab cases, labs, turnarounds, appointments, patients, providers; create and update lab cases | lab_cases_open, lab_turnaround |
+| lab | read lab cases, labs, turnarounds, appointments, patients, providers; create and update lab cases; actions `lab_ready_note`, `lab_sync_keys` | lab_cases_open, lab_turnaround, lab_cases_for_sync |
+| insurance | read patients, appointments and insurance; add and update carriers, plans, subscribers, coverage, benefits and verifications, add commlogs; never deletes, no claims or payments | insurance_coverage, insurance_benefits, insurance_verified and the other insurance reports |
 | supply, maintenance | nothing: they don't use Open Dental (`"opendental": "none"`) and get no key | |
 
 The real gateway uses the same lists: `node gateway/cli.js new-key daysheet` prints a config entry with them.

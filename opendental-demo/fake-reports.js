@@ -516,12 +516,21 @@ const FAKES = {
     const last = new Map();
     for (const pl of o.procedurelog) if (pl.ProcStatus === 2 && pl.ProcDate < today && (!last.has(pl.PatNum) || pl.ProcDate > last.get(pl.PatNum))) last.set(pl.PatNum, pl.ProcDate);
     const r2 = (v) => Math.round(v * 100) / 100;
+    const inRange = (pl) => [1, 2].includes(pl.ProcStatus) && pl.DateTP && pl.DateTP >= p.from && pl.DateTP <= p.to && !hyg.has(ix.code.get(pl.CodeNum).ProcCode);
+    let big = null;
+    if (p.min_amount != null) {
+      const tot = new Map();
+      for (const pl of o.procedurelog) if (inRange(pl)) tot.set(pl.PatNum, (tot.get(pl.PatNum) || 0) + fee(pl));
+      big = new Set([...tot].filter(([, v]) => v >= Number(p.min_amount)).map(([k]) => k));
+    }
+    const byMonth = p.by === "month";
     const by = new Map();
     for (const pl of o.procedurelog) {
-      if (![1, 2].includes(pl.ProcStatus) || !pl.DateTP || pl.DateTP < p.from || pl.DateTP > p.to) continue;
+      if (!inRange(pl) || (big && !big.has(pl.PatNum))) continue;
       if ((ix.pat.get(pl.PatNum) || {}).PatStatus === 4) continue;
-      if (hyg.has(ix.code.get(pl.CodeNum).ProcCode) || (provs && !provs.has(pl.ProvNum))) continue;
-      const r = by.get(pl.ProvNum) || { ProvNum: pl.ProvNum, Provider: (ix.prov.get(pl.ProvNum) || {}).Abbr, Planned: 0, PlannedAmount: 0, Completed: 0, CompletedAmount: 0, SameDay: 0, SameDayAmount: 0, Scheduled: 0, ScheduledAmount: 0, Unscheduled: 0, UnscheduledAmount: 0, UnscheduledSchedule: 0, UnscheduledDiscuss: 0 };
+      if (provs && !provs.has(pl.ProvNum)) continue;
+      const key = byMonth ? pl.DateTP.slice(0, 7) : pl.ProvNum;
+      const r = by.get(key) || { ...(byMonth ? { Month: key } : { ProvNum: pl.ProvNum, Provider: (ix.prov.get(pl.ProvNum) || {}).Abbr }), Planned: 0, PlannedAmount: 0, Completed: 0, CompletedAmount: 0, SameDay: 0, SameDayAmount: 0, Scheduled: 0, ScheduledAmount: 0, Unscheduled: 0, UnscheduledAmount: 0, UnscheduledSchedule: 0, UnscheduledDiscuss: 0 };
       const f = fee(pl);
       r.Planned++;
       r.PlannedAmount = r2(r.PlannedAmount + f);
@@ -539,9 +548,9 @@ const FAKES = {
         if (lv && pl.DateTP < lv) r.UnscheduledSchedule++;
         else r.UnscheduledDiscuss++;
       }
-      by.set(pl.ProvNum, r);
+      by.set(key, r);
     }
-    return [...by.values()].sort((a, b) => b.PlannedAmount - a.PlannedAmount);
+    return [...by.values()].sort(byMonth ? cmp("Month") : (a, b) => b.PlannedAmount - a.PlannedAmount);
   },
 
   new_patients_by_source(o, ix, p) {
@@ -874,6 +883,21 @@ const FAKES = {
     return [...by.values()].sort(cmp("ProcDate"));
   },
 
+  net_production_by_month(o, ix, p) {
+    const by = new Map();
+    const add = (d, k, v) => {
+      if (!d || d < p.from || d > p.to) return;
+      const m = d.slice(0, 7);
+      const r = by.get(m) || { Month: m, Gross: 0, Adjustments: 0, WriteOffs: 0 };
+      r[k] += v;
+      by.set(m, r);
+    };
+    for (const pl of o.procedurelog) if (pl.ProcStatus === 2) add(pl.ProcDate, "Gross", fee(pl));
+    for (const a of o.adjustment) add(a.AdjDate, "Adjustments", a.AdjAmt);
+    for (const cp of o.claimproc) if (PAID.includes(cp.Status)) add(cp.ProcDate, "WriteOffs", cp.WriteOff);
+    return [...by.values()].sort(cmp("Month"));
+  },
+
   production_by_month(o, ix, p) {
     const by = new Map();
     for (const pl of o.procedurelog) {
@@ -1104,12 +1128,19 @@ Object.assign(FAKES, {
     const isHyg = (pl) => codes.has((ix.code.get(pl.CodeNum) || {}).ProcCode);
     const visits = new Set(o.procedurelog.filter((pl) => pl.ProcStatus === 2 && isHyg(pl) && pl.ProcDate >= p.from && pl.ProcDate <= p.to).map((pl) => `${pl.PatNum}|${pl.ProcDate}`));
     const hygAppts = new Set(o.procedurelog.filter((pl) => pl.AptNum && isHyg(pl)).map((pl) => pl.AptNum));
+    const months = new Map();
     let back = 0;
     for (const v of visits) {
       const [pat, d] = v.split("|");
       const made = (a) => day(a.SecDateTEntry || a.AptDateTime) <= d || !a.SecDateTEntry; // the demo has no creation date: any later visit counts
-      if (o.appointment.some((a) => a.PatNum === Number(pat) && [1, 2, 3, 5].includes(aptStatus(a)) && day(a.AptDateTime) > d && hygAppts.has(a.AptNum) && made(a))) back++;
+      const ok = o.appointment.some((a) => a.PatNum === Number(pat) && [1, 2, 3, 5].includes(aptStatus(a)) && day(a.AptDateTime) > d && hygAppts.has(a.AptNum) && made(a));
+      if (ok) back++;
+      const m = months.get(d.slice(0, 7)) || { Month: d.slice(0, 7), HygieneVisits: 0, Reappointed: 0 };
+      m.HygieneVisits++;
+      if (ok) m.Reappointed++;
+      months.set(m.Month, m);
     }
+    if (p.by === "month") return [...months.values()].sort(cmp("Month"));
     return [{ FromDate: p.from, ToDate: p.to, HygieneVisits: visits.size, Reappointed: back }];
   },
 

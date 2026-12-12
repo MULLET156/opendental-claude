@@ -148,9 +148,9 @@ To replace a key later (for example if one leaks), run the command in step 2 aga
 TDC uses **Tailscale** (Ryan, 2026-12-08; TDC-Office-Plan CONTRACT §1). The setup steps are in TDC-Office-Installer; this is what matters for the gateway:
 
 - **Tailscale is end-to-end encrypted;** Tailscale can't read the traffic. It replaced the planned Cloudflare Tunnel, because Cloudflare signs a BAA only on Enterprise plans and a Tunnel decrypts traffic on its servers.
-- **It runs as its own TrueNAS app** (`tailscale`, host network) and advertises only the office server's address (`192.168.1.200/32`).
-- **Tailscale's access rules allow only `192.168.1.200:3443`, the Dashboard.** Never add the gateway (8787), a module port, Open Dental (30223) or another office machine. The gateway listens only on `127.0.0.1`, so a wrong rule still can't reach it, but keep the rule narrow anyway.
-- **From home,** a device signed in to the practice's Tailscale account opens the same `https://office.toledodentalcare.app:3443`, then the Dashboard's own login.
+- **It runs as its own TrueNAS app** (`tailscale`, host network) with **no subnet route** (Ryan, 2026-12-11). Home networks often use the same `192.168.1.x` range as the office, so the server is reached on its own Tailscale address (`100.x`) instead.
+- **Tailscale's access rules allow only that address and port 3443, the Dashboard.** Never add the gateway (8787), a module port, Open Dental (30223) or another office machine. The gateway listens only on `127.0.0.1`, so a wrong rule still can't reach it, but keep the rule narrow anyway.
+- **From home,** a device signed in to the practice's Tailscale account opens `https://remote.toledodentalcare.app:3443` (the Tailscale address, same certificate as the office name), then the Dashboard's own login. In the office it stays `https://office.toledodentalcare.app:3443`.
 - **Nothing opens on the router,** and nothing is published on the internet.
 
 ## Settings from the Dental Dashboard
@@ -230,4 +230,4 @@ To stay on one version, set `AUTO_UPDATE` to `"off"` in the app's YAML. To roll 
 | A module refuses to show patients ("TDC_DEMO_ONLY is on") | Remove `TDC_DEMO_ONLY` (and any old `TDC_STAGE=design`) from the module's settings in the office. |
 | `Too many wrong app keys from this address` | A module is using an old or mistyped key. That address waits 15 minutes; fix the key in that module. |
 | App log: `update check failed` | Usually a temporary GitHub problem; it tries again the next day. The running version keeps working. |
-| Outside address doesn't open from home | The device must be signed in to the practice's Tailscale account and connected; the `tailscale` app must be running and its route to `192.168.1.200/32` approved in Tailscale's admin page; the access rule must allow port 3443. |
+| Outside address doesn't open from home | The device must be signed in to the practice's Tailscale account and connected; the `tailscale` app must be running; use `https://remote.toledodentalcare.app:3443` (not the office name); the access rule must allow the server's Tailscale address on port 3443. |

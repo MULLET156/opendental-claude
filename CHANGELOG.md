@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.40.2 (2026-12-12)
+
+For Practice Numbers' "Practice health" scorecard (#111), totals only:
+
+- **New report `net_production_by_month`** (`from`/`to`, at most 36 months): `Month`, `Gross`, `Adjustments`, `WriteOffs` (procedure date, as `writeoffs_by_provider`) and `Net`, with a row for every month. It's in the `numbers` preset.
+- **`case_acceptance`** has two new options:
+  - `min_amount`: only patients whose plan total in the range is at least this, e.g. 1500;
+  - `by: "month"`: one row per month planned, with `Month` instead of provider.
+- **`reappointment_rate`** has `by: "month"` (one row per month of hygiene visits).
+- Demo answers and tests for all three; the months add up to the totals.
+- Checked live at TDC (Saturday night, totals only, Sep–Nov 2026): all three run.
+- **Docs:** from home the office is reached at `remote.toledodentalcare.app` (the server's Tailscale address, no subnet route), per CONTRACT 2026-12-11.
+
 ## 0.40.1 (2026-12-11)
 
 - `od_recode_procedures` and `od_swap_planned_codes` take up to 200 procedures per call. Over 50, the answer lists only the procedures that weren't changed as asked (plus three examples) and counts the rest, so a job of thousands of records fits in a few dozen calls.

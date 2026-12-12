@@ -442,6 +442,35 @@ WHERE pl.ProcStatus = 2 AND pl.ProcDate BETWEEN ${p.from} AND ${p.to}
 GROUP BY pc.ProcCode, pc.Descript ORDER BY Production DESC LIMIT ${Math.min(Math.max(Number(p.limit), 1), 500)}`,
   },
 
+  // #111: Practice Numbers' health scorecard, collection rate by month and rolling 90 days.
+  net_production_by_month: {
+    category: "production",
+    description:
+      "Per month (yyyy-MM) from 'from' to 'to' (at most 36 months): Gross production (completed procedures), Adjustments (discounts negative, by adjustment date), WriteOffs (insurance write-offs by procedure date, as writeoffs_by_provider) and Net = Gross + Adjustments - WriteOffs. Every month in the range gets a row (zeros when nothing happened). Totals only.",
+    params: { from: { type: "date", required: true }, to: { type: "date", required: true } },
+    columns: ["Month", "Gross", "Adjustments", "WriteOffs", "Net"],
+    check: (p) => {
+      const [fy, fm] = unq(p.from).split("-").map(Number), [ty, tm] = unq(p.to).split("-").map(Number);
+      if ((ty - fy) * 12 + (tm - fm) + 1 > 36) throw new Error("at most 36 months");
+    },
+    sql: (p) => `SELECT m.Month, ROUND(SUM(m.G), 2) AS Gross, ROUND(SUM(m.A), 2) AS Adjustments, ROUND(SUM(m.W), 2) AS WriteOffs
+FROM (SELECT DATE_FORMAT(pl.ProcDate, '%Y-%m') AS Month, SUM(${PROD}) AS G, 0 AS A, 0 AS W FROM procedurelog pl
+    WHERE pl.ProcStatus = 2 AND pl.ProcDate BETWEEN ${p.from} AND ${p.to} GROUP BY DATE_FORMAT(pl.ProcDate, '%Y-%m')
+  UNION ALL SELECT DATE_FORMAT(a.AdjDate, '%Y-%m'), 0, SUM(a.AdjAmt), 0 FROM adjustment a
+    WHERE a.AdjDate BETWEEN ${p.from} AND ${p.to} GROUP BY DATE_FORMAT(a.AdjDate, '%Y-%m')
+  UNION ALL SELECT DATE_FORMAT(cp.ProcDate, '%Y-%m'), 0, 0, SUM(cp.WriteOff) FROM claimproc cp
+    WHERE cp.Status IN (1, 4, 7) AND cp.ProcDate BETWEEN ${p.from} AND ${p.to} GROUP BY DATE_FORMAT(cp.ProcDate, '%Y-%m')) m
+GROUP BY m.Month ORDER BY m.Month`,
+    post: (rows, p) => {
+      const got = new Map(rows.map((r) => [String(r.Month), r]));
+      return monthsBetween(p.from, p.to).map((ms) => {
+        const r = got.get(ms.slice(0, 7)) || {};
+        const g = round2(Number(r.Gross || 0)), a = round2(Number(r.Adjustments || 0)), w = round2(Number(r.WriteOffs || 0));
+        return { Month: ms.slice(0, 7), Gross: g, Adjustments: a, WriteOffs: w, Net: round2(g + a - w) };
+      });
+    },
+  },
+
   production_by_month: {
     category: "production",
     description: "Gross production per month (yyyy-MM) and provider, for trend charts. Covers whole days from 'from' to 'to'.",
@@ -656,21 +685,25 @@ FROM (SELECT r.PatNum, MIN(r.DateDue) AS Due,
     category: "patients",
     description:
       "Hygiene visits completed from 'from' to 'to' (a patient's day with D1110, D1120, D4346 or D4910 complete) and how many of those patients left with a future hygiene appointment: one made by the end of that visit day, after it, with one of those codes on it. Counts only.",
-    params: { from: { type: "date", required: true }, to: { type: "date", required: true } },
+    // #111: by=month gives one row per month of hygiene visits (Month instead of From/To).
+    params: { from: { type: "date", required: true }, to: { type: "date", required: true }, by: { type: enumType("total", "month"), default: "total" } },
     columns: ["From", "To", "HygieneVisits", "Reappointed", "ReappointmentRate"],
-    sql: (p) => `SELECT ${p.from} AS FromDate, ${p.to} AS ToDate, COUNT(*) AS HygieneVisits,
+    columnsFor: (p) => (p.by === "month" ? ["Month", "HygieneVisits", "Reappointed", "ReappointmentRate"] : null),
+    sql: (p) => `SELECT ${p.by === "month" ? "DATE_FORMAT(v.D, '%Y-%m') AS Month" : `${p.from} AS FromDate, ${p.to} AS ToDate`}, COUNT(*) AS HygieneVisits,
   SUM(EXISTS(SELECT 1 FROM appointment a JOIN procedurelog pl2 ON pl2.AptNum = a.AptNum
       JOIN procedurecode pc2 ON pc2.CodeNum = pl2.CodeNum AND pc2.ProcCode IN (${REAPPOINT_CODES})
     WHERE a.PatNum = v.PatNum AND a.AptStatus IN (1, 2, 3, 5) AND a.AptDateTime >= DATE_ADD(v.D, INTERVAL 1 DAY)
       AND a.SecDateTEntry < DATE_ADD(v.D, INTERVAL 1 DAY))) AS Reappointed
 FROM (SELECT DISTINCT pl.PatNum, pl.ProcDate AS D FROM procedurelog pl
   JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum
-  WHERE pl.ProcStatus = 2 AND pl.ProcDate BETWEEN ${p.from} AND ${p.to} AND pc.ProcCode IN (${REAPPOINT_CODES})) v`,
-    post: (rows) =>
+  WHERE pl.ProcStatus = 2 AND pl.ProcDate BETWEEN ${p.from} AND ${p.to} AND pc.ProcCode IN (${REAPPOINT_CODES})) v${p.by === "month" ? "\nGROUP BY DATE_FORMAT(v.D, '%Y-%m') ORDER BY Month" : ""}`,
+    post: (rows, p) =>
       rows.map((r) => {
         const visits = Number(r.HygieneVisits || 0);
         const back = Number(r.Reappointed || 0);
-        return { From: dateOnly(r.FromDate), To: dateOnly(r.ToDate), HygieneVisits: visits, Reappointed: back, ReappointmentRate: visits ? Math.round((back / visits) * 1000) / 10 : null };
+        const rate = visits ? Math.round((back / visits) * 1000) / 10 : null;
+        if (p && p.by === "month") return { Month: String(r.Month), HygieneVisits: visits, Reappointed: back, ReappointmentRate: rate };
+        return { From: dateOnly(r.FromDate), To: dateOnly(r.ToDate), HygieneVisits: visits, Reappointed: back, ReappointmentRate: rate };
       }),
   },
 
@@ -1378,15 +1411,23 @@ ORDER BY Hours DESC, e.EmployeeNum`,
       to: { type: "date", required: true },
       providers: { type: "ids" },
       hygiene_codes: { type: "codes", default: DEFAULT_HYGIENE_CODES },
+      // #111: only patients whose plan total in the range (non-hygiene, all providers) is at
+      // least this much; and one row per month planned (Month first, no provider columns).
+      min_amount: { type: "money" },
+      by: { type: enumType("provider", "month"), default: "provider" },
     },
+    columnsFor: (p) =>
+      p.by === "month"
+        ? ["Month", "Planned", "PlannedAmount", "Completed", "CompletedAmount", "SameDay", "SameDayAmount", "Scheduled", "ScheduledAmount", "Unscheduled", "UnscheduledAmount", "UnscheduledSchedule", "UnscheduledDiscuss"]
+        : null,
     columns: ["ProvNum", "Provider", "Planned", "PlannedAmount", "Completed", "CompletedAmount", "SameDay", "SameDayAmount", "Scheduled", "ScheduledAmount", "Unscheduled", "UnscheduledAmount", "UnscheduledSchedule", "UnscheduledDiscuss"],
-    sql: (p) => `SELECT x.ProvNum, pr.Abbr AS Provider, COUNT(*) AS Planned, ROUND(SUM(x.Fee), 2) AS PlannedAmount,
+    sql: (p) => `SELECT ${p.by === "month" ? "x.Month" : "x.ProvNum, pr.Abbr AS Provider"}, COUNT(*) AS Planned, ROUND(SUM(x.Fee), 2) AS PlannedAmount,
   SUM(x.St = 'C') AS Completed, ROUND(SUM(IF(x.St = 'C', x.Fee, 0)), 2) AS CompletedAmount,
   SUM(x.St = 'C' AND x.SameDay) AS SameDay, ROUND(SUM(IF(x.St = 'C' AND x.SameDay, x.Fee, 0)), 2) AS SameDayAmount,
   SUM(x.St = 'S') AS Scheduled, ROUND(SUM(IF(x.St = 'S', x.Fee, 0)), 2) AS ScheduledAmount,
   SUM(x.St = 'U') AS Unscheduled, ROUND(SUM(IF(x.St = 'U', x.Fee, 0)), 2) AS UnscheduledAmount,
   SUM(x.St = 'U' AND x.Presented) AS UnscheduledSchedule, SUM(x.St = 'U' AND NOT x.Presented) AS UnscheduledDiscuss
-FROM (SELECT pl.ProvNum, ${PROD} AS Fee, (pl.ProcStatus = 2 AND pl.ProcDate = pl.DateTP) AS SameDay,
+FROM (SELECT pl.ProvNum, DATE_FORMAT(pl.DateTP, '%Y-%m') AS Month, ${PROD} AS Fee, (pl.ProcStatus = 2 AND pl.ProcDate = pl.DateTP) AS SameDay,
     CASE WHEN pl.ProcStatus = 2 THEN 'C' WHEN a.AptNum IS NOT NULL THEN 'S' ELSE 'U' END AS St,
     (lv.LastVisit IS NOT NULL AND pl.DateTP < lv.LastVisit) AS Presented
   FROM procedurelog pl
@@ -1398,16 +1439,20 @@ FROM (SELECT pl.ProvNum, ${PROD} AS Fee, (pl.ProcStatus = 2 AND pl.ProcDate = pl
       AND v.PatNum IN (SELECT w.PatNum FROM procedurelog w WHERE w.DateTP BETWEEN ${p.from} AND ${p.to})
     GROUP BY v.PatNum) lv ON lv.PatNum = pl.PatNum
   WHERE pl.DateTP BETWEEN ${p.from} AND ${p.to} AND pl.ProcStatus IN (1, 2)
-    AND pc.ProcCode NOT IN (${p.hygiene_codes})${and(p.providers && `pl.ProvNum IN (${p.providers})`)}) x
-LEFT JOIN provider pr ON pr.ProvNum = x.ProvNum
-GROUP BY x.ProvNum, pr.Abbr
-ORDER BY PlannedAmount DESC`,
-    post: (rows) =>
+    AND pc.ProcCode NOT IN (${p.hygiene_codes})${and(p.providers && `pl.ProvNum IN (${p.providers})`)}${and(
+      p.min_amount != null &&
+        `pl.PatNum IN (SELECT t.PatNum FROM (SELECT pl3.PatNum FROM procedurelog pl3 JOIN procedurecode pc3 ON pc3.CodeNum = pl3.CodeNum
+      WHERE pl3.DateTP BETWEEN ${p.from} AND ${p.to} AND pl3.ProcStatus IN (1, 2) AND pc3.ProcCode NOT IN (${p.hygiene_codes})
+      GROUP BY pl3.PatNum HAVING SUM(pl3.ProcFee * (pl3.UnitQty + pl3.BaseUnits)) >= ${p.min_amount}) t)`
+    )}) x
+${p.by === "month" ? "GROUP BY x.Month\nORDER BY x.Month" : "LEFT JOIN provider pr ON pr.ProvNum = x.ProvNum\nGROUP BY x.ProvNum, pr.Abbr\nORDER BY PlannedAmount DESC"}`,
+    post: (rows, p) =>
       rows.map((r) => {
-        const o = { ProvNum: Number(r.ProvNum), Provider: r.Provider };
+        const head = p && p.by === "month" ? ["Month"] : ["ProvNum", "Provider"];
+        const o = p && p.by === "month" ? { Month: String(r.Month) } : { ProvNum: Number(r.ProvNum), Provider: r.Provider };
         for (const k of ["Planned", "Completed", "SameDay", "Scheduled", "Unscheduled", "UnscheduledSchedule", "UnscheduledDiscuss"]) o[k] = Number(r[k] || 0);
         for (const k of ["PlannedAmount", "CompletedAmount", "SameDayAmount", "ScheduledAmount", "UnscheduledAmount"]) o[k] = round2(Number(r[k] || 0));
-        return Object.fromEntries(["ProvNum", "Provider", "Planned", "PlannedAmount", "Completed", "CompletedAmount", "SameDay", "SameDayAmount", "Scheduled", "ScheduledAmount", "Unscheduled", "UnscheduledAmount", "UnscheduledSchedule", "UnscheduledDiscuss"].map((k) => [k, o[k]]));
+        return Object.fromEntries([...head, "Planned", "PlannedAmount", "Completed", "CompletedAmount", "SameDay", "SameDayAmount", "Scheduled", "ScheduledAmount", "Unscheduled", "UnscheduledAmount", "UnscheduledSchedule", "UnscheduledDiscuss"].map((k) => [k, o[k]]));
       }),
   },
 

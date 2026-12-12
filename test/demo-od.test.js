@@ -408,6 +408,29 @@ test("Practice Numbers reports (#82): hours per employee, case acceptance, new p
     assert.ok(r.SameDay <= r.Completed);
     assert.ok(Math.abs(r.CompletedAmount + r.ScheduledAmount + r.UnscheduledAmount - r.PlannedAmount) < 0.05);
   }
+  // #111: by month, and only big cases; the months add up to the provider totals.
+  const sumOf = (rows, k) => Math.round(rows.reduce((t, r) => t + r[k], 0) * 100) / 100;
+  const caM = (await gw.runReport("case_acceptance", { ...range, by: "month" })).rows;
+  assert.ok(caM.length && caM.every((r) => /^\d{4}-\d{2}$/.test(r.Month) && !("ProvNum" in r)));
+  assert.equal(sumOf(caM, "Planned"), sumOf(ca, "Planned"));
+  assert.ok(Math.abs(sumOf(caM, "PlannedAmount") - sumOf(ca, "PlannedAmount")) < 0.05);
+  const caBig = (await gw.runReport("case_acceptance", { ...range, min_amount: 1500 })).rows;
+  assert.ok(sumOf(caBig, "Planned") > 0 && sumOf(caBig, "Planned") < sumOf(ca, "Planned"), "big cases are a part of all cases");
+  const caHuge = (await gw.runReport("case_acceptance", { ...range, min_amount: 99999999 })).rows;
+  assert.equal(caHuge.length, 0);
+  const re1 = (await gw.runReport("reappointment_rate", range)).rows[0];
+  const reM = (await gw.runReport("reappointment_rate", { ...range, by: "month" })).rows;
+  assert.ok(reM.length && reM.every((r) => /^\d{4}-\d{2}$/.test(r.Month)));
+  assert.equal(sumOf(reM, "HygieneVisits"), re1.HygieneVisits);
+  assert.equal(sumOf(reM, "Reappointed"), re1.Reappointed);
+  const net = (await gw.runReport("net_production_by_month", { from: "2026-01-01", to: "2026-11-30" })).rows;
+  assert.equal(net.length, 11, "every month gets a row");
+  assert.deepEqual(Object.keys(net[0]), ["Month", "Gross", "Adjustments", "WriteOffs", "Net"]);
+  for (const r of net) assert.ok(Math.abs(r.Gross + r.Adjustments - r.WriteOffs - r.Net) < 0.011);
+  const pbm = (await gw.runReport("production_by_month", { from: "2026-01-01", to: "2026-11-30" })).rows;
+  assert.ok(Math.abs(sumOf(net, "Gross") - sumOf(pbm, "GrossProduction")) < 0.05, "Gross matches production_by_month");
+  await assert.rejects(gw.runReport("net_production_by_month", { from: "2023-01-01", to: "2026-11-30" }), /36 months/);
+
   // New patients by source: never a patient's or private person's name.
   const src = (await gw.runReport("new_patients_by_source", { from: "2025-01-01", to: "2026-12-31" })).rows;
   const names = src.map((r) => r.Source);

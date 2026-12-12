@@ -40,6 +40,7 @@ API_PLAN=
 #   lab        lab cases: read, create and update
 #   insurance  coverage, plans and benefits: read and update (never deletes)
 #   voice      chart notes and treatment planning (never signs)
+#   notes      visit notes only: group notes and added procedure notes (never signs)
 # Setup makes a key for each new name and shows it once (also saved in
 # C:\OpenDentalGateway\data\NEW-APP-KEYS.txt for you to copy, then delete).
 # A name already set up keeps its key. To remove an app and its key: -name

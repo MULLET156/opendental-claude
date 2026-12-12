@@ -26,7 +26,7 @@ You need:
 
    - **`APPS`**: one entry per program, as `name:preset`. Setup makes a key for each. The presets are explained in the file and in the [README](../README.md#option-a-windows-server):
      - `readonly` (read everything, run every report, never write)
-     - `reports`, `numbers`, `finder`, `daysheet`, `lab`, `insurance`, `voice`
+     - `reports`, `numbers`, `finder`, `daysheet`, `lab`, `insurance`, `voice`, `notes`
    - **`ALLOW_NETWORK`**:
      - `no`: only programs on this server can reach the gateway, at `http://127.0.0.1:8787`.
      - `yes`: other office computers can reach it at `http://<server name>:8787`. Setup opens port 8787 in Windows Firewall for office (domain and private) networks only. Never port-forward it on your router.
@@ -276,7 +276,7 @@ After changing `.env` or `gateway.config.json`, stop and start the task.
 
 ### 7. Add your apps
 
-The gateway listens on `127.0.0.1:8787`, so only programs on the server can call it. For each app, pick a preset (`readonly`, `reports`, `numbers`, `finder`, `daysheet`, `lab`, `insurance`, `voice`; see the [README](../README.md#option-a-windows-server)):
+The gateway listens on `127.0.0.1:8787`, so only programs on the server can call it. For each app, pick a preset (`readonly`, `reports`, `numbers`, `finder`, `daysheet`, `lab`, `insurance`, `voice`, `notes`; see the [README](../README.md#option-a-windows-server)):
 
 ```powershell
 node gateway\cli.js new-key "app-name" --preset readonly

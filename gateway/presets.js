@@ -41,9 +41,25 @@ const PRESETS = {
       { methods: ["PUT"], paths: ["/procedurelogs/*", "/treatplans/*", "/treatplanattaches/*", "/patientnotes/*"] },
       { methods: ["DELETE"], paths: ["/procedurelogs/*", "/toothinitials/*"] },
     ],
-    reports: ["patient_treatment_plan", "unsigned_notes", "daysheet", "tooth_numbering"],
+    reports: ["patient_treatment_plan", "unsigned_notes", "daysheet", "tooth_numbering", "procedure_buttons"],
     maxBodyBytes: 256 * 1024,
   },
+  // Smart Notes (dental-office-suite, Ryan 2026-12-12): every visit's note. Reads the chart like
+  // Treatment Planner; writes notes only (the visit's group note, appended procedure notes);
+  // never plans, never charts procedures, never signs.
+  notes: {
+    description: "Smart Notes: read the chart, today's schedule, plans and notes; write the visit's group note and append to procedure notes. Never plans or charts procedures, never signs.",
+    allow: [
+      {
+        methods: ["GET"],
+        paths: [...READ_PATIENT, "/procedurelogs", "/procedurelogs/*", "/procedurecodes", "/definitions", "/treatplans", "/treatplanattaches", "/procnotes", "/chartmodules/**", "/providers", "/toothinitials", "/appointments", "/appointments/*", "/autonotes", "/autonotecontrols"],
+      },
+      { methods: ["POST"], paths: ["/procedurelogs/GroupNote", "/procnotes"] },
+    ],
+    reports: ["daysheet", "unsigned_notes", "patient_treatment_plan", "tooth_numbering", "procedure_buttons"],
+    maxBodyBytes: 256 * 1024,
+  },
+
   insurance: {
     description: "Insurance: read patients' coverage, plans, carriers and benefits; add and update carriers, plans, subscribers, coverage and benefits, and add commlogs. Never deletes; no claims, payments or ledger (issue #54).",
     // Writes: INSURANCE_WRITES below, tested live on test patient 8133 with the write tools (2026-12-01, #56).

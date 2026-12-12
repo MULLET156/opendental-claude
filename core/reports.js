@@ -1726,6 +1726,42 @@ ORDER BY pl.ProcDate, pl.ProcNum LIMIT ${Math.min(Math.max(Number(p.limit), 1), 
     },
   },
 
+  // dental-office-suite#6: Treatment Planner's packages and code bundles, from the buttons
+  // the office set up in Open Dental's Chart module. Office settings only, no patient data.
+  procedure_buttons: {
+    category: "chart",
+    description:
+      "The office's visible procedure buttons (Chart module), in order: Category, Description, Codes (the procedure codes the button adds, in order) and AutoCodes (each auto code on the button with its codes; Open Dental picks one by tooth and surfaces). Hidden categories and hidden auto codes are left out. Office settings only.",
+    params: {},
+    columns: ["Category", "Description", "Codes", "AutoCodes"],
+    sql: () => `SELECT d.ItemName AS Category, d.ItemOrder AS CatOrder, pb.ProcButtonNum, pb.Description, pb.ItemOrder AS BtnOrder,
+  pbi.ItemOrder AS ItemOrder, pbi.ProcButtonItemNum, pc.ProcCode, ac.AutoCodeNum, ac.Description AS AutoCode, aci.AutoCodeItemNum, pc2.ProcCode AS AutoProcCode
+FROM procbutton pb
+JOIN definition d ON d.DefNum = pb.Category AND d.Category = 26 AND d.IsHidden = 0
+LEFT JOIN procbuttonitem pbi ON pbi.ProcButtonNum = pb.ProcButtonNum
+LEFT JOIN procedurecode pc ON pbi.CodeNum > 0 AND pc.CodeNum = pbi.CodeNum
+LEFT JOIN autocode ac ON pbi.AutoCodeNum > 0 AND ac.AutoCodeNum = pbi.AutoCodeNum AND ac.IsHidden = 0
+LEFT JOIN autocodeitem aci ON aci.AutoCodeNum = ac.AutoCodeNum
+LEFT JOIN procedurecode pc2 ON pc2.CodeNum = aci.CodeNum
+ORDER BY d.ItemOrder, d.ItemName, pb.ItemOrder, pb.ProcButtonNum, pbi.ItemOrder, pbi.ProcButtonItemNum, aci.AutoCodeItemNum`,
+    post: (rows) => {
+      const buttons = new Map();
+      for (const r of rows) {
+        const k = Number(r.ProcButtonNum);
+        if (!buttons.has(k)) buttons.set(k, { Category: r.Category, Description: r.Description, Codes: [], AutoCodes: [], _auto: new Map() });
+        const b = buttons.get(k);
+        if (r.ProcCode && !b.Codes.includes(r.ProcCode)) b.Codes.push(r.ProcCode);
+        if (r.AutoCodeNum && Number(r.AutoCodeNum) > 0) {
+          const a = Number(r.AutoCodeNum);
+          if (!b._auto.has(a)) b._auto.set(a, { Description: r.AutoCode, Codes: [] });
+          const ac = b._auto.get(a);
+          if (r.AutoProcCode && !ac.Codes.includes(r.AutoProcCode)) ac.Codes.push(r.AutoProcCode);
+        }
+      }
+      return [...buttons.values()].map(({ _auto, ...b }) => ({ ...b, AutoCodes: [..._auto.values()] }));
+    },
+  },
+
   tooth_numbering: {
     category: "chart",
     description: "The office's tooth-numbering system (Open Dental preference UseInternationalToothNumbers): universal, fdi, haderup or palmer. Only that one setting.",

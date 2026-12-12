@@ -38,6 +38,8 @@ const MODULE_PRESETS = {
   lab: "lab",
   "lab-tracker": "lab",
   insurance: "insurance",
+  notes: "notes",
+  "smart-notes": "notes",
 };
 
 /** Modules that don't use Open Dental (manifest "opendental": "none"): no key, nothing logged. */

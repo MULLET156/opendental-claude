@@ -203,11 +203,21 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
     const bad = [];
     for (const [k, want] of Object.entries(expected)) {
       const got = procField(p, k);
-      const ok = typeof want === "number" ? Number(got) === want : norm(got) === norm(want);
+      // Open Dental keeps surfaces in its own order ("DO" is saved as "OD", dental-office-suite#6):
+      // the same letters in any order are the same surfaces.
+      const sameSurf = k === "Surf" && [...norm(got)].sort().join("") === [...norm(want)].sort().join("");
+      const ok = sameSurf || (typeof want === "number" ? Number(got) === want : norm(got) === norm(want));
       if (!ok) bad.push(`${k} should be ${want} but Open Dental still has ${got === undefined || got === "" ? "nothing" : got}`);
     }
     if (bad.length) {
-      throw new ODError(`Open Dental accepted the request for procedure ${procNum} but did not apply it: ${bad.join("; ")}. Treat this change as NOT made.`, { code: "not_applied" });
+      // The procedure itself exists (it was just read back): say so, and give its number, so a
+      // caller fixes it instead of writing it again (dental-office-suite#6).
+      const e = new ODError(
+        `Open Dental accepted the request for procedure ${procNum} but did not apply it: ${bad.join("; ")}. Treat this change as NOT made. Procedure ${procNum} exists in Open Dental; fix it there or with its ProcNum, don't create it again.`,
+        { code: "not_applied" }
+      );
+      e.procNum = Number(procNum);
+      throw e;
     }
     return p;
   }

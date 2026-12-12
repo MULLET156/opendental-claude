@@ -159,6 +159,29 @@ function buildOffice({ today = localToday(), seed = 7 } = {}) {
       { DefNum: 502, Category: 20, ItemName: "2", ItemOrder: 1 },
       { DefNum: 503, Category: 20, ItemName: "3", ItemOrder: 2 },
       { DefNum: 504, Category: 20, ItemName: "Urgent", ItemOrder: 3 },
+      // Category 26: procedure button categories (dental-office-suite#6); one hidden
+      { DefNum: 2601, Category: 26, ItemName: "Restorative", ItemOrder: 0, IsHidden: 0 },
+      { DefNum: 2602, Category: 26, ItemName: "Implants", ItemOrder: 1, IsHidden: 0 },
+      { DefNum: 2603, Category: 26, ItemName: "Old buttons", ItemOrder: 2, IsHidden: 1 },
+    ],
+    // Procedure buttons, as in Open Dental's Chart module (invented, like TDC's kind).
+    procbutton: [
+      { ProcButtonNum: 1, Description: "+ Crown + buildup", ItemOrder: 0, Category: 2601 },
+      { ProcButtonNum: 2, Description: "Composite", ItemOrder: 1, Category: 2601 },
+      { ProcButtonNum: 3, Description: "+ Implant", ItemOrder: 0, Category: 2602 },
+      { ProcButtonNum: 4, Description: "Amalgam", ItemOrder: 0, Category: 2603 },
+    ],
+    procbuttonitem: [
+      { ProcButtonItemNum: 1, ProcButtonNum: 1, CodeNum: "D2740", AutoCodeNum: 0, ItemOrder: 0 },
+      { ProcButtonItemNum: 2, ProcButtonNum: 1, CodeNum: "D2950", AutoCodeNum: 0, ItemOrder: 1 },
+      { ProcButtonItemNum: 3, ProcButtonNum: 2, CodeNum: 0, AutoCodeNum: 1, ItemOrder: 0 },
+      { ProcButtonItemNum: 4, ProcButtonNum: 3, CodeNum: "D6010", AutoCodeNum: 0, ItemOrder: 0 },
+      { ProcButtonItemNum: 5, ProcButtonNum: 4, CodeNum: "D2391", AutoCodeNum: 0, ItemOrder: 0 },
+    ],
+    autocode: [{ AutoCodeNum: 1, Description: "Composite", IsHidden: 0 }],
+    autocodeitem: [
+      { AutoCodeItemNum: 1, AutoCodeNum: 1, CodeNum: "D2391" },
+      { AutoCodeItemNum: 2, AutoCodeNum: 1, CodeNum: "D2392" },
     ],
     procedurecode: CODES.map(([ProcCode, Descript, Fee, TreatArea], i) => ({ CodeNum: i + 1, ProcCode, Descript, AbbrDesc: ProcCode, Fee, TreatArea, IsHygiene: /^D(01|02|03|1|49)/.test(ProcCode) ? 1 : 0, DefaultNote: DEFAULT_NOTES[ProcCode] || "" })),
     patient: [],
@@ -203,6 +226,9 @@ function buildOffice({ today = localToday(), seed = 7 } = {}) {
     patientnote: {}, // PatNum -> { Treatment, ... }; empty unless written
     commlog: [],
   };
+  // Procedure buttons name codes above; store CodeNums like Open Dental.
+  const codeNum = (c) => (typeof c === "string" ? o.procedurecode.find((x) => x.ProcCode === c).CodeNum : c);
+  for (const x of [...o.procbuttonitem, ...o.autocodeitem]) x.CodeNum = codeNum(x.CodeNum);
 
   const code = (c) => o.procedurecode.find((x) => x.ProcCode === c);
   const n = { pat: 1001, apt: 5001, proc: 20001, note: 30001, claimproc: 40001, benefit: 60001, sub: 70001, patplan: 80001, lab: 90001 };

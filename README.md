@@ -258,6 +258,7 @@ You need administrator access to the server and your Open Dental Developer and C
      | `lab` | Lab cases: read, create, update. |
      | `insurance` | Coverage, plans and benefits: read and update, never delete. |
      | `voice` | Chart notes and treatment planning; never signs. |
+     | `notes` | Visit notes only: the group note and added procedure notes; never plans or signs. |
    - `ALLOW_NETWORK=yes` lets other office computers reach it (it opens port 8787 in Windows Firewall for office networks only). With `no`, only programs on the server itself can.
    - Leave anything blank and Setup asks.
 3. Double-click **Setup.cmd** and click **Yes** when Windows asks for administrator permission. If Windows shows "Windows protected your PC", click **More info → Run anyway**.

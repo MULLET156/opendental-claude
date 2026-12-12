@@ -150,6 +150,8 @@ function startFakeOD({ port = 0, onRequest, demo = false } = {}) {
       if (p === "/appointments/Slots") return json(200, state.slots);
       // ---- clinical
       const procs = state.procs;
+      // Like Open Dental: surfaces are saved in its own order ("DO" becomes "OD", dental-office-suite#6).
+      const tidy = (b) => (b && typeof b.Surf === "string" ? { ...b, Surf: [...b.Surf.toUpperCase()].sort((x, y) => "MOIDBFVL".indexOf(x) - "MOIDBFVL".indexOf(y)).join("") } : b);
       let m;
       if ((m = p.match(/^\/procedurelogs\/(\d+)$/))) {
         const pr = procs[m[1]];
@@ -159,7 +161,7 @@ function startFakeOD({ port = 0, onRequest, demo = false } = {}) {
           // Like Open Dental: PUT applies Priority/Dx DefNums but silently ignores the POST-only text names.
           const { priority, dxName, ...apply } = rec.body || {};
           if (state.ignoreProcPut) return json(200, pr);
-          Object.assign(pr, apply);
+          Object.assign(pr, tidy(apply));
           return json(200, pr);
         }
         if (req.method === "DELETE") {
@@ -172,7 +174,8 @@ function startFakeOD({ port = 0, onRequest, demo = false } = {}) {
       }
       if (p === "/procedurelogs" && req.method === "POST") {
         const ProcNum = state.nextProc++;
-        procs[ProcNum] = { ProcNum, Priority: 0, ...rec.body };
+        procs[ProcNum] = { ProcNum, Priority: 0, ...tidy(rec.body) };
+        if (state.dropSurface && procs[ProcNum].Surf) procs[ProcNum].Surf = procs[ProcNum].Surf.slice(0, -1);
         return json(201, procs[ProcNum]);
       }
       if (p === "/procedurelogs/GroupNote" && req.method === "POST") return json(201, { ProcNum: 300, procCode: "~GRP~", ...rec.body });

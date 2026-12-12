@@ -474,3 +474,20 @@ test("od_swap_planned_codes: a change Open Dental doesn't apply stops the batch"
   assert.equal(r.results[1].result, "not attempted");
   assert.match(r.stopped, /Stopped early: .*did not apply/);
 });
+
+test("surfaces in any order (dental-office-suite#6): DO saved as OD is applied; a real mismatch names the ProcNum", async (t) => {
+  const { run, od } = await setup(t);
+  const r = await run("od_plan_procedure", { pat_num: 1, proc_code: "D2393", tooth: "3", surfaces: "DO" });
+  assert.equal(r.verified, "Read back from Open Dental after saving.");
+  assert.equal(r.results.procedure.Surf, "OD", "Open Dental's own order");
+  // Open Dental drops a surface: still not applied, and the error gives the procedure that exists.
+  const before = od.requests.filter((x) => x.method === "POST" && x.path.endsWith("/procedurelogs")).length;
+  od.state.dropSurface = true;
+  await assert.rejects(run("od_plan_procedure", { pat_num: 1, proc_code: "D2393", tooth: "14", surfaces: "MOD" }), (e) => {
+    assert.equal(e.code, "not_applied");
+    assert.ok(Number.isInteger(e.procNum) && e.procNum > 0, "the error carries the ProcNum");
+    assert.match(e.message, new RegExp(`Procedure ${e.procNum} exists in Open Dental`));
+    return true;
+  });
+  assert.equal(od.requests.filter((x) => x.method === "POST" && x.path.endsWith("/procedurelogs")).length, before + 1, "written once");
+});

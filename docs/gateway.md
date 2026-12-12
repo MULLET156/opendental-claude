@@ -168,6 +168,7 @@ Status codes: `400` bad input, `401` missing/invalid key, `403` not allowed, `40
 | `operatories` | none |
 | `lab_cases_open` | lab?, days_ahead?, limit? |
 | `lab_turnaround` | from, to |
+| `procedure_buttons` | none: the office's visible procedure buttons (Chart module) in order, each with its codes and auto codes (office settings only; `voice`/`planner` and `notes` keys) |
 | `recall_for_patients` | patients (up to 500 ids), date: each patient's soonest hygiene recall and first scheduled visit after date |
 | `lab_cases_for_sync` | since, keep_days?, limit? (open cases and cases checked in the last keep_days days) |
 | `lab_cases_unreceived_completed` | before?, count_only? (`true`/`false`), limit? |

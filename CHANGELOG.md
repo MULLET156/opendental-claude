@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.41.0 (2026-12-12)
+
+The suite moved to one repo, MULLET156/dental-office-suite (Ryan, 2026-12-12). This repo stays the Connector's, and requests now come from there.
+
+- **Surfaces in any order** (dental-office-suite#6, #12). Open Dental saves surfaces in its own order, so a D2392 sent as "DO" is saved as "OD". The read-back check used to call that "not applied", and a caller could write the procedure again.
+  - It now compares the same letters in any order.
+  - When a check does fail, the error says the procedure exists, and gives its ProcNum (`err.procNum`) so it's fixed, not written twice.
+  - The test fake and the demo Open Dental now save surfaces in Open Dental's order too.
+- **New report `procedure_buttons`** (dental-office-suite#6, #11): the office's visible procedure buttons from the Chart module, in order: `Category`, `Description`, `Codes` and `AutoCodes` (each with its codes). It's for Treatment Planner's packages and code bundles. Office settings only.
+  - It's on the `voice`/`planner` and `notes` keys.
+  - The demo has invented buttons, including one in a hidden category.
+- **New gateway preset `notes` for Smart Notes** (module id `notes` or `smart-notes`): reads the chart, today's schedule, plans and notes, and writes only the visit's group note and added procedure notes. It never plans, charts procedures or signs.
+  - Demo test key `odg_test_notes_key_0008`.
+  - The Windows install lists the preset too.
+
 ## 0.40.3 (2026-12-12)
 
 - **Module id `planner`** (and `treatment-planner`): Voice Charting is now Treatment Planner in the Dental Office Suite (MULLET156/dental-office-suite). It gets the same `voice` preset and its own key when the Dashboard switches it on. `voice` keeps working.

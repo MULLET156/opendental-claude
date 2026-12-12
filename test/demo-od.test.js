@@ -183,6 +183,38 @@ test("insurance_remaining has LastVerified from Open Dental's insverify (#60): r
   assert.ok(v.some((d) => d === null), "never verified (0001-01-01 counts as never)");
 });
 
+test("notes key (Smart Notes): reads the chart and writes notes only; plans, charting and other writes are refused", async (t) => {
+  const { startDemoStack, TEST_KEYS } = require("../opendental-demo/stack");
+  const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
+  t.after(() => s.close());
+  const notes = createGatewayClient({ url: s.url, key: TEST_KEYS.notes });
+  const procs = await notes.request("GET", "/procedurelogs", { params: { PatNum: 1003 } });
+  assert.ok(Array.isArray(procs) && procs.length, "patient 1003 has procedures");
+  assert.ok(procs.every((p) => Number(p.PatNum) === 1003));
+  assert.ok((await notes.runReport("unsigned_notes", { count_only: "true" })).rows.length === 1);
+  const done = procs.find((p) => p.ProcStatus === "C") || procs[0];
+  const pn = await notes.request("POST", "/procnotes", { body: { PatNum: Number(done.PatNum), ProcNum: Number(done.ProcNum), Note: "Demo note", doAppendNote: "true" } });
+  assert.ok(pn);
+  for (const [m, path, body] of [
+    ["POST", "/procedurelogs", { PatNum: 1003, ProcStatus: "TP", procCode: "D2740", ToothNum: "30" }],
+    ["PUT", `/procedurelogs/${done.ProcNum}`, { ProcStatus: "C" }],
+    ["DELETE", `/procedurelogs/${done.ProcNum}`],
+    ["POST", "/treatplans", { PatNum: 1003 }],
+    ["POST", "/appointments", { PatNum: 1003 }],
+  ]) {
+    await assert.rejects(notes.request(m, path, body ? { body } : {}), (e) => e.status === 403, `${m} ${path}`);
+  }
+  await assert.rejects(notes.runReport("production_by_provider", { from: "2026-11-01", to: "2026-11-30" }), (e) => e.status === 403);
+  // dental-office-suite#6: the office's procedure buttons, for Treatment Planner and Smart Notes.
+  const btn = (await notes.runReport("procedure_buttons", {})).rows;
+  assert.deepEqual(btn.map((b) => b.Description), ["+ Crown + buildup", "Composite", "+ Implant"], "visible categories only, in order");
+  assert.deepEqual(btn[0], { Category: "Restorative", Description: "+ Crown + buildup", Codes: ["D2740", "D2950"], AutoCodes: [] });
+  assert.deepEqual(btn[1].AutoCodes, [{ Description: "Composite", Codes: ["D2391", "D2392"] }]);
+  assert.deepEqual(btn[1].Codes, []);
+  const voice = createGatewayClient({ url: s.url, key: TEST_KEYS.voice });
+  assert.equal((await voice.runReport("procedure_buttons", {})).rows.length, 3, "Treatment Planner's key too");
+});
+
 test("insurance key (#54): reads and the listed insurance writes work on the demo; deletes, claims and payments are refused", async (t) => {
   const { startDemoStack, TEST_KEYS } = require("../opendental-demo/stack");
   const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });

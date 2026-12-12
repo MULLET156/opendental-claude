@@ -397,15 +397,17 @@ test("fake office: fake people only, a schedule today, deterministic", () => {
   assert.ok(sunday.appointment.some((x) => x.AptDateTime.startsWith("2026-11-15")), "today always has a schedule, even on a weekend");
 });
 
-test("presets: only Voice (the chart), the Lab Tracker (lab cases), Insurance (insurance records) and the Finder (call notes) write; every preset report exists", () => {
+test("presets: only Voice (the chart), Smart Notes (notes), the Lab Tracker (lab cases), Insurance (insurance records) and the Finder (call notes) write; every preset report exists", () => {
   for (const [name, p] of Object.entries(PRESETS)) {
     for (const r of p.reports) if (r !== "*") assert.ok(REPORTS[r], `${name}: ${r}`);
     const writes = p.allow.some((rule) => rule.methods.some((m) => m !== "GET"));
-    assert.equal(writes, ["voice", "dev", "lab", "insurance", "finder"].includes(name), name);
+    assert.equal(writes, ["voice", "notes", "dev", "lab", "insurance", "finder"].includes(name), name);
   }
   const writesOf = (n) => [...new Set(PRESETS[n].allow.filter((r) => r.methods.some((m) => m !== "GET")).flatMap((r) => r.methods.filter((m) => m !== "GET").flatMap((m) => r.paths.map((p) => `${m} ${p}`))))].sort();
   assert.deepEqual(writesOf("lab"), ["POST /labcases", "PUT /labcases/*"]);
   assert.deepEqual(writesOf("finder"), ["POST /commlogs"]); // call notes only (#65)
+  assert.deepEqual(writesOf("notes"), ["POST /procedurelogs/GroupNote", "POST /procnotes"]); // notes only (Smart Notes)
+  assert.ok(writesOf("notes").every((w) => writesOf("dev").includes(w)), "the demo's dev key has them");
   // Insurance: exactly the writes of issue #54; never DELETE, no claims, payments or ledger.
   assert.deepEqual(writesOf("insurance"), [...new Set(require("../gateway/presets").INSURANCE_WRITES.flatMap((r) => r.methods.flatMap((m) => r.paths.map((p) => `${m} ${p}`))))].sort());
   const { INSURANCE_WRITES } = require("../gateway/presets");

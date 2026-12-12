@@ -841,6 +841,30 @@ const FAKES = {
     });
   },
 
+  // Raw rows like the real SQL; the report's post groups them into buttons.
+  procedure_buttons(o) {
+    const cats = new Map((o.definition || []).filter((d) => d.Category === 26 && !d.IsHidden).map((d) => [d.DefNum, d]));
+    const code = (n) => (o.procedurecode.find((c) => c.CodeNum === n) || {}).ProcCode || null;
+    const rows = [];
+    const buttons = (o.procbutton || []).filter((b) => cats.has(b.Category)).sort((a, b) => cats.get(a.Category).ItemOrder - cats.get(b.Category).ItemOrder || a.ItemOrder - b.ItemOrder || a.ProcButtonNum - b.ProcButtonNum);
+    for (const b of buttons) {
+      const base = { Category: cats.get(b.Category).ItemName, ProcButtonNum: b.ProcButtonNum, Description: b.Description };
+      const items = (o.procbuttonitem || []).filter((i) => i.ProcButtonNum === b.ProcButtonNum).sort((x, y) => x.ItemOrder - y.ItemOrder);
+      if (!items.length) rows.push(base);
+      for (const i of items) {
+        const ac = i.AutoCodeNum > 0 ? (o.autocode || []).find((a) => a.AutoCodeNum === i.AutoCodeNum && !a.IsHidden) : null;
+        if (!ac) {
+          rows.push({ ...base, ProcCode: i.CodeNum > 0 ? code(i.CodeNum) : null });
+          continue;
+        }
+        for (const a of (o.autocodeitem || []).filter((x) => x.AutoCodeNum === ac.AutoCodeNum).sort((x, y) => x.AutoCodeItemNum - y.AutoCodeItemNum)) {
+          rows.push({ ...base, ProcCode: i.CodeNum > 0 ? code(i.CodeNum) : null, AutoCodeNum: ac.AutoCodeNum, AutoCode: ac.Description, AutoProcCode: code(a.CodeNum) });
+        }
+      }
+    }
+    return rows;
+  },
+
   tooth_numbering() {
     return [{ Value: 0 }];
   },

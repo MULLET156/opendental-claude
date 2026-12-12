@@ -1,4 +1,7 @@
 "use strict";
+
+// Open Dental saves surfaces in its own order: "DO" becomes "OD" (dental-office-suite#6).
+const surfOrder = (v) => [...String(v || "").toUpperCase()].sort((x, y) => "MOIDBFVL".indexOf(x) - "MOIDBFVL".indexOf(y)).join("");
 /**
  * Open Dental API routes over the fake office, for test/fake-od.js's onRequest
  * hook. Reads come from the office tables; writes (plan a procedure, change its
@@ -346,7 +349,7 @@ function createFakeApi(office) {
         UnitQty: 1,
         BaseUnits: 0,
         ToothNum: b.ToothNum || "",
-        Surf: b.Surf || "",
+        Surf: surfOrder(b.Surf),
         ProvNum: Number(b.ProvNum) || 1,
         Priority: Number(b.Priority) || 0,
         ClinicNum: 0,
@@ -378,7 +381,7 @@ function createFakeApi(office) {
           pl.CodeNum = c.CodeNum;
           pl.ProcFee = c.Fee;
         }
-        for (const k of ["ProcDate", "ToothNum", "Surf"]) if (b[k] !== undefined) pl[k] = b[k];
+        for (const k of ["ProcDate", "ToothNum", "Surf"]) if (b[k] !== undefined) pl[k] = k === "Surf" ? surfOrder(b[k]) : b[k];
         for (const k of ["Priority", "ProvNum", "AptNum"]) if (b[k] !== undefined) pl[k] = Number(b[k]) || 0;
         return ok(procOut(pl));
       }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.40.3 (2026-12-12)
+
+- **Module id `planner`** (and `treatment-planner`): Voice Charting is now Treatment Planner in the Dental Office Suite (MULLET156/dental-office-suite). It gets the same `voice` preset and its own key when the Dashboard switches it on. `voice` keeps working.
+
 ## 0.40.2 (2026-12-12)
 
 For Practice Numbers' "Practice health" scorecard (#111), totals only:

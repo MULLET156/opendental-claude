@@ -31,7 +31,7 @@ const PRESETS = {
     reports: ["unscheduled_treatment", "unscheduled_by_patient", "unscheduled_totals", "finder_counts", "no_future_appointment", "finder_patients", "insurance_remaining", "xray_history", "recall_overdue", "patient_treatment_plan", "patient_recall"],
   },
   voice: {
-    description: "Voice Charting: read the chart, procedure default notes, Auto Notes and the tooth-numbering setting; plan procedures, set priorities and status, add notes and group notes, write the Treatment Notes box (never signs).",
+    description: "Treatment Planner (was Voice Charting): read the chart, procedure default notes, Auto Notes and the tooth-numbering setting; plan procedures, set priorities and status, add notes and group notes, write the Treatment Notes box (never signs).",
     allow: [
       {
         methods: ["GET"],

@@ -20,12 +20,12 @@
 
 ## Branches, pull requests and merging
 
-**Merge as you go** (Ryan, 2026-11-16; see TDC-Office-Plan's CLAUDE.md): work on a short branch, open a pull request, and **merge it yourself** as soon as CI is green (Windows and Linux) and your own checks pass. Don't wait for Ryan. Merge small and often. Never push straight to `main`. Still:
+**Merge as you go** (Ryan, 2026-11-16; see dental-office-suite's CLAUDE.md): work on a short branch, open a pull request, and **merge it yourself** as soon as CI is green (Windows and Linux) and your own checks pass. Don't wait for Ryan. Merge small and often. Never push straight to `main`. Still:
 
 - Changes that **write to Open Dental** are tested live on the test patient **PatNum 8133** (Ryan A. Millet), or on a test medication/record, and the test is reported to Ryan.
   - **Small connector tool changes** (a new or changed tool, a few records at a time): **merge and release first, then live-test** right after the connector updates itself. Ryan doesn't install builds by hand (Ryan, 2026-12-02). If the live test fails, fix it in the next release straight away.
   - **Bigger write changes** (gateway write paths, the lab sync write-back, anything that writes in bulk or changes many patients): live-test before merging, or Ryan does that test first.
-- A change to TDC-Office-Plan's CONTRACT.md needs Ryan's OK first (open a `Contract change: ...` issue).
+- The suite is one repo, `MULLET156/dental-office-suite` (Ryan, 2026-12-12); this repo stays outside it. Requests for this repo come as issues there titled `connector: ...` (or here). The plan is its `plan/` folder: a change to `plan/CONTRACT.md` needs Ryan's OK first (a `Contract change: ...` issue there), and this repo's row in `plan/STATUS.md` is updated by a PR there.
 
 ## Check and release
 

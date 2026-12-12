@@ -300,7 +300,7 @@ The Open Dental gateway is published as a **Docker image**: **`ghcr.io/mullet156
 - a NAS (TrueNAS SCALE, Synology, Unraid and others);
 - Docker Desktop on Windows or Mac, for trying it out.
 
-> **For a practice, use the one-file install.** `tdc-office.yaml` in [TDC-Office-Installer](https://github.com/MULLET156/TDC-Office-Installer) runs the gateway, the Dental Dashboard and every module together, with an on/off switch for each module in the Dashboard. The steps below run the Open Dental gateway on its own, in the same folders, so it can join the one-file install later without moving anything.
+> **For a practice, use the one-file install.** `tdc-office.yaml` in [installer/ in dental-office-suite](https://github.com/MULLET156/dental-office-suite/tree/main/installer) runs the gateway, the Dental Dashboard and every module together, with an on/off switch for each module in the Dashboard. The steps below run the Open Dental gateway on its own, in the same folders, so it can join the one-file install later without moving anything.
 
 ### What it needs
 

@@ -1,6 +1,6 @@
 # Gateway on TrueNAS SCALE (the office server)
 
-> **Installing the whole suite?** Use the one-file install in [TDC-Office-Installer](https://github.com/MULLET156/TDC-Office-Installer) (`INSTALL.md`): it sets up the gateway, the Dental Dashboard and every module with the same folders as below. This page is for the gateway on its own, and it works on any Docker host ([below](#on-another-docker-host)), not only TrueNAS.
+> **Installing the whole suite?** Use the one-file install in [installer/ in dental-office-suite](https://github.com/MULLET156/dental-office-suite/tree/main/installer) (`INSTALL.md`): it sets up the gateway, the Dental Dashboard and every module with the same folders as below. This page is for the gateway on its own, and it works on any Docker host ([below](#on-another-docker-host)), not only TrueNAS.
 
 The TDC Office apps run **inside the office**, on the TrueNAS box (Ryan, 2026-11-27): the Dental Dashboard, the modules (Daysheet, Treatment Finder, Voice Charting, Practice Numbers) and this gateway, which is their only way to Open Dental. It updates itself from GitHub releases.
 
@@ -145,7 +145,7 @@ To replace a key later (for example if one leaks), run the command in step 2 aga
 
 ## Using it from outside the office
 
-TDC uses **Tailscale** (Ryan, 2026-12-08; TDC-Office-Plan CONTRACT §1). The setup steps are in TDC-Office-Installer; this is what matters for the gateway:
+TDC uses **Tailscale** (Ryan, 2026-12-08; `plan/CONTRACT.md` §1 in dental-office-suite). The setup steps are in the suite's `installer/`; this is what matters for the gateway:
 
 - **Tailscale is end-to-end encrypted;** Tailscale can't read the traffic. It replaced the planned Cloudflare Tunnel, because Cloudflare signs a BAA only on Enterprise plans and a Tunnel decrypts traffic on its servers.
 - **It runs as its own TrueNAS app** (`tailscale`, host network) with **no subnet route** (Ryan, 2026-12-11). Home networks often use the same `192.168.1.x` range as the office, so the server is reached on its own Tailscale address (`100.x`) instead.
@@ -155,7 +155,7 @@ TDC uses **Tailscale** (Ryan, 2026-12-08; TDC-Office-Plan CONTRACT §1). The set
 
 ## Settings from the Dental Dashboard
 
-In the one-file install (`tdc-office.yaml` from TDC-Office-Installer), nobody edits `.env`: every key is entered in the Dashboard (TDC-Office-Plan CONTRACT §8 and §10). The gateway's side, from 0.18.0:
+In the one-file install (`tdc-office.yaml` from the suite's `installer/`), nobody edits `.env`: every key is entered in the Dashboard (`plan/CONTRACT.md` §8 and §10). The gateway's side, from 0.18.0:
 
 - **Open Dental keys:** the Dashboard's **Settings → Connections** writes them to `/module-settings/gateway/inbox/opendental.env`. Within a few seconds the gateway moves them into its own `/config/.env`, which the Dashboard can't read, deletes the file and restarts with them. The Dashboard keeps no copy. The same file can also carry the Open Dental address (`OD_BASE_URL`).
 - **Before the keys are entered** the gateway still runs: `/health` answers, and every Open Dental call says "Open Dental keys aren't set yet" (503).

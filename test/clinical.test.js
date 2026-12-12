@@ -26,6 +26,7 @@ test("clinical tools: names and change markings", async (t) => {
     "od_chart_procedure",
     "od_create_treatment_plan",
     "od_plan_procedure",
+    "od_recode_procedures",
     "od_remove_planned_procedure",
     "od_replace_treatment_note",
     "od_set_procedure_status",
@@ -75,6 +76,7 @@ test("every chart change is refused while chart changes are off", async (t) => {
     ["od_replace_treatment_note", { pat_num: 1, current_text: "", new_text: "x" }],
     ["od_set_treatment_plan_priorities", { pat_num: 1, treat_plan_num: 9, items: [{ proc_nums: [103], priority: "1" }] }],
     ["od_swap_planned_codes", { from_code: "D2740", to_code: "D2393", proc_nums: [103], preview: false }],
+    ["od_recode_procedures", { from_code: "D2740", to_code: "D2393", proc_nums: [103], preview: false }],
   ];
   for (const [name, args] of calls) await assert.rejects(run(name, args), /Chart changes are turned off/, name);
   assert.equal(writes().length, 0);
@@ -405,31 +407,55 @@ test("od_swap_planned_codes: preview, swap in place, skips and checks", async (t
   await assert.rejects(run("od_swap_planned_codes", { from_code: "D9981", to_code: "N2740", proc_nums: [] }), /1-50/);
 });
 
-test("od_swap_planned_codes: whole-mouth and no-area codes swap; a chosen fee is set", async (t) => {
+test("od_swap_planned_codes: a chosen fee is set; fee-only edits; areas must match", async (t) => {
   const { run, od, writes } = await setup(t);
-  od.state.procs[130] = { ProcNum: 130, PatNum: 1, ProcStatus: "TP", procCode: "D9998", AptNum: 56, ProcFee: 0 };
   od.state.procs[131] = { ProcNum: 131, PatNum: 1, ProcStatus: "TP", procCode: "D9998", ProcFee: 150 };
-  const kept = await run("od_swap_planned_codes", { from_code: "D9998", to_code: "N9998", proc_nums: [130], preview: false });
-  assert.deepEqual(kept.summary, { changed: 1 });
-  assert.equal(od.state.procs[130].procCode, "N9998");
-  assert.equal(od.state.procs[130].AptNum, 56);
-  // Back the other way works too (Mouth -> None).
-  od.state.procs[130].procCode = "N9998";
-  const back = await run("od_swap_planned_codes", { from_code: "N9998", to_code: "D9998", proc_nums: [130] });
-  assert.deepEqual(back.summary, { "would change": 1 });
   // A chosen fee is written and read back; preview shows it without writing.
   const n = writes().length;
-  const pv = await run("od_swap_planned_codes", { from_code: "D9998", to_code: "N9998", proc_nums: [131], fee: 95 });
+  const pv = await run("od_swap_planned_codes", { from_code: "D9998", to_code: "D0120", proc_nums: [131], fee: 95 });
   assert.equal(pv.results[0].FeeAfter, "95.00");
   assert.equal(writes().length, n);
-  const set = await run("od_swap_planned_codes", { from_code: "D9998", to_code: "N9998", proc_nums: [131], fee: 95, preview: false });
+  const set = await run("od_swap_planned_codes", { from_code: "D9998", to_code: "D0120", proc_nums: [131], fee: 95, preview: false });
   assert.deepEqual(set.summary, { changed: 1 });
   assert.equal(od.state.procs[131].ProcFee, 95);
-  assert.deepEqual(writes().at(-1).body, { procCode: "N9998", ProcFee: 95 });
+  assert.deepEqual(writes().at(-1).body, { procCode: "D0120", ProcFee: 95 });
   assert.match(set.fee_note, /\$95\.00/);
-  await assert.rejects(run("od_swap_planned_codes", { from_code: "D9998", to_code: "N9998", proc_nums: [131], fee: -1 }), /fee must be/);
-  // Tooth codes still don't swap with whole-mouth codes.
-  await assert.rejects(run("od_swap_planned_codes", { from_code: "D9998", to_code: "N2740", proc_nums: [131] }), /same treatment area/);
+  // Same code + fee changes only the fee.
+  const feeOnly = await run("od_swap_planned_codes", { from_code: "D0120", to_code: "D0120", proc_nums: [131], fee: 0, preview: false });
+  assert.deepEqual(feeOnly.summary, { changed: 1 });
+  assert.deepEqual(writes().at(-1).body, { ProcFee: 0 });
+  assert.equal(od.state.procs[131].ProcFee, 0);
+  await assert.rejects(run("od_swap_planned_codes", { from_code: "D0120", to_code: "D0120", proc_nums: [131] }), /pass fee/);
+  await assert.rejects(run("od_swap_planned_codes", { from_code: "D0120", to_code: "D9998", proc_nums: [131], fee: -1 }), /fee must be/);
+  // Whole-mouth and no-area codes are different areas (Open Dental refuses that change).
+  await assert.rejects(run("od_swap_planned_codes", { from_code: "D0120", to_code: "N9998", proc_nums: [131] }), /same treatment area/);
+});
+
+test("od_recode_procedures: changes completed and existing history in place, keeps everything else", async (t) => {
+  const { run, od, writes } = await setup(t);
+  od.state.procs[140] = { ProcNum: 140, PatNum: 1, ProcStatus: "C", procCode: "D2990", ToothNum: "30", ProcDate: "2019-05-02", ProcFee: 0, ProvNum: 1 };
+  od.state.procs[141] = { ProcNum: 141, PatNum: 2, ProcStatus: "EC", procCode: "D2990", ToothNum: "3", ProcDate: "2016-01-04", ProcFee: 199 };
+  od.state.procs[142] = { ProcNum: 142, PatNum: 1, ProcStatus: "D", procCode: "D2990", ToothNum: "4" };
+  od.state.procs[143] = { ProcNum: 143, PatNum: 1, ProcStatus: "C", procCode: "D2740", ToothNum: "30" };
+  const pv = await run("od_recode_procedures", { from_code: "D2990", to_code: "N2740", proc_nums: [140, 141, 142, 143] });
+  assert.deepEqual(pv.summary, { "would change": 2, skipped: 2 });
+  assert.match(pv.results.find((r) => r.ProcNum === 142).reason, /can't be changed here/);
+  assert.equal(writes().length, 0);
+  const done = await run("od_recode_procedures", { from_code: "D2990", to_code: "N2740", proc_nums: [140, 141], preview: false });
+  assert.deepEqual(done.summary, { changed: 2 });
+  assert.deepEqual(writes().map((w) => w.body), [{ procCode: "N2740" }, { procCode: "N2740" }]);
+  assert.equal(od.state.procs[140].procCode, "N2740");
+  assert.equal(od.state.procs[140].ProcStatus, "C");
+  assert.equal(od.state.procs[140].ProcDate, "2019-05-02");
+  assert.equal(od.state.procs[141].ProcFee, 199);
+  assert.match(done.fee_note, /keeps the fee/);
+  // Fees can't be set on history.
+  await assert.rejects(run("od_recode_procedures", { from_code: "D2990", to_code: "N2740", proc_nums: [140], fee: 0 }), /keep their fee/);
+  // A completed procedure whose date or fee Open Dental changes is reported as not applied.
+  od.state.procs[144] = { ProcNum: 144, PatNum: 1, ProcStatus: "C", procCode: "D2990", ToothNum: "5", ProcDate: "2018-02-02", ProcFee: 0 };
+  od.state.ignoreProcPut = true;
+  const bad = await run("od_recode_procedures", { from_code: "D2990", to_code: "N2740", proc_nums: [144], preview: false });
+  assert.equal(bad.results[0].result, "failed");
 });
 
 test("od_swap_planned_codes: a change Open Dental doesn't apply stops the batch", async (t) => {

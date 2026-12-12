@@ -404,7 +404,7 @@ test("od_swap_planned_codes: preview, swap in place, skips and checks", async (t
   await assert.rejects(run("od_swap_planned_codes", { from_code: "D2740", to_code: "D0120", proc_nums: [103] }), /same treatment area/);
   await assert.rejects(run("od_swap_planned_codes", { from_code: "D9981", to_code: "N9999", proc_nums: [120] }), /no procedure code N9999/);
   await assert.rejects(run("od_swap_planned_codes", { from_code: "N2740", to_code: "N2740", proc_nums: [120] }), /same/);
-  await assert.rejects(run("od_swap_planned_codes", { from_code: "D9981", to_code: "N2740", proc_nums: [] }), /1-50/);
+  await assert.rejects(run("od_swap_planned_codes", { from_code: "D9981", to_code: "N2740", proc_nums: [] }), /1-200/);
 });
 
 test("od_swap_planned_codes: a chosen fee is set; fee-only edits; areas must match", async (t) => {
@@ -449,6 +449,12 @@ test("od_recode_procedures: changes completed and existing history in place, kee
   assert.equal(od.state.procs[140].ProcDate, "2019-05-02");
   assert.equal(od.state.procs[141].ProcFee, 199);
   assert.match(done.fee_note, /keeps the fee/);
+  // Big batches list only what needs attention, but count everything.
+  for (let n = 200; n < 260; n++) od.state.procs[n] = { ProcNum: n, PatNum: 1, ProcStatus: "C", procCode: "D2990", ToothNum: "8", ProcFee: 0 };
+  const many = await run("od_recode_procedures", { from_code: "D2990", to_code: "N2740", proc_nums: [...Array(60).keys()].map((i) => 200 + i).concat([142]) });
+  assert.deepEqual(many.summary, { "would change": 60, skipped: 1 });
+  assert.equal(many.results.length, 4);
+  assert.match(many.listed, /all 61/);
   // Fees can't be set on history.
   await assert.rejects(run("od_recode_procedures", { from_code: "D2990", to_code: "N2740", proc_nums: [140], fee: 0 }), /keep their fee/);
   // A completed procedure whose date or fee Open Dental changes is reported as not applied.

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.40.0 (2026-12-11)
+
+- **New tool `od_recode_procedures`** for correcting codes in chart history, e.g. years of crown seats charted with D2990 (now the ADA's resin infiltration code) changed to the office seat code N2740.
+  - Works on treatment-planned, completed and existing (EC/EO) procedures; never on deleted, referred or condition records.
+  - Only the code changes. Patient, status, date, tooth, surfaces, provider, appointment and fee are read back after every write; fees can't be set here.
+  - Preview by default, up to 50 per call.
+- **`od_swap_planned_codes`:**
+  - Reloads the code list on every call, so a treatment area changed in Open Dental is seen at once.
+  - The 0.39.2 change that treated whole-mouth and no-area codes as the same is taken back: Open Dental refuses that change, so the tool now says so up front.
+  - Same code with a `fee` changes only the fee of planned procedures.
+
 ## 0.39.2 (2026-12-11)
 
 - **`od_swap_planned_codes` handles the rest of the code cleanup.**

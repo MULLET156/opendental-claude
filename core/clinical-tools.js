@@ -27,7 +27,7 @@ const str = (description) => ({ type: "string", description });
 const int = (description) => ({ type: "integer", description });
 const bool = (description) => ({ type: "boolean", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
-const intList = (description) => ({ type: "array", items: { type: "integer" }, minItems: 1, maxItems: 50, description });
+const intList = (description, max = 50) => ({ type: "array", items: { type: "integer" }, minItems: 1, maxItems: max, description });
 
 function out(data, extra = {}) {
   const payload = { results: redact(data) };
@@ -315,8 +315,8 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
     }
     const feeOnly = norm(from) === norm(to);
     if (feeOnly && fee === undefined) throw new ODError("from_code and to_code are the same; pass fee to change only the fee.", { code: "bad_input" });
-    if (!Array.isArray(a.proc_nums) || !a.proc_nums.length || a.proc_nums.length > 50) {
-      throw new ODError("proc_nums must list 1-50 procedures.", { code: "bad_input" });
+    if (!Array.isArray(a.proc_nums) || !a.proc_nums.length || a.proc_nums.length > 200) {
+      throw new ODError("proc_nums must list 1-200 procedures.", { code: "bad_input" });
     }
     codeCache = null; // code settings (e.g. treatment area) can change in Open Dental while the connector runs
     const codes = await allCodes();
@@ -387,7 +387,11 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
         : withFee
           ? { fee_note: `${withFee} of these have a fee; Open Dental keeps the fee when the code changes.` }
           : {};
-    return out(results, { preview, from_code: from, to_code: to, summary: tally, ...feeNote, ...(stopped ? { stopped: `Stopped early: ${stopped}` } : {}) });
+    // Big batches: list only the procedures that weren't changed as asked (plus a few examples), so the answer stays short.
+    const big = results.length > 50;
+    const shown = big ? [...results.filter((r) => !/^(would change|changed)/.test(r.result)), ...results.filter((r) => /^(would change|changed)/.test(r.result)).slice(0, 3)] : results;
+    const more = big ? { listed: `Only the ${shown.length} procedures that need attention or serve as examples are listed; the summary counts all ${results.length}.` } : {};
+    return out(shown, { preview, from_code: from, to_code: to, summary: tally, ...more, ...feeNote, ...(stopped ? { stopped: `Stopped early: ${stopped}` } : {}) });
   }
 
   return [
@@ -778,12 +782,12 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
       name: "od_swap_planned_codes",
       annotations: WRITE,
       description:
-        "CHART CHANGE. Cleanup: change the code of treatment-planned (TP) procedures from one code to another in place, e.g. a retired D9981 seat placeholder to N2740. Everything else stays: patient, tooth, surfaces, range, date, priority, provider, treatment plans and appointment. Both codes must have the same treatment area (Open Dental refuses otherwise). Up to 50 per call. Each procedure is checked first and skipped (with the reason) if it isn't treatment-planned or doesn't have from_code. Every write is read back. Never deletes and never touches completed work. With preview=true (the default) nothing is written: show the user the preview, then call again with preview=false after a clear yes. Open Dental keeps each procedure's fee when its code changes; results show FeeBefore/FeeAfter. To set a new fee on every changed procedure, pass fee (only after the user chose it); to change only the fee, pass the same code as from_code and to_code with a fee. Find candidates with od_run_report 'planned_procs_with_codes'.",
+        "CHART CHANGE. Cleanup: change the code of treatment-planned (TP) procedures from one code to another in place, e.g. a retired D9981 seat placeholder to N2740. Everything else stays: patient, tooth, surfaces, range, date, priority, provider, treatment plans and appointment. Both codes must have the same treatment area (Open Dental refuses otherwise). Up to 200 per call (over 50, only the procedures that need attention are listed). Each procedure is checked first and skipped (with the reason) if it isn't treatment-planned or doesn't have from_code. Every write is read back. Never deletes and never touches completed work. With preview=true (the default) nothing is written: show the user the preview, then call again with preview=false after a clear yes. Open Dental keeps each procedure's fee when its code changes; results show FeeBefore/FeeAfter. To set a new fee on every changed procedure, pass fee (only after the user chose it); to change only the fee, pass the same code as from_code and to_code with a fee. Find candidates with od_run_report 'planned_procs_with_codes'.",
       inputSchema: obj(
         {
           from_code: str("The code the procedures have now, e.g. D9981."),
           to_code: str("The code to change them to, e.g. N2740 (or the same code, to change only the fee)."),
-          proc_nums: intList("ProcNums of treatment-planned procedures that have from_code."),
+          proc_nums: intList("ProcNums of treatment-planned procedures that have from_code.", 200),
           preview: bool("Default true: only check and report what would change."),
           fee: { type: "number", description: "Optional: set this fee (dollars) on every changed procedure instead of keeping its old fee. Only when the user chose it." },
         },
@@ -795,12 +799,12 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
       name: "od_recode_procedures",
       annotations: WRITE,
       description:
-        "CHART CHANGE. History correction: fix the code on past procedure records in place, e.g. years of completed crown seats charted with a placeholder code (D2990) that later became a real ADA code: change them to the office's seat code (N2740) so old charts read correctly. Works on treatment-planned, completed and existing (EC/EO) procedures; never on deleted, referred or condition records. Only the code changes: patient, status, date, tooth, surfaces, provider, appointment and fee all stay and are read back after every write. Procedures already sent on insurance claims are changed too (the sent claim keeps what was sent), so only include them when the user has chosen to. Both codes must have the same treatment area. Up to 50 per call; preview=true (the default) writes nothing. Show the user the preview and get a clear yes for the whole job before preview=false. This is a bulk change to chart history: test it on the test patient first.",
+        "CHART CHANGE. History correction: fix the code on past procedure records in place, e.g. years of completed crown seats charted with a placeholder code (D2990) that later became a real ADA code: change them to the office's seat code (N2740) so old charts read correctly. Works on treatment-planned, completed and existing (EC/EO) procedures; never on deleted, referred or condition records. Only the code changes: patient, status, date, tooth, surfaces, provider, appointment and fee all stay and are read back after every write. Procedures already sent on insurance claims are changed too (the sent claim keeps what was sent), so only include them when the user has chosen to. Both codes must have the same treatment area. Up to 200 per call (over 50, only the procedures that need attention are listed); preview=true (the default) writes nothing. Show the user the preview and get a clear yes for the whole job before preview=false. This is a bulk change to chart history: test it on the test patient first.",
       inputSchema: obj(
         {
           from_code: str("The code the procedures have now, e.g. D2990."),
           to_code: str("The code to change them to, e.g. N2740."),
-          proc_nums: intList("ProcNums of procedures that have from_code."),
+          proc_nums: intList("ProcNums of procedures that have from_code.", 200),
           preview: bool("Default true: only check and report what would change."),
         },
         ["from_code", "to_code", "proc_nums"]

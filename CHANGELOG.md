@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.40.1 (2026-12-11)
+
+- `od_recode_procedures` and `od_swap_planned_codes` take up to 200 procedures per call. Over 50, the answer lists only the procedures that weren't changed as asked (plus three examples) and counts the rest, so a job of thousands of records fits in a few dozen calls.
+
 ## 0.40.0 (2026-12-11)
 
 - **New tool `od_recode_procedures`** for correcting codes in chart history, e.g. years of crown seats charted with D2990 (now the ADA's resin infiltration code) changed to the office seat code N2740.

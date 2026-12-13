@@ -1269,6 +1269,7 @@ Object.assign(FAKES, {
           SeatAppt: a ? a.AptDateTime : null,
           SeatStatus: a ? aptStatus(a) : null,
           Cancelled: /^CANCELLED/.test(String(lc.Instructions || "").trimStart()) ? 1 : 0,
+          Instructions: String(lc.Instructions || "").slice(0, 2000),
         };
       });
   },

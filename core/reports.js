@@ -799,13 +799,14 @@ ORDER BY a.AptDateTime, lc.LabCaseNum LIMIT ${Math.min(Math.max(Number(p.limit),
   lab_cases_for_sync: {
     category: "lab",
     description:
-      "Lab cases for the lab-tracker sync and the Lab module's board: created on or after 'since', still open or checked within the last keep_days days. Cancelled = 1 when the instructions start with CANCELLED. Returns the patient's first initial, last name and PatNum (the PatNum goes to the tracker only when sendPatNum is on), never DOB or chart number.",
+      "Lab cases for the lab-tracker sync and the Lab module's board: created on or after 'since', still open or checked within the last keep_days days. Cancelled = 1 when the instructions start with CANCELLED. Instructions: the case's instructions text (first 2,000 characters). Returns the patient's first initial, last name and PatNum (the PatNum goes to the tracker only when sendPatNum is on), never DOB or chart number.",
     params: { since: { type: "date", required: true }, keep_days: { type: "int", default: 30 }, limit: { type: "int", default: 2000 } },
     sql: (p) => `SELECT lc.LabCaseNum, lc.PatNum, LEFT(TRIM(p.FName), 1) AS FirstInitial, TRIM(p.LName) AS LastName,
   lc.LaboratoryNum, l.Description AS Lab, pr.Abbr AS Provider,
   lc.DateTimeCreated, lc.DateTimeSent, lc.DateTimeDue, lc.DateTimeRecd, lc.DateTimeChecked,
   lc.AptNum, a.AptDateTime AS SeatAppt, a.AptStatus AS SeatStatus,
-  (LEFT(LTRIM(lc.Instructions), 9) = 'CANCELLED') AS Cancelled
+  (LEFT(LTRIM(lc.Instructions), 9) = 'CANCELLED') AS Cancelled,
+  LEFT(lc.Instructions, 2000) AS Instructions
 FROM labcase lc
 JOIN patient p ON p.PatNum = lc.PatNum
 LEFT JOIN laboratory l ON l.LaboratoryNum = lc.LaboratoryNum
@@ -815,8 +816,10 @@ WHERE lc.DateTimeCreated >= ${p.since}
   AND (lc.DateTimeChecked < '1880-01-01' OR lc.DateTimeChecked >= DATE_SUB(CURDATE(), INTERVAL ${Math.min(Math.max(Number(p.keep_days), 0), 365)} DAY))
 ORDER BY lc.DateTimeCreated, lc.LabCaseNum LIMIT ${Math.min(Math.max(Number(p.limit), 1), 5000)}`,
     // #105: Cancelled is 1 when the instructions start with "CANCELLED" (how the Lab module and
-    // staff cancel a case; Open Dental never deletes one). No instructions text in the report.
-    post: (rows) => rows.map((r) => ({ ...r, Cancelled: Number(r.Cancelled) === 1 ? 1 : 0 })),
+    // staff cancel a case; Open Dental never deletes one).
+    // #119: Instructions (first 2,000 characters): staff type the case type there ("crown #3 A2
+    // emax") and the Lab module sorts cases by it. The Hostinger sync never sends it.
+    post: (rows) => rows.map((r) => ({ ...r, Cancelled: Number(r.Cancelled) === 1 ? 1 : 0, Instructions: r.Instructions == null ? "" : String(r.Instructions) })),
   },
 
   // #100: the gateway's lab_sync_keys action pages through these to match the old lab sync's

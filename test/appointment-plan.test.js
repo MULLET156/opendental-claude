@@ -145,7 +145,12 @@ test("gateway lab_sync_keys action (#100): the lab key turns the tracker's case 
   assert.equal(row(open[0].LabCaseNum).Cancelled, 1);
   assert.equal(row(open[1].LabCaseNum).Cancelled, 0);
   assert.ok(board.every((r) => r.Cancelled === 0 || r.Cancelled === 1));
-  assert.ok(!JSON.stringify(board).includes("patient moved") && !("Instructions" in board[0]), "no instructions text");
+  // #119: the instructions text, for the Lab module's sorting (first 2,000 characters).
+  assert.equal(row(open[0].LabCaseNum).Instructions, "  CANCELLED - patient moved (2026-12-07, RM)");
+  assert.equal(row(open[1].LabCaseNum).Instructions, "Shade A2, note: not CANCELLED");
+  open[1].Instructions = "x".repeat(2500);
+  const long = (await lab.runReport("lab_cases_for_sync", { since: "2000-01-01" })).rows.find((r) => r.LabCaseNum === open[1].LabCaseNum);
+  assert.equal(long.Instructions.length, 2000);
 });
 
 test("gateway lab_ready_note action (#100): the line goes on the case's seat appointment once, read back; wrong patient, appointment or unchecked case refused", async (t) => {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.42.1 (2026-12-13)
+
+- **New modules get their gateway key with the nightly code update** (#124). The runner used to hand out module keys with the module-id → preset list from its container image, which doesn't update itself. At TDC, Treatment Planner and Smart Notes waited for their keys ("no gateway preset for planner, notes; skipped") until the image was pulled.
+  - It now uses that list from the version it runs, the self-updated one, and falls back to the image's own.
+  - A switched-on module that still has no preset is listed in the gateway's `status.json` as `moduleKeysSkipped`, for Settings → Status, as well as in the log.
+  - **This fix is in the runner, which comes from the image:** an office needs one more image pull to get it, then never again for new presets.
+
 ## 0.42.0 (2026-12-12)
 
 - **Smart Notes can sign a visit's note on its provider's tap** (Ryan, 2026-12-12, dental-office-suite#5). New gateway action **`sign_note`**, on the `notes` key only.

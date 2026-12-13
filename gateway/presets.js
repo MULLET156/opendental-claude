@@ -35,11 +35,13 @@ const PRESETS = {
     allow: [
       {
         methods: ["GET"],
-        paths: [...READ_PATIENT, "/procedurelogs", "/procedurelogs/*", "/procedurecodes", "/definitions", "/treatplans", "/treatplanattaches", "/procnotes", "/chartmodules/**", "/providers", "/toothinitials", "/patientnotes/*", "/appointments", "/appointments/*", "/autonotes", "/autonotecontrols"],
+        paths: [...READ_PATIENT, "/procedurelogs", "/procedurelogs/*", "/procedurecodes", "/definitions", "/treatplans", "/treatplanattaches", "/proctps", "/procnotes", "/chartmodules/**", "/providers", "/toothinitials", "/patientnotes/*", "/appointments", "/appointments/*", "/autonotes", "/autonotecontrols"],
       },
-      { methods: ["POST"], paths: ["/procedurelogs", "/procedurelogs/GroupNote", "/procnotes", "/treatplans", "/treatplanattaches", "/toothinitials"] },
+      { methods: ["POST"], paths: ["/procedurelogs", "/procedurelogs/GroupNote", "/procnotes", "/treatplans", "/treatplans/Saved", "/treatplanattaches", "/toothinitials"] },
       { methods: ["PUT"], paths: ["/procedurelogs/*", "/treatplans/*", "/treatplanattaches/*", "/patientnotes/*"] },
-      { methods: ["DELETE"], paths: ["/procedurelogs/*", "/toothinitials/*"] },
+      // Option B as a Saved plan, and Undo (Treatment Planner, Ryan 2026-12-13): delete an unsigned Saved plan
+      // or an empty Inactive plan the draft made (core od_delete_treatment_plan checks both).
+      { methods: ["DELETE"], paths: ["/procedurelogs/*", "/toothinitials/*", "/treatplans/*"] },
     ],
     reports: ["patient_treatment_plan", "unsigned_notes", "daysheet", "tooth_numbering", "procedure_buttons"],
     maxBodyBytes: 256 * 1024,

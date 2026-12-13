@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.43.0 (2026-12-13)
+
+- **Treatment options as Saved plans** (Ryan, 2026-12-13): Treatment Planner's Option B is kept as a Saved treatment plan (codes, teeth, priorities and fees), Open Dental's own way to show bridge vs implant, with nothing extra on the chart or Active plan. Open Dental's API can't make inactive (TPi) procedures.
+  - New tool **`od_save_treatment_plan`**: copy an Active or Inactive plan to an unsigned Saved plan (`POST /treatplans/Saved`), read back with its lines (`/proctps`).
+  - New tool **`od_delete_treatment_plan`**: delete an unsigned Saved plan, or an Inactive plan with no planned procedures left on it. Never the Active plan, never a signed plan, never procedures. Used by Treatment Planner's 10-minute Undo and to tidy the temporary plan behind Option B.
+- **`voice` preset (Treatment Planner):** may also read `/proctps`, create Saved plans (`POST /treatplans/Saved`) and delete plans (`DELETE /treatplans/*`; the tool's checks above).
+- The demo Open Dental answers `POST /treatplans/Saved`, `GET /proctps` and `DELETE /treatplans/{n}`.
 ## 0.42.2 (2026-12-13)
 
 - **Fixes for 0.42.1's runner change** (#124). 0.42.1 was merged before its Windows check finished, my mistake. That check then failed and hung:

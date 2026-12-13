@@ -417,6 +417,32 @@ function createFakeApi(office) {
       o.treatplan.push(t);
       return ok(t, 201);
     }
+    if (p === "/treatplans/Saved" && M === "POST") {
+      // Like Open Dental: a fixed copy (proctp rows) of an Active or Inactive plan's procedures.
+      const src = o.treatplan.find((r) => r.TreatPlanNum === Number(b.TreatPlanNum));
+      if (!src) return notFound("TreatPlan");
+      if (src.TPStatus === "Saved") return bad("TreatPlanNum must be an Active or Inactive plan.");
+      const t = { TreatPlanNum: next("treatplan", "TreatPlanNum") || 1, PatNum: src.PatNum, Heading: b.Heading || src.Heading, Note: src.Note || "", TPStatus: "Saved", DateTP: o.today, Signature: "" };
+      o.treatplan.push(t);
+      o.proctp = o.proctp || [];
+      let order = 0;
+      for (const at of o.treatplanattach.filter((r) => r.TreatPlanNum === src.TreatPlanNum)) {
+        const pl = o.procedurelog.find((r) => r.ProcNum === at.ProcNum);
+        if (!pl) continue;
+        const c = o.procedurecode.find((r) => r.CodeNum === pl.CodeNum) || {};
+        o.proctp.push({ ProcTPNum: next("proctp", "ProcTPNum") || 1, TreatPlanNum: t.TreatPlanNum, PatNum: t.PatNum, ProcNumOrig: pl.ProcNum, ItemOrder: order++, Priority: at.Priority || pl.Priority || 0, ToothNumTP: pl.ToothNum || "", Surf: pl.Surf || "", ProcCode: c.ProcCode || "", Descript: c.Descript || "", FeeAmt: pl.ProcFee || 0, Dx: pl.Dx || 0 });
+      }
+      return ok(t, 201);
+    }
+    if (p === "/proctps" && M === "GET") return page((o.proctp || []).filter((t) => (!q.TreatPlanNum || String(t.TreatPlanNum) === q.TreatPlanNum) && (!q.PatNum || String(t.PatNum) === q.PatNum)), q);
+    if ((m = p.match(/^\/treatplans\/(\d+)$/)) && M === "DELETE") {
+      const t = o.treatplan.find((r) => r.TreatPlanNum === Number(m[1]));
+      if (!t) return notFound("TreatPlan");
+      o.treatplan.splice(o.treatplan.indexOf(t), 1);
+      o.treatplanattach = o.treatplanattach.filter((r) => r.TreatPlanNum !== t.TreatPlanNum);
+      if (t.TPStatus === "Saved") o.proctp = (o.proctp || []).filter((r) => r.TreatPlanNum !== t.TreatPlanNum);
+      return ok({ ok: true });
+    }
     if ((m = p.match(/^\/treatplans\/(\d+)$/)) && M === "PUT") {
       const t = o.treatplan.find((r) => r.TreatPlanNum === Number(m[1]));
       if (!t) return notFound("TreatPlan");

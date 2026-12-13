@@ -240,7 +240,7 @@ JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum
 LEFT JOIN provider pr ON pr.ProvNum = pl.ProvNum
 LEFT JOIN definition d ON d.DefNum = pl.Priority
 WHERE pl.ProcStatus = 1 AND p.PatStatus = 0
-  AND NOT EXISTS (SELECT 1 FROM appointment a WHERE a.AptNum = pl.AptNum AND a.AptStatus = 1 AND a.AptDateTime >= CURDATE())${and(p.include_hygiene !== "true" && `pc.ProcCode NOT IN (${p.hygiene_codes})`)}${and(p.provider && `pl.ProvNum = ${p.provider}`)}${and(p.codes && `pc.ProcCode IN (${p.codes})`)}${and(p.code_prefixes && `(${prefixLike(p.code_prefixes)})`)}${and(p.min_fee && `${PROD} >= ${p.min_fee}`)}${and(p.patients && `pl.PatNum IN (${p.patients})`)}`;
+  AND NOT EXISTS (SELECT 1 FROM appointment a WHERE a.AptNum = pl.AptNum AND a.AptStatus = 1 AND a.AptDateTime >= CURDATE())${and(p.include_hygiene !== "true" && `pc.ProcCode NOT IN (${p.hygiene_codes})`)}${and(p.provider && `pl.ProvNum = ${p.provider}`)}${and(p.codes && `pc.ProcCode IN (${p.codes})`)}${and(p.code_prefixes && `(${prefixLike(p.code_prefixes)})`)}${and(p.min_fee && `${PROD} >= ${p.min_fee}`)}${and(p.patients && `pl.PatNum IN (${p.patients})`)}${and(p.planned_from && `pl.DateTP >= ${p.planned_from}`)}`;
 }
 
 const UNSCHEDULED_FILTERS = {
@@ -252,6 +252,9 @@ const UNSCHEDULED_FILTERS = {
   hygiene_codes: { type: "codes", default: DEFAULT_HYGIENE_CODES },
   include_hygiene: { type: enumType("true", "false"), default: "false" },
   patients: { type: "ids" },
+  // #122: only treatment planned on or after this day (Ryan: most treatment needs to be
+  // planned within a year, otherwise it's likely out of date).
+  planned_from: { type: "date" },
 };
 
 // Hygiene recall types and visit codes (#80); constants, never caller input.
@@ -974,12 +977,15 @@ FROM (SELECT COUNT(*) AS N, ROUND(IFNULL(SUM(${PROD}), 0), 2) AS Amt FROM appoin
       last_visit_before: { type: "date" },
       limit: { type: "int", default: 2000 },
     },
-    columns: ["PatNum", "LName", "FName", "Age", "PriProv", "Provider", "LastVisit", "NextVisit", "AsOf"],
+    // #122: NextVisitBooked, the day the next scheduled visit was made (a call list marks a
+    // patient Scheduled by itself when it's on or after the day the list was made).
+    columns: ["PatNum", "LName", "FName", "Age", "PriProv", "Provider", "LastVisit", "NextVisit", "NextVisitBooked", "AsOf"],
     sql: (p) => `SELECT p.PatNum, p.LName, p.FName,
   IF(p.Birthdate < '1880-01-01', NULL, TIMESTAMPDIFF(YEAR, p.Birthdate, CURDATE())) AS Age,
   p.PriProv, pr.Abbr AS Provider,
   (SELECT DATE(MAX(a.AptDateTime)) FROM appointment a WHERE a.PatNum = p.PatNum AND a.AptStatus = 2) AS LastVisit,
   (SELECT DATE(MIN(a.AptDateTime)) FROM appointment a WHERE a.PatNum = p.PatNum AND a.AptStatus = 1 AND a.AptDateTime >= CURDATE()) AS NextVisit,
+  (SELECT DATE(a.SecDateTEntry) FROM appointment a WHERE a.PatNum = p.PatNum AND a.AptStatus = 1 AND a.AptDateTime >= CURDATE() ORDER BY a.AptDateTime, a.AptNum LIMIT 1) AS NextVisitBooked,
   CURDATE() AS AsOf
 FROM patient p
 LEFT JOIN provider pr ON pr.ProvNum = p.PriProv
@@ -987,7 +993,60 @@ WHERE p.PatStatus = 0${and(p.patients && `p.PatNum IN (${p.patients})`)}${and(p.
 HAVING 1 = 1${and(p.min_age !== undefined && `Age >= ${p.min_age}`)}${and(p.max_age !== undefined && `Age <= ${p.max_age}`)}${and(p.last_visit_after && `LastVisit >= ${p.last_visit_after}`)}${and(p.last_visit_before && `LastVisit < ${p.last_visit_before}`)}
 ORDER BY p.LName, p.FName, p.PatNum LIMIT ${cap(p.limit)}`,
     post: (rows) =>
-      rows.map((r) => ({ ...r, Age: r.Age === null || r.Age === undefined ? null : Number(r.Age), PriProv: Number(r.PriProv), LastVisit: dateOnly(r.LastVisit), NextVisit: dateOnly(r.NextVisit), AsOf: dateOnly(r.AsOf) })),
+      rows.map((r) => ({ ...r, Age: r.Age === null || r.Age === undefined ? null : Number(r.Age), PriProv: Number(r.PriProv), LastVisit: dateOnly(r.LastVisit), NextVisit: dateOnly(r.NextVisit), NextVisitBooked: dateOnly(r.NextVisitBooked), AsOf: dateOnly(r.AsOf) })),
+  },
+
+  // #122: "back on hygiene" call list.
+  hygiene_lapsed: {
+    category: "patients",
+    description:
+      "Active patients who were steady with hygiene and are now off the schedule: at least min_visits completed cleanings (codes, default D1110, D1120, D4346, D4910) on different days in the 'years' before the cutoff (today minus lapsed_months), the last one before that cutoff, and no scheduled appointment from today on. One row per patient: HygieneVisits (in that window), LastHygiene.",
+    params: {
+      min_visits: { type: "int", default: 3 },
+      years: { type: "int", default: 3 },
+      lapsed_months: { type: "int", default: 9 },
+      codes: { type: "codes", default: REAPPOINT_CODE_LIST },
+      limit: { type: "int", default: 5000 },
+    },
+    columns: ["PatNum", "LName", "FName", "HygieneVisits", "LastHygiene", "AsOf"],
+    sql: (p) => {
+      const n = Math.min(Math.max(Number(p.min_visits) || 3, 1), 50);
+      const y = Math.min(Math.max(Number(p.years) || 3, 1), 10);
+      const l = Math.min(Math.max(Number(p.lapsed_months) || 9, 1), 60);
+      const cutoff = `DATE_SUB(CURDATE(), INTERVAL ${l} MONTH)`;
+      return `SELECT p.PatNum, p.LName, p.FName, h.Visits AS HygieneVisits, h.LastHyg AS LastHygiene, CURDATE() AS AsOf
+FROM (SELECT pl.PatNum, COUNT(DISTINCT CASE WHEN pl.ProcDate >= DATE_SUB(${cutoff}, INTERVAL ${y} YEAR) THEN pl.ProcDate END) AS Visits, MAX(pl.ProcDate) AS LastHyg
+  FROM procedurelog pl JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum
+  WHERE pl.ProcStatus = 2 AND pc.ProcCode IN (${p.codes})
+  GROUP BY pl.PatNum
+  HAVING LastHyg < ${cutoff} AND Visits >= ${n}) h
+JOIN patient p ON p.PatNum = h.PatNum AND p.PatStatus = 0
+WHERE NOT EXISTS (SELECT 1 FROM appointment a WHERE a.PatNum = p.PatNum AND a.AptStatus = 1 AND a.AptDateTime >= CURDATE())
+ORDER BY p.LName, p.FName, p.PatNum LIMIT ${cap(p.limit)}`;
+    },
+    post: (rows) => rows.map((r) => ({ ...r, PatNum: Number(r.PatNum), HygieneVisits: Number(r.HygieneVisits), LastHygiene: dateOnly(r.LastHygiene), AsOf: dateOnly(r.AsOf) })),
+  },
+
+  // #122: a call list's results ("$ of planned treatment now booked").
+  booked_by_patient: {
+    category: "treatment",
+    description:
+      "For a list of patients: planned procedures on a scheduled appointment from today on, one row per patient who has any: Procedures, Total (same fee math as unscheduled_by_patient; hygiene codes left out unless include_hygiene=true).",
+    params: {
+      patients: { type: "ids", required: true },
+      hygiene_codes: { type: "codes", default: DEFAULT_HYGIENE_CODES },
+      include_hygiene: { type: enumType("true", "false"), default: "false" },
+    },
+    columns: ["PatNum", "Procedures", "Total", "AsOf"],
+    sql: (p) => `SELECT pl.PatNum, COUNT(*) AS Procedures, ROUND(SUM(${PROD}), 2) AS Total, CURDATE() AS AsOf
+FROM procedurelog pl
+JOIN patient p ON p.PatNum = pl.PatNum AND p.PatStatus = 0
+JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum
+JOIN appointment a ON a.AptNum = pl.AptNum AND pl.AptNum > 0 AND a.AptStatus = 1 AND a.AptDateTime >= CURDATE()
+WHERE pl.ProcStatus = 1 AND pl.PatNum IN (${p.patients})${and(p.include_hygiene !== "true" && `pc.ProcCode NOT IN (${p.hygiene_codes})`)}
+GROUP BY pl.PatNum
+ORDER BY pl.PatNum`,
+    post: (rows) => rows.map((r) => ({ PatNum: Number(r.PatNum), Procedures: Number(r.Procedures), Total: round2(r.Total), AsOf: dateOnly(r.AsOf) })),
   },
 
   no_future_appointment: {

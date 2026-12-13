@@ -5,6 +5,7 @@
 - **Fixes for 0.42.1's runner change** (#124). 0.42.1 was merged before its Windows check finished, my mistake. That check then failed and hung:
   - **Stopping:** stopping the runner now also stops its Settings watcher, and a stopped runner never starts the gateway again. Before this, a key change seen just after stopping could start the gateway again.
   - **Status:** the `moduleKeysSkipped` status is compared with `status.json` on every pass and written again if a write failed. Windows can refuse to replace a file another program has open.
+  - **Restarts:** the runner restarts the gateway one at a time and never starts a second while one runs. An update and a key change at the same moment could start two gateways. The one that couldn't get the port exited at once, and that could get a **good** version marked broken and rolled back, or leave a gateway the runner no longer knew about. This race was there before 0.42.1; the #124 test made it visible on Windows.
   - **Test:** the #124 test also checks that a stopped runner stays stopped.
 
 ## 0.42.1 (2026-12-13)

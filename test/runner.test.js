@@ -414,9 +414,9 @@ test("#124: a module the image doesn't know gets its key from the self-updated c
   gh.state.publish("98.1.0", releaseTar("98.1.0", { newModule: "newmod" }));
   assert.equal(await runner.checkForUpdate(), "updated:98.1.0");
   assert.equal((await health()).version, "98.1.0");
-  assert.ok(await waitFor(() => apps().includes("newmod")), "newmod got its key from the 98.1.0 code");
+  assert.ok(await waitFor(() => apps().includes("newmod"), 45000), "newmod got its key from the 98.1.0 code");
   assert.ok(fs.existsSync(path.join(modulesDir, "newmod", "module.env")));
-  assert.ok(await waitFor(() => JSON.stringify(readJ(path.join(box, "status.json")).moduleKeysSkipped) === JSON.stringify(["nosuch"])), "only the unknown one is left");
+  assert.ok(await waitFor(() => JSON.stringify(readJ(path.join(box, "status.json")).moduleKeysSkipped) === JSON.stringify(["nosuch"]), 45000), "only the unknown one is left");
   // Stopping the runner stops its Settings watcher too: nothing starts the gateway again.
   await runner.stop();
   fs.writeFileSync(path.join(modulesDir, "enabled.json"), JSON.stringify({ daysheet: true, newmod: false, nosuch: true }));

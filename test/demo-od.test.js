@@ -132,7 +132,9 @@ test("finder_patients (#51): age, provider, last and next visit for any active p
   const { gw } = await stack(t);
   const all = (await gw.runReport("finder_patients", {})).rows;
   assert.ok(all.length >= 40);
-  for (const r of all) assert.deepEqual(Object.keys(r), ["PatNum", "LName", "FName", "Age", "PriProv", "Provider", "LastVisit", "NextVisit", "AsOf"]);
+  for (const r of all) assert.deepEqual(Object.keys(r), ["PatNum", "LName", "FName", "Age", "PriProv", "Provider", "LastVisit", "NextVisit", "NextVisitBooked", "AsOf"]);
+  // #122: when the next visit was made; only with a next visit, never after today.
+  assert.ok(all.every((r) => (r.NextVisitBooked === null || r.NextVisit) && (!r.NextVisitBooked || r.NextVisitBooked <= r.AsOf)));
   assert.ok(all.some((r) => r.NextVisit && r.LastVisit), "patients with both a last and a next visit");
   assert.ok(all.some((r) => !r.NextVisit), "and some with no next visit");
   const kids = (await gw.runReport("finder_patients", { max_age: 17 })).rows;
@@ -145,6 +147,33 @@ test("finder_patients (#51): age, provider, last and next visit for any active p
   const { TEST_KEYS } = require("../opendental-demo/stack");
   assert.ok(require("../gateway/presets").PRESETS.finder.reports.includes("finder_patients"));
   assert.ok(TEST_KEYS.finder);
+});
+
+test("Treatment Finder lists (#122): planned_from, hygiene_lapsed, booked_by_patient", async (t) => {
+  const { gw } = await stack(t);
+  const all = (await gw.runReport("unscheduled_by_patient", {})).rows;
+  const recent = (await gw.runReport("unscheduled_by_patient", { planned_from: "2026-06-01" })).rows;
+  assert.ok(recent.length > 0 && recent.length < all.length, `planned in the last months are a part (${recent.length} of ${all.length})`);
+  assert.ok(recent.every((r) => r.OldestDateTP >= "2026-06-01"));
+  const tot = (await gw.runReport("unscheduled_totals", { planned_from: "2026-06-01" })).rows[0];
+  assert.equal(tot.Patients, recent.length);
+  const lapsed = (await gw.runReport("hygiene_lapsed", { min_visits: 2, years: 3, lapsed_months: 9 })).rows;
+  for (const r of lapsed) {
+    assert.deepEqual(Object.keys(r), ["PatNum", "LName", "FName", "HygieneVisits", "LastHygiene", "AsOf"]);
+    assert.ok(r.HygieneVisits >= 2 && r.LastHygiene < r.AsOf);
+  }
+  const fp = (await gw.runReport("finder_patients", { patients: lapsed.map((r) => r.PatNum).slice(0, 50).concat([1]) })).rows;
+  assert.ok(fp.filter((r) => lapsed.some((l) => l.PatNum === r.PatNum)).every((r) => !r.NextVisit), "no one lapsed has a visit booked");
+  assert.ok((await gw.runReport("hygiene_lapsed", { min_visits: 50 })).rows.length <= lapsed.length);
+  const pats = all.map((r) => r.PatNum).concat((await gw.runReport("finder_patients", {})).rows.filter((r) => r.NextVisit).map((r) => r.PatNum)).slice(0, 200);
+  const booked = (await gw.runReport("booked_by_patient", { patients: pats })).rows;
+  for (const r of booked) {
+    assert.deepEqual(Object.keys(r), ["PatNum", "Procedures", "Total", "AsOf"]);
+    assert.ok(pats.includes(r.PatNum) && r.Procedures > 0 && r.Total >= 0);
+  }
+  await assert.rejects(gw.runReport("booked_by_patient", {}));
+  const P = require("../gateway/presets").PRESETS.finder.reports;
+  assert.ok(P.includes("hygiene_lapsed") && P.includes("booked_by_patient"));
 });
 
 test("insurance reports (#55): coverage, benefits and verified, from the demo through the real gateway", async (t) => {

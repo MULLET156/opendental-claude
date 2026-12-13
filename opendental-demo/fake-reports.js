@@ -97,7 +97,8 @@ const FAKES = {
           (!codes || codes.has(c)) &&
           (!prefixes || prefixes.some((x) => c.startsWith(x))) &&
           (p.min_fee === undefined || fee(pl) >= p.min_fee) &&
-          (!pats || pats.has(pl.PatNum))
+          (!pats || pats.has(pl.PatNum)) &&
+          (!p.planned_from || (pl.DateTP && pl.DateTP >= p.planned_from))
         );
       })
       .map((pl) => {
@@ -181,14 +182,56 @@ const FAKES = {
       .filter((pt) => pt.PatStatus === 0 && (!pats || pats.has(pt.PatNum)) && (!p.provider || pt.PriProv === p.provider))
       .map((pt) => {
         const done = o.appointment.filter((a) => a.PatNum === pt.PatNum && aptStatus(a) === 2).map((a) => day(a.AptDateTime)).sort();
-        const next = o.appointment.filter((a) => a.PatNum === pt.PatNum && aptStatus(a) === 1 && day(a.AptDateTime) >= today).map((a) => day(a.AptDateTime)).sort();
+        const nextA = o.appointment.filter((a) => a.PatNum === pt.PatNum && aptStatus(a) === 1 && day(a.AptDateTime) >= today).sort((a, b) => (a.AptDateTime < b.AptDateTime ? -1 : a.AptDateTime > b.AptDateTime ? 1 : a.AptNum - b.AptNum))[0];
         const pr = ix.prov.get(pt.PriProv);
-        return { PatNum: pt.PatNum, LName: pt.LName, FName: pt.FName, Age: ageOn(pt.Birthdate, today), PriProv: pt.PriProv, Provider: pr ? pr.Abbr : null, LastVisit: done.length ? done[done.length - 1] : null, NextVisit: next[0] || null, AsOf: today };
+        return { PatNum: pt.PatNum, LName: pt.LName, FName: pt.FName, Age: ageOn(pt.Birthdate, today), PriProv: pt.PriProv, Provider: pr ? pr.Abbr : null, LastVisit: done.length ? done[done.length - 1] : null, NextVisit: nextA ? day(nextA.AptDateTime) : null, NextVisitBooked: nextA && nextA.SecDateTEntry ? day(nextA.SecDateTEntry) : null, AsOf: today };
       })
       .filter((r) => (p.min_age === undefined || (r.Age !== null && r.Age >= p.min_age)) && (p.max_age === undefined || (r.Age !== null && r.Age <= p.max_age)))
       .filter((r) => (!p.last_visit_after || (r.LastVisit && r.LastVisit >= p.last_visit_after)) && (!p.last_visit_before || (r.LastVisit && r.LastVisit < p.last_visit_before)))
       .sort(cmp("LName", "FName", "PatNum"))
       .slice(0, p.limit);
+  },
+
+  hygiene_lapsed(o, ix, p, today) {
+    const codes = new Set(p.codes || ["D1110", "D1120", "D4346", "D4910"]);
+    const n = Math.min(Math.max(Number(p.min_visits) || 3, 1), 50);
+    const y = Math.min(Math.max(Number(p.years) || 3, 1), 10);
+    const l = Math.min(Math.max(Number(p.lapsed_months) || 9, 1), 60);
+    const shift = (d, months) => {
+      const x = new Date(`${d}T12:00:00Z`);
+      x.setUTCMonth(x.getUTCMonth() - months);
+      return x.toISOString().slice(0, 10);
+    };
+    const cutoff = shift(today, l), from = shift(cutoff, 12 * y);
+    const by = new Map();
+    for (const pl of o.procedurelog) {
+      if (pl.ProcStatus !== 2 || !codes.has(ix.code.get(pl.CodeNum).ProcCode)) continue;
+      const v = by.get(pl.PatNum) || { days: new Set(), last: "" };
+      if (pl.ProcDate >= from) v.days.add(pl.ProcDate);
+      if (pl.ProcDate > v.last) v.last = pl.ProcDate;
+      by.set(pl.PatNum, v);
+    }
+    return [...by]
+      .filter(([pat, v]) => v.last < cutoff && v.days.size >= n && (ix.pat.get(pat) || {}).PatStatus === 0)
+      .filter(([pat]) => !o.appointment.some((a) => a.PatNum === pat && aptStatus(a) === 1 && day(a.AptDateTime) >= today))
+      .map(([pat, v]) => ({ PatNum: pat, LName: ix.pat.get(pat).LName, FName: ix.pat.get(pat).FName, HygieneVisits: v.days.size, LastHygiene: v.last, AsOf: today }))
+      .sort(cmp("LName", "FName", "PatNum"))
+      .slice(0, p.limit);
+  },
+
+  booked_by_patient(o, ix, p, today) {
+    const pats = new Set(p.patients);
+    const hyg = new Set(p.include_hygiene === "true" ? [] : p.hygiene_codes || []);
+    const m = new Map();
+    for (const pl of o.procedurelog) {
+      if (pl.ProcStatus !== 1 || !pats.has(pl.PatNum) || !scheduledFromToday(ix, today, pl.AptNum)) continue;
+      if ((ix.pat.get(pl.PatNum) || {}).PatStatus !== 0 || hyg.has(ix.code.get(pl.CodeNum).ProcCode)) continue;
+      const v = m.get(pl.PatNum) || { PatNum: pl.PatNum, Procedures: 0, Total: 0, AsOf: today };
+      v.Procedures++;
+      v.Total = sum([v.Total, fee(pl)]);
+      m.set(pl.PatNum, v);
+    }
+    return [...m.values()].sort((a, b) => a.PatNum - b.PatNum);
   },
 
   finder_counts(o, ix, p, today) {

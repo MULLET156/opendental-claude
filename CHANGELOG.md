@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.41.2 (2026-12-12)
+
+For the Treatment Finder's ready-made lists and call-list results (#122), read only. On the `finder` key:
+
+- **`planned_from`** (date) on `unscheduled_treatment`, `unscheduled_by_patient`, `unscheduled_totals` and `plan_status`: only treatment planned on or after that day. The Finder sends a year ago (Ryan: most treatment needs to be planned within a year).
+- **New report `hygiene_lapsed`:** active patients with at least `min_visits` (3) cleanings in the `years` (3) before the cutoff, none in the last `lapsed_months` (9), and nothing scheduled. One row each: `HygieneVisits`, `LastHygiene`. Cleanings are D1110, D1120, D4346 and D4910 by default (`codes`), not exams.
+- **`finder_patients`** has `NextVisitBooked`: the day the next scheduled visit was made. Call lists can mark patients Scheduled by themselves.
+- **New report `booked_by_patient`** (`patients`): planned procedures on a scheduled appointment from today on, per patient (`Procedures`, `Total`), with hygiene codes left out. It's for a call list's "$ booked".
+- **Checked at TDC** (Saturday night, counts only):
+  - 135 patients back-on-hygiene;
+  - 283 patients ($713,614) with unscheduled treatment planned in the last year;
+  - 426 patients with planned treatment on a future appointment;
+  - 666 with a next visit and its booking date.
+- **Docs:** the Hostinger Lab Tracker is retired at TDC (dental-office-suite#97). The lab sync stays for other offices.
+
 ## 0.41.1 (2026-12-12)
 
 - **`lab_cases_for_sync` has an `Instructions` column** (#119): the case's instructions text, first 2,000 characters. Staff type the case type there ("crown #3 A2 emax"), and the Lab module sorts cases by it. That saves it reading each case one by one.

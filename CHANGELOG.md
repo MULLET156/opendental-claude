@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.41.1 (2026-12-12)
+
+- **`lab_cases_for_sync` has an `Instructions` column** (#119): the case's instructions text, first 2,000 characters. Staff type the case type there ("crown #3 A2 emax"), and the Lab module sorts cases by it. That saves it reading each case one by one.
+  - The Hostinger sync still sends only its 12 agreed fields (a test checks this).
+  - Checked at TDC (counts only): 33 of 35 cases since September have text, the longest 402 characters.
+- **`procedure_buttons` checked on the office Open Dental** (dental-office-suite#6): 156 visible buttons in 13 categories, 9 using auto codes, in Open Dental's order (e.g. "+ Recare": D1110, D0120).
+
 ## 0.41.0 (2026-12-12)
 
 The suite moved to one repo, MULLET156/dental-office-suite (Ryan, 2026-12-12). This repo stays the Connector's, and requests now come from there.

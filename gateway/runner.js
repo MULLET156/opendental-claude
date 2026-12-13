@@ -187,6 +187,9 @@ function createRunner({
   }
 
   function start() {
+    // Never a second gateway while one runs: the second couldn't get the port, would exit at
+    // once and could get a good version marked bad (#124 follow-up).
+    if (child && child.proc.exitCode === null) return child.proc;
     if (hasBox()) moduleKeys().ensureConfig(configDir, { stage: env.TDC_STAGE || env.GATEWAY_STAGE || "live", log: say });
     const { dir, version } = activeDir();
     say(`starting gateway v${version}${dir === BAKED ? "" : " (downloaded)"}`);
@@ -307,8 +310,7 @@ function createRunner({
     await install(update);
     const s = readState();
     writeState({ current: update.version, previous: s.current, bad: s.bad || [], pinned: pin || null });
-    await stopChild();
-    start();
+    await relaunch();
     probing = waitHealthy(startupMs, update.version);
     const ok = await probing;
     probing = null;
@@ -321,8 +323,7 @@ function createRunner({
       return `updated:${update.version}`;
     }
     rollBack(update.version);
-    await stopChild();
-    start();
+    await relaunch();
     writeVersion(`rolled-back:${update.version}`);
     return `rolled-back:${update.version}`;
   }
@@ -334,8 +335,7 @@ function createRunner({
     if (!s.current) return "nothing to roll back to";
     writeState({ current: s.previous || null, previous: null, bad: [...new Set([...(s.bad || []), s.current])], pinned: null });
     say(`rolling back from v${from} (asked in the Dashboard)`);
-    await stopChild();
-    start();
+    await relaunch();
     const to = activeDir().version;
     const ok = await waitHealthy(startupMs, to);
     const r = ok ? `rolled-back:${from}` : `roll-back to v${to} didn't answer /health`;
@@ -344,9 +344,22 @@ function createRunner({
   }
 
   /** Restart the gateway (new Open Dental keys). */
+  /**
+   * Stop the gateway and start it again (on the version activeDir() now names), one at a time:
+   * an update and a key change at the same moment must not start two gateways.
+   */
+  let relaunching = Promise.resolve();
+  function relaunch() {
+    relaunching = relaunching.then(async () => {
+      if (stopping) return; // stopped: nothing may start the gateway again
+      await stopChild();
+      if (!stopping) start();
+    });
+    return relaunching;
+  }
+
   async function restart() {
-    await stopChild();
-    start();
+    await relaunch();
   }
 
   /** One pass over update.json: act on a request (and clear it) or a pin. */
@@ -421,21 +434,29 @@ function createRunner({
     stopping = true;
     if (timer) clearInterval(timer);
     if (settingsTimer) clearInterval(settingsTimer);
+    if (stopWatching) stopWatching(); // the Settings watcher too, so it can't restart the gateway
     await stopChild();
   }
 
   /** Watch the Dashboard's settings: update.json, and the Open Dental keys drop box (control.js). */
   let control = null;
   let settingsTimer = null;
+  let stopWatching = null;
   function watchDashboard({ pollMs = 5000 } = {}) {
     if (!hasBox()) return null;
     const { createControl } = require("./control");
     // #124: from the running version each time; a module with no preset shows in Settings → Status.
+    // Checked against status.json on every pass, so a write that failed (Windows can refuse a
+    // file another program has open) is simply made again next time.
     const syncModuleKeys = (opts) => {
       const r = moduleKeys().syncModuleKeys(opts);
       try {
-        const had = control && control.status && (control.status() || {}).moduleKeysSkipped;
-        if (control && ((r.skipped && r.skipped.length) || had)) control.setStatus({ moduleKeysSkipped: r.skipped || [] });
+        const want = r.skipped || [];
+        let have;
+        try {
+          have = JSON.parse(fs.readFileSync(control.paths.statusFile, "utf8")).moduleKeysSkipped;
+        } catch {}
+        if (control && (want.length || have) && JSON.stringify(have || []) !== JSON.stringify(want)) control.setStatus({ moduleKeysSkipped: want });
       } catch {}
       return r;
     };
@@ -478,10 +499,12 @@ function createRunner({
     settingsTimer.unref();
     writeVersion(lastResult);
     say(`Dashboard settings: watching ${box}`);
-    return () => {
+    stopWatching = () => {
       stopControl();
       clearInterval(settingsTimer);
+      stopWatching = null;
     };
+    return () => stopWatching && stopWatching();
   }
 
   return { start, stop, schedule, checkForUpdate, activeDir, readState, compareVersions, pollUpdateSettings, rollBackNow, restart, watchDashboard, autoUpdateOn, control: () => control };

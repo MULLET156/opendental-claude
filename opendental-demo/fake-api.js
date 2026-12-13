@@ -110,6 +110,10 @@ function createFakeApi(office) {
 
     // ---- reference lists
     if (p === "/providers" && M === "GET") return page(o.provider, q);
+    if ((m = p.match(/^\/providers\/(\d+)$/)) && M === "GET") {
+      const pr = o.provider.find((x) => x.ProvNum === Number(m[1]));
+      return pr ? ok(pr) : notFound("Provider");
+    }
     // Auto Notes (templates, no patient data).
     if (p === "/autonotes" && M === "GET")
       return ok([
@@ -399,9 +403,11 @@ function createFakeApi(office) {
       if (!pl || pl.PatNum !== Number(b.PatNum)) return bad("ProcNum is invalid for this patient.");
       const prev = o.procnote.filter((n) => n.ProcNum === pl.ProcNum).sort((a, c) => c.ProcNoteNum - a.ProcNoteNum)[0];
       const text = b.doAppendNote === "true" && prev ? `${prev.Note}\r\n${b.Note}` : String(b.Note || "");
-      const n = { ProcNoteNum: next("procnote", "ProcNoteNum"), PatNum: pl.PatNum, ProcNum: pl.ProcNum, EntryDateTime: now(), UserNum: 0, Note: text, Signature: "", SigIsTopaz: 0 };
+      // Like Open Dental's API: isSigned "true" signs as the program (the API developer).
+      const signed = b.isSigned === "true";
+      const n = { ProcNoteNum: next("procnote", "ProcNoteNum"), PatNum: pl.PatNum, ProcNum: pl.ProcNum, EntryDateTime: now(), UserNum: 0, Note: text, Signature: signed ? `Digitally Signed by Demo Developer Date Signed: ${now()}` : "", SigIsTopaz: 0 };
       o.procnote.push(n);
-      return ok({ ...n, isSigned: "false" }, 201);
+      return ok({ ...n, isSigned: tf(signed) }, 201);
     }
 
     // ---- treatment plans

@@ -46,9 +46,9 @@ const PRESETS = {
   },
   // Smart Notes (dental-office-suite, Ryan 2026-12-12): every visit's note. Reads the chart like
   // Treatment Planner; writes notes only (the visit's group note, appended procedure notes);
-  // never plans, never charts procedures, never signs.
+  // never plans, never charts procedures; signs only through sign_note (#5).
   notes: {
-    description: "Smart Notes: read the chart, today's schedule, plans and notes; write the visit's group note and append to procedure notes. Never plans or charts procedures, never signs.",
+    description: "Smart Notes: read the chart, today's schedule, plans and notes; write the visit's group note and append to procedure notes; sign a note only on its own provider's tap (action sign_note). Never plans or charts procedures, never signs plans.",
     allow: [
       {
         methods: ["GET"],
@@ -57,6 +57,8 @@ const PRESETS = {
       { methods: ["POST"], paths: ["/procedurelogs/GroupNote", "/procnotes"] },
     ],
     reports: ["daysheet", "unsigned_notes", "patient_treatment_plan", "tooth_numbering", "procedure_buttons"],
+    // The one way a note is signed: on its own provider's tap (dental-office-suite#5).
+    actions: ["sign_note"],
     maxBodyBytes: 256 * 1024,
   },
 

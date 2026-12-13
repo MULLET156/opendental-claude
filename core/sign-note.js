@@ -1,0 +1,108 @@
+"use strict";
+/**
+ * Sign a visit's note in Open Dental on its own provider's tap (Smart Notes).
+ *
+ * Ryan, 2026-12-12 (dental-office-suite#5): Smart Notes may sign a note only when the note's own
+ * provider taps Sign after seeing the final text. Open Dental's API can only sign as the program
+ * ("Digitally Signed by [API developer name]"), so the note itself says who signed, as Open
+ * Dental's own example does ("Signed on behalf of ..."):
+ *
+ *   Reviewed and signed by Dr. Ryan Millet, DDS, 12/12/2026 12:05 PM (Smart Notes, signed in as rmillet)
+ *
+ * Checks, all before anything is written:
+ *  - the procedure is this patient's, and done (C or EC): treatment plans are never signed;
+ *  - the provider asking is the procedure's own provider;
+ *  - the note on file is exactly the text the provider was shown, and not signed yet;
+ * then one POST /procnotes with the shown text plus the attestation line and isSigned "true",
+ * read back (signed, and the text is what was shown plus the line).
+ *
+ * Smart Notes keeps the signing record (who tapped, when, the text): Open Dental makes the
+ * program that signs through the API responsible for keeping the original signatures.
+ */
+
+const { ODError, listAll } = require("./odclient");
+
+const posInt = (name, v) => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n <= 0) throw new ODError(`${name} must be a positive whole number.`, { code: "bad_input" });
+  return n;
+};
+const clean = (t) => String(t ?? "").replace(/\r\n/g, "\n").replace(/\s+$/g, "");
+const isSigned = (n) => n && (String(n.isSigned) === "true" || (typeof n.Signature === "string" && n.Signature.trim() !== ""));
+const STATUS = { 1: "TP", 2: "C", 3: "EC", 4: "EO", 5: "R", 6: "D", 7: "Cn", 8: "TPi" };
+const statusOf = (p) => (typeof p.ProcStatus === "number" ? STATUS[p.ProcStatus] : String(p.ProcStatus || ""));
+
+/** "12/12/2026 12:05 PM" in the office's local time. */
+function stamp(d) {
+  const h = d.getHours();
+  const p2 = (n) => String(n).padStart(2, "0");
+  return `${p2(d.getMonth() + 1)}/${p2(d.getDate())}/${d.getFullYear()} ${((h + 11) % 12) + 1}:${p2(d.getMinutes())} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** "Dr. Ryan Millet, DDS" from Open Dental's provider record. */
+function providerName(pr) {
+  const name = [pr.FName, pr.LName].map((s) => String(s || "").trim()).filter(Boolean).join(" ");
+  if (!name) return String(pr.Abbr || `provider ${pr.ProvNum}`).trim();
+  const suffix = String(pr.Suffix || "").trim();
+  return `${/\b(DDS|DMD)\b/i.test(suffix) ? "Dr. " : ""}${name}${suffix ? `, ${suffix}` : ""}`;
+}
+
+async function signNote(od, { patNum, procNum, provNum, login, shownNote, now = new Date() }) {
+  const pat = posInt("PatNum", patNum);
+  const proc = posInt("ProcNum", procNum);
+  const prov = posInt("ProvNum", provNum);
+  const who = String(login ?? "").trim();
+  if (!/^[A-Za-z0-9._@\- ]{1,40}$/.test(who)) throw new ODError("login must be the Dashboard login of the provider who tapped Sign (letters, digits, . _ @ - and spaces, at most 40).", { code: "bad_input" });
+  if (typeof shownNote !== "string" || !shownNote.trim() || shownNote.length > 20000) {
+    throw new ODError("shownNote must be the exact note text the provider saw before tapping Sign (at most 20,000 characters).", { code: "bad_input" });
+  }
+
+  const p = await od.request("GET", `/procedurelogs/${proc}`);
+  if (!p || Number(p.PatNum) !== pat) throw new ODError(`Procedure ${proc} belongs to a different patient. Nothing was signed.`, { code: "forbidden" });
+  const st = statusOf(p);
+  if (!["C", "EC"].includes(st)) throw new ODError(`Procedure ${proc} is ${st || "not complete"}: only notes on completed work are signed here, never treatment plans. Nothing was signed.`, { code: "forbidden" });
+  if (Number(p.ProvNum) !== prov) throw new ODError(`Only the note's own provider can sign it: procedure ${proc} belongs to another provider. Nothing was signed.`, { code: "forbidden" });
+
+  const notes = (await listAll(od, "/procnotes", { PatNum: pat, ProcNum: proc })).filter((n) => Number(n.ProcNum) === proc);
+  const latest = notes.sort((a, b) => Number(b.ProcNoteNum) - Number(a.ProcNoteNum))[0];
+  if (!latest || !clean(latest.Note)) throw new ODError(`Procedure ${proc} has no note to sign. Nothing was signed.`, { code: "forbidden" });
+  if (isSigned(latest)) throw new ODError(`The note on procedure ${proc} is already signed. Nothing was changed.`, { code: "exists" });
+  if (clean(latest.Note) !== clean(shownNote)) {
+    throw new ODError(`The note on procedure ${proc} changed since it was shown. Show the provider the current text and ask again. Nothing was signed.`, { code: "exists" });
+  }
+
+  let pr = {};
+  try {
+    pr = (await od.request("GET", `/providers/${prov}`)) || {};
+  } catch (e) {
+    if (!(e instanceof ODError) || ["unreachable", "redirect"].includes(e.code)) throw e;
+  }
+  const line = `Reviewed and signed by ${providerName({ ProvNum: prov, ...pr })}, ${stamp(now)} (Smart Notes, signed in as ${who})`;
+  const text = `${clean(latest.Note)}\n${line}`;
+
+  await od.request("POST", "/procnotes", { body: { PatNum: pat, ProcNum: proc, Note: text, isSigned: "true", doAppendNote: "false" } });
+  const after = (await listAll(od, "/procnotes", { PatNum: pat, ProcNum: proc }))
+    .filter((n) => Number(n.ProcNum) === proc)
+    .sort((a, b) => Number(b.ProcNoteNum) - Number(a.ProcNoteNum))[0];
+  if (!after || !isSigned(after) || clean(after.Note) !== clean(text)) {
+    throw new ODError(`Open Dental answered, but the note on procedure ${proc} doesn't read back as signed with this text. Treat it as NOT signed; check it in Open Dental.`, { code: "not_applied" });
+  }
+  return {
+    PatNum: pat,
+    ProcNum: proc,
+    ProvNum: prov,
+    ProcNoteNum: Number(after.ProcNoteNum),
+    signedAt: after.EntryDateTime || null,
+    attestation: line,
+    note: clean(after.Note),
+    signature: typeof after.Signature === "string" && after.Signature ? after.Signature.slice(0, 200) : null,
+  };
+}
+
+/** A write that would sign anything outside signNote. The gateway refuses it. */
+function asksToSign(body) {
+  const one = (b) => b && typeof b === "object" && ["true", true, 1, "1"].includes(b.isSigned);
+  return Array.isArray(body) ? body.some(one) : one(body);
+}
+
+module.exports = { signNote, asksToSign, providerName, stamp };

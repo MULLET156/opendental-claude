@@ -6,7 +6,7 @@
 
 - No dependencies: plain Node.js 20+, built-in modules only.
 - No real patient data anywhere (code, tests, issues, logs).
-- Change tools must be marked as changes (`readOnlyHint: false`), refuse to run unless their setting is on ("Allow schedule changes" → `allowWrites`, "Allow chart changes" → `allowChartChanges`), validate every input, and check targets belong to the named patient. Never sign notes or plans.
+- Change tools must be marked as changes (`readOnlyHint: false`), refuse to run unless their setting is on ("Allow schedule changes" → `allowWrites`, "Allow chart changes" → `allowChartChanges`), validate every input, and check targets belong to the named patient. Never sign plans. Notes are signed only by the gateway's `sign_note` action for Smart Notes, on the note's own provider's tap, with the text they saw and a line saying who signed (Ryan, 2026-12-12, dental-office-suite#5); the gateway refuses `isSigned` anywhere else, and the connector's tools never sign.
 - New reports go in `core/reports.js` with typed parameters; never paste caller input into SQL. Every report also gets a demo answer in `opendental-demo/fake-reports.js` (a test checks it).
 - Build and test against the demo Open Dental (`npm run demo`), never the office one; only invented data in `opendental-demo/`.
 - **The Windows install keeps step with the gateway** (Ryan, 2026-12-04). It's the install option for other offices; Docker/TrueNAS is TDC's. When a gateway change adds or changes a preset, a setting (an environment variable), or something an office has to set up, update in the same pull request:

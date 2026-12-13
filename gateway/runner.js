@@ -345,8 +345,9 @@ function createRunner({
 
   /** Restart the gateway (new Open Dental keys). */
   async function restart() {
+    if (stopping) return; // stopped: nothing may start the gateway again
     await stopChild();
-    start();
+    if (!stopping) start();
   }
 
   /** One pass over update.json: act on a request (and clear it) or a pin. */
@@ -421,21 +422,29 @@ function createRunner({
     stopping = true;
     if (timer) clearInterval(timer);
     if (settingsTimer) clearInterval(settingsTimer);
+    if (stopWatching) stopWatching(); // the Settings watcher too, so it can't restart the gateway
     await stopChild();
   }
 
   /** Watch the Dashboard's settings: update.json, and the Open Dental keys drop box (control.js). */
   let control = null;
   let settingsTimer = null;
+  let stopWatching = null;
   function watchDashboard({ pollMs = 5000 } = {}) {
     if (!hasBox()) return null;
     const { createControl } = require("./control");
     // #124: from the running version each time; a module with no preset shows in Settings → Status.
+    // Checked against status.json on every pass, so a write that failed (Windows can refuse a
+    // file another program has open) is simply made again next time.
     const syncModuleKeys = (opts) => {
       const r = moduleKeys().syncModuleKeys(opts);
       try {
-        const had = control && control.status && (control.status() || {}).moduleKeysSkipped;
-        if (control && ((r.skipped && r.skipped.length) || had)) control.setStatus({ moduleKeysSkipped: r.skipped || [] });
+        const want = r.skipped || [];
+        let have;
+        try {
+          have = JSON.parse(fs.readFileSync(control.paths.statusFile, "utf8")).moduleKeysSkipped;
+        } catch {}
+        if (control && (want.length || have) && JSON.stringify(have || []) !== JSON.stringify(want)) control.setStatus({ moduleKeysSkipped: want });
       } catch {}
       return r;
     };
@@ -478,10 +487,12 @@ function createRunner({
     settingsTimer.unref();
     writeVersion(lastResult);
     say(`Dashboard settings: watching ${box}`);
-    return () => {
+    stopWatching = () => {
       stopControl();
       clearInterval(settingsTimer);
+      stopWatching = null;
     };
+    return () => stopWatching && stopWatching();
   }
 
   return { start, stop, schedule, checkForUpdate, activeDir, readState, compareVersions, pollUpdateSettings, rollBackNow, restart, watchDashboard, autoUpdateOn, control: () => control };

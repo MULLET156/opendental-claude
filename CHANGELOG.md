@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.42.2 (2026-12-13)
+
+- **Fixes for 0.42.1's runner change** (#124). 0.42.1 was merged before its Windows check finished, my mistake. That check then failed and hung:
+  - **Stopping:** stopping the runner now also stops its Settings watcher, and a stopped runner never starts the gateway again. Before this, a key change seen just after stopping could start the gateway again.
+  - **Status:** the `moduleKeysSkipped` status is compared with `status.json` on every pass and written again if a write failed. Windows can refuse to replace a file another program has open.
+  - **Test:** the #124 test also checks that a stopped runner stays stopped.
+
 ## 0.42.1 (2026-12-13)
 
 - **New modules get their gateway key with the nightly code update** (#124). The runner used to hand out module keys with the module-id → preset list from its container image, which doesn't update itself. At TDC, Treatment Planner and Smart Notes waited for their keys ("no gateway preset for planner, notes; skipped") until the image was pulled.

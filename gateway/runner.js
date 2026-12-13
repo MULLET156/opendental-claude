@@ -169,8 +169,25 @@ function createRunner({
     }
   }
 
+  /**
+   * The module-key code from the version that runs (#124): a downloaded (self-updated) version
+   * has the newest module-id -> preset map, so a new module gets its key with the nightly code
+   * update, not only after someone pulls a newer image. Falls back to the image's own.
+   */
+  function moduleKeys() {
+    const { dir } = activeDir();
+    if (dir !== BAKED) {
+      try {
+        return require(path.join(dir, "gateway", "module-keys.js"));
+      } catch (e) {
+        say(`module keys: using the image's own (${e.message})`);
+      }
+    }
+    return require("./module-keys");
+  }
+
   function start() {
-    if (hasBox()) require("./module-keys").ensureConfig(configDir, { stage: env.TDC_STAGE || env.GATEWAY_STAGE || "live", log: say });
+    if (hasBox()) moduleKeys().ensureConfig(configDir, { stage: env.TDC_STAGE || env.GATEWAY_STAGE || "live", log: say });
     const { dir, version } = activeDir();
     say(`starting gateway v${version}${dir === BAKED ? "" : " (downloaded)"}`);
     const started = Date.now();
@@ -413,7 +430,15 @@ function createRunner({
   function watchDashboard({ pollMs = 5000 } = {}) {
     if (!hasBox()) return null;
     const { createControl } = require("./control");
-    const { syncModuleKeys } = require("./module-keys");
+    // #124: from the running version each time; a module with no preset shows in Settings → Status.
+    const syncModuleKeys = (opts) => {
+      const r = moduleKeys().syncModuleKeys(opts);
+      try {
+        const had = control && control.status && (control.status() || {}).moduleKeysSkipped;
+        if (control && ((r.skipped && r.skipped.length) || had)) control.setStatus({ moduleKeysSkipped: r.skipped || [] });
+      } catch {}
+      return r;
+    };
     const stageOf = () => {
       try {
         return JSON.parse(fs.readFileSync(configFile, "utf8")).stage || "live";

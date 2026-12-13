@@ -18,8 +18,9 @@
  *   /module-settings/gateway/status.json            we write it: { opendental: "ok" | "demo" |
  *                                           "wrong-key" | "unreachable" | "not-set", testedAt,
  *                                           keysSetAt, stage, version, demoReset: { at, result:
- *                                           "ok" | "failed" | "not-demo" } }. Never key values or
- *                                           patient data.
+ *                                           "ok" | "failed" | "not-demo" }, moduleKeysSkipped: [module
+ *                                           ids switched on that this gateway has no preset for] }.
+ *                                           Never key values or patient data.
  *
  *   /module-settings/gateway/providers.json we write it at start and hourly (CONTRACT §8, plan #87):
  *                                           { updatedAt, providers: [{ provNum, abbr, name, odColor,
@@ -252,7 +253,7 @@ function createControl({
   function keep() {
     const cur = readJson(statusFile, {});
     const out = {};
-    for (const k of ["backup", "restore", "demoReset"]) if (cur[k]) out[k] = cur[k];
+    for (const k of ["backup", "restore", "demoReset", "moduleKeysSkipped"]) if (cur[k]) out[k] = cur[k];
     return out;
   }
 

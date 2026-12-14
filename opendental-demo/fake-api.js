@@ -52,6 +52,17 @@ function createFakeApi(office) {
       { AutoNoteControlNum: 6, Descript: "Findings", ControlType: "Text", ControlLabel: "Findings", ControlOptions: "" },
     ];
   }
+  if (!o.procgroupitem) o.procgroupitem = [];
+  if (!o.prefs) o.prefs = { ProcGroupNoteDoesAggregate: "1" };
+  // The attached procedures' latest non-empty notes, joined, when "aggregate" is on.
+  const aggregateNotes = (groupNum) => {
+    if (o.prefs.ProcGroupNoteDoesAggregate !== "1") return "";
+    return o.procgroupitem
+      .filter((g) => g.GroupNum === groupNum)
+      .map((g) => (o.procnote.filter((n) => n.ProcNum === g.ProcNum).sort((a, c) => c.ProcNoteNum - a.ProcNoteNum)[0] || {}).Note || "")
+      .filter((t) => t.trim())
+      .join("\r\n");
+  };
   const next = (table, key) => Math.max(0, ...o[table].map((r) => r[key])) + 1;
   const code = (n) => o.procedurecode.find((c) => c.CodeNum === n);
   const codeByProc = (c) => o.procedurecode.find((x) => x.ProcCode.toUpperCase() === String(c || "").toUpperCase());
@@ -388,12 +399,25 @@ function createFakeApi(office) {
       o.procedurelog.push(pl);
       return ok(procOut(pl), 201);
     }
+    if (p === "/preferences" && M === "GET") {
+      const rows = Object.entries(o.prefs).map(([PrefName, ValueString], i) => ({ PrefNum: i + 1, PrefName, ValueString }));
+      return page(rows.filter((r) => !q.PrefName || r.PrefName === q.PrefName), q);
+    }
     if (p === "/procedurelogs/GroupNote" && M === "POST") {
       if (!o.patient.some((x) => x.PatNum === Number(b.PatNum))) return bad("PatNum is invalid.");
       const pl = { ProcNum: next("procedurelog", "ProcNum"), PatNum: Number(b.PatNum), AptNum: 0, PlannedAptNum: 0, ProcDate: o.today, DateTP: o.today, ProcStatus: 3, CodeNum: codeByProc("~GRP~").CodeNum, ProcFee: 0, UnitQty: 1, BaseUnits: 0, ToothNum: "", Surf: "", ProvNum: Number(b.ProvNum) || 1, Priority: 0, ClinicNum: 0 };
       o.procedurelog.push(pl);
-      o.procnote.push({ ProcNoteNum: next("procnote", "ProcNoteNum"), PatNum: pl.PatNum, ProcNum: pl.ProcNum, EntryDateTime: now(), UserNum: 0, Note: String(b.Note || ""), Signature: "", SigIsTopaz: 0 });
-      return ok({ ...procOut(pl), Note: b.Note, isSigned: "false" }, 201);
+      const attached = (Array.isArray(b.ProcNums) ? b.ProcNums : []).map(Number).filter((n) => o.procedurelog.some((r) => r.ProcNum === n && r.PatNum === pl.PatNum));
+      for (const n of [...new Set(attached)]) o.procgroupitem.push({ ProcGroupItemNum: next("procgroupitem", "ProcGroupItemNum"), GroupNum: pl.ProcNum, ProcNum: n });
+      // "Procedure Group Notes aggregate" (TDC has it on): the procedures' notes go into the group
+      // note, and each procedure's own note is emptied.
+      const moved = aggregateNotes(pl.ProcNum);
+      if (o.prefs.ProcGroupNoteDoesAggregate === "1") {
+        for (const n of [...new Set(attached)]) o.procnote.push({ ProcNoteNum: next("procnote", "ProcNoteNum"), PatNum: pl.PatNum, ProcNum: n, EntryDateTime: now(), UserNum: 0, Note: "", Signature: "", SigIsTopaz: 0 });
+      }
+      const note = moved ? `${moved}\r\n${String(b.Note || "")}` : String(b.Note || "");
+      o.procnote.push({ ProcNoteNum: next("procnote", "ProcNoteNum"), PatNum: pl.PatNum, ProcNum: pl.ProcNum, EntryDateTime: now(), UserNum: 0, Note: note, Signature: "", SigIsTopaz: 0 });
+      return ok({ ...procOut(pl), Note: note, isSigned: "false" }, 201);
     }
     // Group notes like Open Dental 25.2.38+: list them with isSigned, and PUT (Note, doAppendNote,
     // isSigned "true" signs as the program, "false" clears the signature).
@@ -404,7 +428,8 @@ function createFakeApi(office) {
         .filter((pl) => pl.CodeNum === grp && String(pl.PatNum) === q.PatNum)
         .map((pl) => {
           const n = o.procnote.filter((x) => x.ProcNum === pl.ProcNum).sort((a, c) => c.ProcNoteNum - a.ProcNoteNum)[0] || {};
-          return { PatNum: pl.PatNum, ProvNum: pl.ProvNum, ProcNum: pl.ProcNum, ProcNums: "", Note: n.Note || "", isSigned: tf(!!n.Signature) };
+          const ProcNums = o.procgroupitem.filter((g) => g.GroupNum === pl.ProcNum).map((g) => g.ProcNum);
+          return { PatNum: pl.PatNum, ProvNum: pl.ProvNum, ProcNum: pl.ProcNum, ProcNums, Note: n.Note || "", isSigned: tf(!!n.Signature) };
         });
       return page(rows, q);
     }
@@ -414,7 +439,11 @@ function createFakeApi(office) {
       if (pl.PatNum !== Number(b.PatNum)) return bad("PatNum does not match the procedure.");
       if (typeof b.Note !== "string") return bad("Note is required.");
       const prev = o.procnote.filter((n) => n.ProcNum === pl.ProcNum).sort((a, c) => c.ProcNoteNum - a.ProcNoteNum)[0];
-      const text = b.doAppendNote === "true" && prev ? `${prev.Note}\r\n${b.Note}` : b.Note;
+      let text = b.doAppendNote === "true" && prev ? `${prev.Note}\r\n${b.Note}` : b.Note;
+      // Like TDC's Open Dental (live, 2026-12-14, dental-office-suite#5): with "aggregate" on, every
+      // save puts the attached procedures' current notes in front of the text sent.
+      const moved = aggregateNotes(pl.ProcNum);
+      if (moved) text = `${moved}\r\n${text}`;
       const signed = b.isSigned === "true";
       const keep = b.isSigned === undefined && prev ? prev.Signature : "";
       const n = { ProcNoteNum: next("procnote", "ProcNoteNum"), PatNum: pl.PatNum, ProcNum: pl.ProcNum, EntryDateTime: now(), UserNum: 0, Note: text, Signature: signed ? `Digitally Signed by Demo Developer Date Signed: ${now()}` : keep, SigIsTopaz: 0 };

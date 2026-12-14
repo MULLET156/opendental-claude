@@ -618,19 +618,37 @@ test("sign_note (dental-office-suite#5): the note's own provider, the text they 
   await refused({ ...base, shownNote: r.note }, 409, /already signed/);
 
   // A group note (dental-office-suite#5 live test): Open Dental refuses POST /procnotes for it,
-  // so sign_note writes it through PUT /procedurelogs/{ProcNum}/GroupNote.
+  // so sign_note writes it through PUT /procedurelogs/{ProcNum}/GroupNote. With "Procedure Group
+  // Notes aggregate" on (TDC), making the group note moves the procedure's note into it.
   const gtext = "Visit: crown seated #30, occlusion adjusted, patient pleased.";
   const g = await notes.request("POST", "/procedurelogs/GroupNote", { body: { PatNum: done.PatNum, Note: gtext, ProcNums: [done.ProcNum], ProvNum: 1, isSigned: "false" } });
   const gnum = Number(g.ProcNum);
+  const gshown = (await notes.request("GET", "/procedurelogs/GroupNotes", { params: { PatNum: done.PatNum } })).find((x) => Number(x.ProcNum) === gnum).Note;
+  assert.ok(gshown.endsWith(gtext) && gshown.length > gtext.length, "the procedure's note went into the group note");
   await assert.rejects(notes.request("POST", "/procnotes", { body: { PatNum: done.PatNum, ProcNum: gnum, Note: "x" } }), (e) => /GroupNote/.test(e.message), "like Open Dental");
-  const gs = (await notes.action("sign_note", { ...base, ProcNum: gnum, shownNote: gtext })).signed;
-  assert.equal(gs.note, `${gtext}\n${gs.attestation}`);
+  const gs = (await notes.action("sign_note", { ...base, ProcNum: gnum, shownNote: gshown })).signed;
+  assert.equal(gs.note, `${gshown.replace(/\r\n/g, "\n")}\n${gs.attestation}`, "exactly the text shown, signed");
   assert.match(gs.signature, /^Digitally Signed by Demo Developer/);
-  const listed = await notes.request("GET", "/procedurelogs/GroupNotes", { params: { PatNum: done.PatNum } }).catch(() => null);
-  if (listed) assert.equal(listed.find((x) => Number(x.ProcNum) === gnum).isSigned, "true");
+  const listed = await notes.request("GET", "/procedurelogs/GroupNotes", { params: { PatNum: done.PatNum } });
+  assert.equal(listed.find((x) => Number(x.ProcNum) === gnum).isSigned, "true");
+  assert.deepEqual(listed.find((x) => Number(x.ProcNum) === gnum).ProcNums, [done.ProcNum]);
   const gl = o.procnote.filter((n) => n.ProcNum === gnum).sort((a, b) => b.ProcNoteNum - a.ProcNoteNum)[0];
   assert.ok(gl.Signature && gl.Note.endsWith(gs.attestation), "signed in Open Dental");
   await assert.rejects(notes.action("sign_note", { ...base, ProcNum: gnum, shownNote: gs.note }), (e) => e.status === 409 && /already signed/.test(e.message));
+
+  // The live failure (2026-12-14): an attached procedure got a note of its own after the group
+  // note was made. Signing would put that text in front, so it is refused before any write.
+  const g2text = "Second visit note.";
+  const g2 = Number((await notes.request("POST", "/procedurelogs/GroupNote", { body: { PatNum: done.PatNum, Note: g2text, ProcNums: [done.ProcNum], ProvNum: 1, isSigned: "false" } })).ProcNum);
+  await notes.request("POST", "/procnotes", { body: { PatNum: done.PatNum, ProcNum: done.ProcNum, Note: "Remark written on the procedure later.", isSigned: "false" } });
+  const g2notes = o.procnote.filter((n) => n.ProcNum === g2).length;
+  await assert.rejects(notes.action("sign_note", { ...base, ProcNum: g2, shownNote: g2text }), (e) => e.status === 403 && /Procedure \d+ in this group note has a note of its own/.test(e.message) && /aggregate/.test(e.message));
+  assert.equal(o.procnote.filter((n) => n.ProcNum === g2).length, g2notes, "nothing written");
+  // An office without "aggregate": the procedure's note stays out of the group note, so it signs.
+  o.prefs.ProcGroupNoteDoesAggregate = "0";
+  const g2s = (await notes.action("sign_note", { ...base, ProcNum: g2, shownNote: g2text })).signed;
+  assert.equal(g2s.note, `${g2text}\n${g2s.attestation}`);
+  o.prefs.ProcGroupNoteDoesAggregate = "1";
   // A PUT can never carry isSigned: on a group note "false" would clear the signature.
   const { asksToSign } = require("../core/sign-note");
   assert.equal(asksToSign({ Note: "x", isSigned: "false" }, "PUT"), true);

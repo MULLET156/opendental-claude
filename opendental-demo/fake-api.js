@@ -368,6 +368,32 @@ function createFakeApi(office) {
       o.procnote.push({ ProcNoteNum: next("procnote", "ProcNoteNum"), PatNum: pl.PatNum, ProcNum: pl.ProcNum, EntryDateTime: now(), UserNum: 0, Note: String(b.Note || ""), Signature: "", SigIsTopaz: 0 });
       return ok({ ...procOut(pl), Note: b.Note, isSigned: "false" }, 201);
     }
+    // Group notes like Open Dental 25.2.38+: list them with isSigned, and PUT (Note, doAppendNote,
+    // isSigned "true" signs as the program, "false" clears the signature).
+    if (p === "/procedurelogs/GroupNotes" && M === "GET") {
+      const grp = codeByProc("~GRP~").CodeNum;
+      if (!q.PatNum) return bad("PatNum is required.");
+      const rows = o.procedurelog
+        .filter((pl) => pl.CodeNum === grp && String(pl.PatNum) === q.PatNum)
+        .map((pl) => {
+          const n = o.procnote.filter((x) => x.ProcNum === pl.ProcNum).sort((a, c) => c.ProcNoteNum - a.ProcNoteNum)[0] || {};
+          return { PatNum: pl.PatNum, ProvNum: pl.ProvNum, ProcNum: pl.ProcNum, ProcNums: "", Note: n.Note || "", isSigned: tf(!!n.Signature) };
+        });
+      return page(rows, q);
+    }
+    if ((m = p.match(/^\/procedurelogs\/(\d+)\/GroupNote$/)) && M === "PUT") {
+      const pl = o.procedurelog.find((r) => r.ProcNum === Number(m[1]));
+      if (!pl || pl.CodeNum !== codeByProc("~GRP~").CodeNum) return bad("ProcNum is not a GroupNote procedure.");
+      if (pl.PatNum !== Number(b.PatNum)) return bad("PatNum does not match the procedure.");
+      if (typeof b.Note !== "string") return bad("Note is required.");
+      const prev = o.procnote.filter((n) => n.ProcNum === pl.ProcNum).sort((a, c) => c.ProcNoteNum - a.ProcNoteNum)[0];
+      const text = b.doAppendNote === "true" && prev ? `${prev.Note}\r\n${b.Note}` : b.Note;
+      const signed = b.isSigned === "true";
+      const keep = b.isSigned === undefined && prev ? prev.Signature : "";
+      const n = { ProcNoteNum: next("procnote", "ProcNoteNum"), PatNum: pl.PatNum, ProcNum: pl.ProcNum, EntryDateTime: now(), UserNum: 0, Note: text, Signature: signed ? `Digitally Signed by Demo Developer Date Signed: ${now()}` : keep, SigIsTopaz: 0 };
+      o.procnote.push(n);
+      return ok({ ...procOut(pl), Note: text, isSigned: tf(!!n.Signature) });
+    }
     if ((m = p.match(/^\/procedurelogs\/(\d+)$/))) {
       const pl = o.procedurelog.find((r) => r.ProcNum === Number(m[1]));
       if (!pl) return notFound("Procedure");
@@ -401,6 +427,9 @@ function createFakeApi(office) {
     if (p === "/procnotes" && M === "POST") {
       const pl = o.procedurelog.find((r) => r.ProcNum === Number(b.ProcNum));
       if (!pl || pl.PatNum !== Number(b.PatNum)) return bad("ProcNum is invalid for this patient.");
+      // Like Open Dental (dental-office-suite#5): a group note's note is written through
+      // PUT /procedurelogs/{ProcNum}/GroupNote, never here.
+      if (pl.CodeNum === codeByProc("~GRP~").CodeNum) return bad("Procedure is for a GroupNote procedure.");
       const prev = o.procnote.filter((n) => n.ProcNum === pl.ProcNum).sort((a, c) => c.ProcNoteNum - a.ProcNoteNum)[0];
       const text = b.doAppendNote === "true" && prev ? `${prev.Note}\r\n${b.Note}` : String(b.Note || "");
       // Like Open Dental's API: isSigned "true" signs as the program (the API developer).

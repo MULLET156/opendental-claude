@@ -13,8 +13,9 @@
  *  - the procedure is this patient's, and done (C or EC): treatment plans are never signed;
  *  - the provider asking is the procedure's own provider;
  *  - the note on file is exactly the text the provider was shown, and not signed yet;
- * then one POST /procnotes with the shown text plus the attestation line and isSigned "true",
- * read back (signed, and the text is what was shown plus the line).
+ * then one write with the shown text plus the attestation line and isSigned "true" (POST
+ * /procnotes; for a group note PUT /procedurelogs/{ProcNum}/GroupNote, the only way Open Dental
+ * takes it), read back (signed, and the text is what was shown plus the line).
  *
  * Smart Notes keeps the signing record (who tapped, when, the text): Open Dental makes the
  * program that signs through the API responsible for keeping the original signatures.
@@ -80,10 +81,23 @@ async function signNote(od, { patNum, procNum, provNum, login, shownNote, now = 
   const line = `Reviewed and signed by ${providerName({ ProvNum: prov, ...pr })}, ${stamp(now)} (Smart Notes, signed in as ${who})`;
   const text = `${clean(latest.Note)}\n${line}`;
 
-  await od.request("POST", "/procnotes", { body: { PatNum: pat, ProcNum: proc, Note: text, isSigned: "true", doAppendNote: "false" } });
-  const after = (await listAll(od, "/procnotes", { PatNum: pat, ProcNum: proc }))
+  // A group note (~GRP~) takes its note only through PUT /procedurelogs/{ProcNum}/GroupNote:
+  // Open Dental refuses POST /procnotes for it ("Procedure is for a GroupNote procedure",
+  // dental-office-suite#5 live test). isSigned there needs Open Dental 25.2.38 or newer.
+  const group = String(p.procCode ?? p.ProcCode ?? "") === "~GRP~";
+  if (group) {
+    await od.request("PUT", `/procedurelogs/${proc}/GroupNote`, { body: { PatNum: pat, Note: text, isSigned: "true", doAppendNote: "false" } });
+  } else {
+    await od.request("POST", "/procnotes", { body: { PatNum: pat, ProcNum: proc, Note: text, isSigned: "true", doAppendNote: "false" } });
+  }
+  let after = (await listAll(od, "/procnotes", { PatNum: pat, ProcNum: proc }))
     .filter((n) => Number(n.ProcNum) === proc)
     .sort((a, b) => Number(b.ProcNoteNum) - Number(a.ProcNoteNum))[0];
+  if (group && after && !isSigned(after)) {
+    // Second look, as Open Dental lists group notes (its own isSigned).
+    const g = (await listAll(od, "/procedurelogs/GroupNotes", { PatNum: pat })).find((x) => Number(x.ProcNum) === proc);
+    if (g && String(g.isSigned) === "true" && clean(g.Note) === clean(after.Note)) after = { ...after, isSigned: "true" };
+  }
   if (!after || !isSigned(after) || clean(after.Note) !== clean(text)) {
     throw new ODError(`Open Dental answered, but the note on procedure ${proc} doesn't read back as signed with this text. Treat it as NOT signed; check it in Open Dental.`, { code: "not_applied" });
   }
@@ -99,9 +113,14 @@ async function signNote(od, { patNum, procNum, provNum, login, shownNote, now = 
   };
 }
 
-/** A write that would sign anything outside signNote. The gateway refuses it. */
-function asksToSign(body) {
-  const one = (b) => b && typeof b === "object" && ["true", true, 1, "1"].includes(b.isSigned);
+/**
+ * A write that would sign anything outside signNote, or change a signature: isSigned true
+ * anywhere, and any isSigned on a PUT (on a group note, "false" clears the signature). The
+ * gateway refuses it.
+ */
+function asksToSign(body, method = "POST") {
+  const one = (b) =>
+    b && typeof b === "object" && (["true", true, 1, "1"].includes(b.isSigned) || (String(method).toUpperCase() === "PUT" && b.isSigned !== undefined));
   return Array.isArray(body) ? body.some(one) : one(body);
 }
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.43.2 (2026-12-13)
+
+- **`sign_note` signs group notes** (dental-office-suite#5). The first live test on PatNum 8133 found that Open Dental refuses `POST /procnotes` on a group note ("Procedure is for a GroupNote procedure"). Nothing was changed.
+  - For a `~GRP~` procedure it now writes through `PUT /procedurelogs/{ProcNum}/GroupNote` with the shown text plus the attestation and `isSigned: "true"` (Open Dental 25.2.38 or newer; TDC runs 26.2).
+  - It reads the note back, and also checks Open Dental's group-note list, which reports whether the note is signed.
+  - Ordinary procedure notes are unchanged.
+- **The gateway refuses `isSigned` on any pass-through `PUT`.** On a group note, `isSigned: "false"` clears the signature. No key can make that call today; this keeps it that way.
+- **The demo Open Dental works like Open Dental for group notes:** it refuses `POST /procnotes` on them, and answers `PUT /procedurelogs/{n}/GroupNote` and `GET /procedurelogs/GroupNotes`.
+
 ## 0.43.1 (2026-12-13)
 
 - **New report `hygiene_exams`** for Practice Numbers (#130): the doctor's exams on hygiene visits, so the hygiene department's share of production can be counted the industry way.

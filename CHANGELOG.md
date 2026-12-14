@@ -2,6 +2,10 @@
 
 
 
+
+## 0.44.2 (2026-12-14)
+
+- `autonotes_install` refuses a prompt name with anything but letters, numbers, underscores and spaces **before** writing anything. That is Open Dental's rule: the first live install stopped at "TDC Post-op Check" after 96 prompts (#138). Running it again with the fixed names adds only what is missing.
 ## 0.44.1 (2026-12-14)
 
 - `autonotes_install` puts Auto Notes into a folder **already in Open Dental under any name**, such as the office's "Smart Notes" folder (Ryan, 2026-12-14, #138). It only references that folder; it never makes or renames one. A folder it would make still has to start with "TDC ", and a folder name that is in neither form is refused before anything is written.

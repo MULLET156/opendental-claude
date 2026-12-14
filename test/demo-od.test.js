@@ -691,6 +691,7 @@ test("autonotes_install (#138): dry run first, adds only missing TDC prompts, fo
   const refused = async (body, re) => assert.rejects(notes.action("autonotes_install", { ...body, install: true }), (e) => e.status === 400 && re.test(e.message), JSON.stringify(body).slice(0, 120));
   await refused({ ...set, prompts: [...set.prompts, { Descript: "Shade 2", ControlType: "Text", ControlLabel: "x" }] }, /must start with "TDC "/);
   await refused({ ...set, prompts: [{ ...set.prompts[0], ControlType: "Checkbox" }, ...set.prompts.slice(1)] }, /ControlType/);
+  await refused({ ...set, prompts: [...set.prompts, { Descript: "TDC Post-op Check", ControlType: "Text", ControlLabel: "x" }] }, /letters, numbers, underscores and spaces/);
   await refused({ ...set, prompts: [{ ...set.prompts[0], ControlOptions: "" }, ...set.prompts.slice(1)] }, /ControlOptions is missing/);
   await refused({ ...set, prompts: set.prompts.slice(1) }, /TDC Test Shade/);
   await refused({ ...set, autonotes: [...set.autonotes, set.autonotes[1]] }, /twice/);

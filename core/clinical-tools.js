@@ -143,7 +143,12 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
 
   async function allCodes() {
     if (!codeCache) {
-      const { rows } = await od.getAll("/procedurecodes", {}, { allRows: true });
+      const { rows, truncated } = await od.getAll("/procedurecodes", {}, { allRows: true });
+      // #129: a cut-off list made the office's own codes past row 1,000 look "not in the code
+      // list". Never check codes against part of the list.
+      if (truncated) {
+        throw new ODError(`Only the first ${rows.length} of the office's procedure codes could be read, so codes can't be checked. Nothing was changed. (The gateway needs version 0.43.3 or newer.)`, { code: "too_many" });
+      }
       codeCache = rows;
     }
     return codeCache;

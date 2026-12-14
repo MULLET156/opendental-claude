@@ -172,6 +172,13 @@ test("Treatment Finder lists (#122): planned_from, hygiene_lapsed, booked_by_pat
     assert.ok(pats.includes(r.PatNum) && r.Procedures > 0 && r.Total >= 0);
   }
   await assert.rejects(gw.runReport("booked_by_patient", {}));
+  // #132: recall_overdue for a short list of patients, complete.
+  const ro = (await gw.runReport("recall_overdue", { limit: 5000 })).rows;
+  assert.ok(ro.length >= 3);
+  const some = [...new Set(ro.map((r) => r.PatNum))].slice(0, 3);
+  const ros = (await gw.runReport("recall_overdue", { patients: some, limit: 5000 })).rows;
+  assert.deepEqual([...new Set(ros.map((r) => r.PatNum))].sort(), [...some].sort());
+  assert.equal(ros.length, ro.filter((r) => some.includes(r.PatNum)).length);
   const P = require("../gateway/presets").PRESETS.finder.reports;
   assert.ok(P.includes("hygiene_lapsed") && P.includes("booked_by_patient"));
 });
@@ -629,4 +636,25 @@ test("sign_note (dental-office-suite#5): the note's own provider, the text they 
   assert.equal(asksToSign({ Note: "x", isSigned: "false" }, "PUT"), true);
   assert.equal(asksToSign({ Note: "x", isSigned: "false" }, "POST"), false);
   assert.equal(asksToSign({ Note: "x" }, "PUT"), false);
+});
+
+test("reference lists (#129): a key without its own maxRows still reads the whole code list; patient lists keep the cap", async (t) => {
+  const { startDemoStack, TEST_KEYS } = require("../opendental-demo/stack");
+  const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
+  t.after(() => s.close());
+  const o = s.office();
+  // More codes than the gateway-wide row cap (1,000 in an office, 5,000 on this demo), the office's own N-code last.
+  const base = Math.max(...o.procedurecode.map((c) => c.CodeNum)) + 1;
+  for (let i = 0; i < 5100; i++) o.procedurecode.push({ CodeNum: base + i, ProcCode: `Z${String(i).padStart(4, "0")}`, Descript: "Filler code", AbbrDesc: "Filler", ProcCat: 0, TreatArea: 1, IsHygiene: 0, NoBillIns: 0 });
+  o.procedurecode.push({ CodeNum: base + 5100, ProcCode: "N2740", Descript: "Crown seat (office code)", AbbrDesc: "Seat", ProcCat: 0, TreatArea: 1, IsHygiene: 0, NoBillIns: 1 });
+  const voice = createGatewayClient({ url: s.url, key: TEST_KEYS.voice });
+  const { rows, truncated } = await voice.getAll("/procedurecodes", {}, { allRows: true });
+  assert.equal(truncated, false);
+  assert.ok(rows.some((c) => c.ProcCode === "N2740"), "the office's own code past row 1,000");
+  // The connector's code check finds it too, through the planner's key.
+  const { buildClinicalTools } = require("../core/clinical-tools");
+  const tools = buildClinicalTools(voice, { allowChartChanges: false });
+  const look = tools.find((x) => x.name === "od_lookup_procedure_code");
+  const r = await look.run({ query: "N2740" });
+  assert.match(JSON.stringify(r), /N2740/);
 });

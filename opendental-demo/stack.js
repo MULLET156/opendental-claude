@@ -33,7 +33,8 @@ async function startDemoStack({ port = 8787, odPort = 30223, host = "127.0.0.1",
   if (!["127.0.0.1", "localhost", "::1"].includes(host)) throw new Error("The demo with published test keys runs on this computer only (127.0.0.1).");
   const od = await startDemoOpenDental({ port: odPort, host, today, dataDir });
   const detector = createDetector();
-  const client = createClient({ baseUrl: od.url, ...DEMO_KEYS, maxRows: 5000, onResponse: (h) => detector.observe(h) });
+  // maxRows like the real gateway (server.js): each call passes its key's own limit (#129).
+  const client = createClient({ baseUrl: od.url, ...DEMO_KEYS, maxRows: 20000, onResponse: (h) => detector.observe(h) });
   const config = validateConfig({
     listen: { host, port: port || 8787 }, // (port 0 = any free port, for tests)
     auditLogDir: null,

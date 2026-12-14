@@ -274,7 +274,9 @@ function createSelfUpdater({
           fs.mkdirSync(path.dirname(path.join(tmp, rel2)), { recursive: true });
           fs.writeFileSync(path.join(tmp, rel2), f.data);
         }
-        if (versionIn(tmp) !== v) throw new Error("the download's version doesn't match the release");
+        const inside = versionIn(tmp);
+        // #134: name both, so a mismatch can be explained from the status alone.
+        if (inside !== v) throw new Error(`the download's version doesn't match the release (release v${v}, version.json inside: ${inside === null ? "missing or unreadable" : `v${inside}`})`);
         const failed = selfTest(path.join(tmp, "server", "main.js"));
         if (failed) {
           fs.rmSync(tmp, { recursive: true, force: true });

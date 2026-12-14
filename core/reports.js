@@ -627,15 +627,16 @@ WHERE c.ClaimStatus IN ('U', 'W', 'H') ORDER BY c.DateService LIMIT 1000`,
 
   recall_overdue: {
     category: "patients",
-    description: "Active patients whose recall is past due and not scheduled.",
-    params: { limit: { type: "int", default: 200 } },
+    description: "Active patients whose recall is past due and not scheduled. patients (ids, up to 500) limits it to those patients, for a complete answer about a short list.",
+    // #132: patients, like finder_patients and insurance_remaining.
+    params: { limit: { type: "int", default: 200 }, patients: { type: "ids" } },
     sql: (p) => `SELECT r.PatNum, p.LName, p.FName, rt.Description AS RecallType, r.DateDue,
   p.HmPhone, p.WirelessPhone, p.Email
 FROM recall r
 JOIN recalltype rt ON rt.RecallTypeNum = r.RecallTypeNum
 JOIN patient p ON p.PatNum = r.PatNum
 WHERE r.DateDue < CURDATE() AND r.DateDue > '0001-01-01' AND r.DateScheduled = '0001-01-01'
-  AND r.IsDisabled = 0 AND p.PatStatus = 0
+  AND r.IsDisabled = 0 AND p.PatStatus = 0${and(p.patients && `r.PatNum IN (${p.patients})`)}
 ORDER BY r.DateDue LIMIT ${Math.min(Math.max(Number(p.limit), 1), 5000)}`,
   },
 

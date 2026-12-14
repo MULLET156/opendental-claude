@@ -50,7 +50,7 @@ const PRESETS = {
   // Treatment Planner; writes notes only (the visit's group note, appended procedure notes);
   // never plans, never charts procedures; signs only through sign_note (#5).
   notes: {
-    description: "Smart Notes: read the chart, today's schedule, plans and notes; write the visit's group note and append to procedure notes; sign a note only on its own provider's tap (action sign_note). Never plans or charts procedures, never signs plans.",
+    description: "Smart Notes: read the chart, today's schedule, plans and notes; write the visit's group note and append to procedure notes; sign a note only on its own provider's tap (action sign_note); add the office's own TDC Auto Notes (action autonotes_install, dry run first, adds only). Never plans or charts procedures, never signs plans.",
     allow: [
       {
         methods: ["GET"],
@@ -60,7 +60,8 @@ const PRESETS = {
     ],
     reports: ["daysheet", "unsigned_notes", "patient_treatment_plan", "tooth_numbering", "procedure_buttons"],
     // The one way a note is signed: on its own provider's tap (dental-office-suite#5).
-    actions: ["sign_note"],
+    // autonotes_install: the office's own "TDC …" Auto Notes, added only (#138).
+    actions: ["sign_note", "autonotes_install"],
     maxBodyBytes: 256 * 1024,
   },
 

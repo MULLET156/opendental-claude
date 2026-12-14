@@ -35,6 +35,23 @@ const BENEFIT_FIELDS = { PlanNum: "int", PatPlanNum: "int", CovCatNum: "int", Be
 
 function createFakeApi(office) {
   const o = office;
+  // Auto Notes (templates, no patient data); writable like Open Dental 22.3+, no DELETE (#138).
+  if (!o.autonote) {
+    o.autonote = [
+      { AutoNoteNum: 1, AutoNoteName: "Crown prep", MainText: "Crown prep #[Prompt:\"Tooth\"]. Shade [Prompt:\"Shade\"]. Temp cemented with [Prompt:\"Temp cement\"].", Category: 0 },
+      { AutoNoteNum: 2, AutoNoteName: "Adult prophy", MainText: "Adult prophy. Home care: [Prompt:\"Home care\"].", Category: 0 },
+      { AutoNoteNum: 3, AutoNoteName: "Composite", MainText: "Composite #[Prompt:\"Tooth\"] [Prompt:\"Surfaces\"]. Shade [Prompt:\"Shade\"]. Etch, bond, cured. Occlusion checked.", Category: 0 },
+      { AutoNoteNum: 4, AutoNoteName: "Periodic exam", MainText: "Periodic exam. Oral cancer screening negative. Findings: [Prompt:\"Findings\"].", Category: 0 },
+    ];
+    o.autonotecontrol = [
+      { AutoNoteControlNum: 1, Descript: "Tooth", ControlType: "Text", ControlLabel: "Tooth", ControlOptions: "" },
+      { AutoNoteControlNum: 2, Descript: "Shade", ControlType: "OneResponse", ControlLabel: "Shade", ControlOptions: "A1\r\nA2\r\nA3\r\nB1" },
+      { AutoNoteControlNum: 3, Descript: "Temp cement", ControlType: "OneResponse", ControlLabel: "Temp cement", ControlOptions: "TempBond\r\nIntegrity" },
+      { AutoNoteControlNum: 4, Descript: "Home care", ControlType: "OneResponse", ControlLabel: "Home care", ControlOptions: "Good\r\nFair\r\nPoor" },
+      { AutoNoteControlNum: 5, Descript: "Surfaces", ControlType: "Text", ControlLabel: "Surfaces", ControlOptions: "" },
+      { AutoNoteControlNum: 6, Descript: "Findings", ControlType: "Text", ControlLabel: "Findings", ControlOptions: "" },
+    ];
+  }
   const next = (table, key) => Math.max(0, ...o[table].map((r) => r[key])) + 1;
   const code = (n) => o.procedurecode.find((c) => c.CodeNum === n);
   const codeByProc = (c) => o.procedurecode.find((x) => x.ProcCode.toUpperCase() === String(c || "").toUpperCase());
@@ -114,28 +131,38 @@ function createFakeApi(office) {
       const pr = o.provider.find((x) => x.ProvNum === Number(m[1]));
       return pr ? ok(pr) : notFound("Provider");
     }
-    // Auto Notes (templates, no patient data).
-    if (p === "/autonotes" && M === "GET")
-      return ok([
-        { AutoNoteNum: 1, AutoNoteName: "Crown prep", MainText: "Crown prep #[Prompt:\"Tooth\"]. Shade [Prompt:\"Shade\"]. Temp cemented with [Prompt:\"Temp cement\"].", Category: 0 },
-        { AutoNoteNum: 2, AutoNoteName: "Adult prophy", MainText: "Adult prophy. Home care: [Prompt:\"Home care\"].", Category: 0 },
-        { AutoNoteNum: 3, AutoNoteName: "Composite", MainText: "Composite #[Prompt:\"Tooth\"] [Prompt:\"Surfaces\"]. Shade [Prompt:\"Shade\"]. Etch, bond, cured. Occlusion checked.", Category: 0 },
-        { AutoNoteNum: 4, AutoNoteName: "Periodic exam", MainText: "Periodic exam. Oral cancer screening negative. Findings: [Prompt:\"Findings\"].", Category: 0 },
-      ]);
-    if (p === "/autonotecontrols" && M === "GET")
-      return ok([
-        { AutoNoteControlNum: 1, Descript: "Tooth", ControlType: "Text", ControlLabel: "Tooth", ControlOptions: "" },
-        { AutoNoteControlNum: 2, Descript: "Shade", ControlType: "OneResponse", ControlLabel: "Shade", ControlOptions: "A1\r\nA2\r\nA3\r\nB1" },
-        { AutoNoteControlNum: 3, Descript: "Temp cement", ControlType: "OneResponse", ControlLabel: "Temp cement", ControlOptions: "TempBond\r\nIntegrity" },
-        { AutoNoteControlNum: 4, Descript: "Home care", ControlType: "OneResponse", ControlLabel: "Home care", ControlOptions: "Good\r\nFair\r\nPoor" },
-        { AutoNoteControlNum: 5, Descript: "Surfaces", ControlType: "Text", ControlLabel: "Surfaces", ControlOptions: "" },
-        { AutoNoteControlNum: 6, Descript: "Findings", ControlType: "Text", ControlLabel: "Findings", ControlOptions: "" },
-      ]);
+    // Auto Notes (templates, no patient data). POST like Open Dental 22.3+; no DELETE (#138).
+    if (p === "/autonotes" && M === "GET") return page(o.autonote.filter((r) => !q.Category || String(r.Category) === String(q.Category)), q);
+    if (p === "/autonotes" && M === "POST") {
+      if (!b.AutoNoteName || !b.MainText) return bad("AutoNoteName and MainText are required.");
+      const cat = Number(b.Category) || 0;
+      if (cat && !o.definition.some((d) => d.DefNum === cat && d.Category === 41)) return bad("Category is not an Auto Note category.");
+      const row = { AutoNoteNum: next("autonote", "AutoNoteNum"), AutoNoteName: String(b.AutoNoteName), MainText: String(b.MainText), Category: cat };
+      o.autonote.push(row);
+      return ok(row, 201);
+    }
+    if (p === "/autonotecontrols" && M === "GET") return page(o.autonotecontrol, q);
+    if (p === "/autonotecontrols" && M === "POST") {
+      if (!b.Descript || !b.ControlLabel || !["Text", "OneResponse", "MultiResponse"].includes(b.ControlType)) return bad("Descript, ControlType and ControlLabel are required.");
+      if (b.ControlType !== "Text" && !b.ControlOptions) return bad("ControlOptions is required.");
+      const row = { AutoNoteControlNum: next("autonotecontrol", "AutoNoteControlNum"), Descript: String(b.Descript), ControlType: b.ControlType, ControlLabel: String(b.ControlLabel), ControlOptions: String(b.ControlOptions || "") };
+      o.autonotecontrol.push(row);
+      return ok(row, 201);
+    }
     if ((m = p.match(/^\/providers\/(\d+)$/))) {
       const x = o.provider.find((r) => r.ProvNum === Number(m[1]));
       return x ? ok(x) : notFound("Provider");
     }
     if (p === "/operatories" && M === "GET") return page(o.operatory, q);
+    if (p === "/definitions/DefCatOptions" && M === "GET")
+      return ok([{ Category: 41, category: "AutoNoteCats", CanEditName: "true", EnableValue: "false", EnableColor: "false", CanHide: "true", IsValueDefNum: "false", DoShowNoColor: "false" }].filter((r) => !q.Category || String(r.Category) === String(q.Category)));
+    if (p === "/definitions" && M === "POST") {
+      // Only Auto Note folders here (#138); Open Dental takes "category" by name.
+      if (b.category !== "AutoNoteCats" || !b.ItemName) return bad("category and ItemName are required.");
+      const row = { DefNum: next("definition", "DefNum"), Category: 41, ItemName: String(b.ItemName), ItemValue: "", ItemOrder: o.definition.filter((d) => d.Category === 41).length, IsHidden: String(b.IsHidden || "false") };
+      o.definition.push(row);
+      return ok(row, 201);
+    }
     if (p === "/definitions" && M === "GET") return page(o.definition.filter((d) => !q.Category || String(d.Category) === String(q.Category)), q);
     if (p === "/procedurecodes" && M === "GET") return page(o.procedurecode, q);
     if (p === "/laboratories" && M === "GET") return page(o.laboratory.map((l) => ({ ...l, IsHidden: tf(l.IsHidden) })), q);

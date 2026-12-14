@@ -27,6 +27,7 @@ const { findApp, allowsPath, allowsReport } = require("./config");
 const { matchCaseKeys } = require("./lab-sync");
 const { labReadyNote } = require("../core/lab-ready");
 const { signNote, asksToSign } = require("../core/sign-note");
+const { installAutoNotes } = require("../core/autonotes-install");
 
 // The most rows any key may ask for in one call (#101).
 const MAX_ROWS_LIMIT = 20000;
@@ -49,6 +50,10 @@ const ACTIONS = {
   // provider's tap, after showing the final text. Body: { PatNum, ProcNum, ProvNum, login,
   // shownNote }. All checks in core/sign-note.js; the note says who signed.
   sign_note: async (od, b) => ({ signed: await signNote(od, { patNum: b.PatNum, procNum: b.ProcNum, provNum: b.ProvNum, login: b.login, shownNote: b.shownNote }) }),
+  // opendental-claude#138 (Ryan, 2026-12-13): Smart Notes puts the office's reviewed "TDC …"
+  // Auto Notes into Open Dental. Dry run unless { "install": true }; only adds missing ones,
+  // never changes or deletes. Body: { prompts: [...], autonotes: [...], install }.
+  autonotes_install: async (od, b) => ({ autonotes: await installAutoNotes(od, b) }),
   lab_ready_note: async (od, b) => ({ note: await labReadyNote(od, { patNum: b.PatNum, aptNum: b.AptNum, labCaseNum: b.LabCaseNum }) }),
 };
 

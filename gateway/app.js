@@ -28,6 +28,7 @@ const { matchCaseKeys } = require("./lab-sync");
 const { labReadyNote } = require("../core/lab-ready");
 const { signNote, asksToSign } = require("../core/sign-note");
 const { installAutoNotes } = require("../core/autonotes-install");
+const { planChange } = require("../core/plan-change");
 
 // The most rows any key may ask for in one call (#101).
 const MAX_ROWS_LIMIT = 20000;
@@ -54,6 +55,11 @@ const ACTIONS = {
   // Auto Notes into Open Dental. Dry run unless { "install": true }; only adds missing ones,
   // never changes or deletes. Body: { prompts: [...], autonotes: [...], install }.
   autonotes_install: async (od, b) => ({ autonotes: await installAutoNotes(od, b) }),
+  // opendental-claude#142 (Ryan, 2026-12-14): while writing the note, Smart Notes changes a
+  // planned procedure's surfaces/code or removes it (e.g. a buildup that wasn't needed).
+  // Planned procedures of the named patient only; read back. Body: { PatNum, ProcNum,
+  // surfaces?, procCode? } or { PatNum, ProcNum, remove: true }.
+  plan_change: async (od, b) => planChange(od, b),
   lab_ready_note: async (od, b) => ({ note: await labReadyNote(od, { patNum: b.PatNum, aptNum: b.AptNum, labCaseNum: b.LabCaseNum }) }),
 };
 

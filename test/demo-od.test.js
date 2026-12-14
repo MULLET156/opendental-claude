@@ -750,3 +750,44 @@ test("autonotes_install (#138): dry run first, adds only missing TDC prompts, fo
   assert.equal(o.definition.length, defs, "no folder made");
   assert.equal(sn.ItemName, "Smart Notes");
 });
+
+test("plan_change (#142): Smart Notes changes a planned procedure's surfaces/code or removes it; never completed work", async (t) => {
+  const { startDemoStack, TEST_KEYS } = require("../opendental-demo/stack");
+  const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
+  t.after(() => s.close());
+  const notes = createGatewayClient({ url: s.url, key: TEST_KEYS.notes });
+  const o = s.office();
+  const code = (c) => o.procedurecode.find((x) => x.ProcCode === c).CodeNum;
+  const tp = o.procedurelog.find((p) => p.ProcStatus === 1 && p.CodeNum === code("D2392"));
+  assert.ok(tp, "the demo has a planned MO-type composite");
+  const done = o.procedurelog.find((p) => p.ProcStatus === 2 && p.PatNum !== tp.PatNum);
+
+  // Only Smart Notes' key; the pass-through still can't change procedures for it.
+  await assert.rejects(createGatewayClient({ url: s.url, key: TEST_KEYS.daysheet }).action("plan_change", { PatNum: tp.PatNum, ProcNum: tp.ProcNum, surfaces: "MOD" }), (e) => e.status === 403);
+  await assert.rejects(notes.request("PUT", `/procedurelogs/${tp.ProcNum}`, { body: { Surf: "MOD" } }), (e) => e.status === 403);
+
+  const refused = (body, status, re) => assert.rejects(notes.action("plan_change", body), (e) => e.status === status && re.test(e.message), JSON.stringify(body));
+  await refused({ PatNum: tp.PatNum + 1, ProcNum: tp.ProcNum, surfaces: "MOD" }, 403, /different patient/);
+  await refused({ PatNum: done.PatNum, ProcNum: done.ProcNum, surfaces: "MOD" }, 403, /only planned procedures/);
+  await refused({ PatNum: done.PatNum, ProcNum: done.ProcNum, remove: true }, 403, /only planned procedures/);
+  await refused({ PatNum: tp.PatNum, ProcNum: tp.ProcNum, ToothNum: "3" }, 400, /Only surfaces, procCode or remove/);
+  await refused({ PatNum: tp.PatNum, ProcNum: tp.ProcNum, remove: true, surfaces: "MO" }, 400, /not both/);
+  await refused({ PatNum: tp.PatNum, ProcNum: tp.ProcNum }, 400, /Send surfaces/);
+  assert.equal(o.procedurelog.find((p) => p.ProcNum === tp.ProcNum).CodeNum, code("D2392"), "nothing changed");
+
+  // Add a surface: MO D2392 → MOD D2393, read back.
+  const r = await notes.action("plan_change", { PatNum: tp.PatNum, ProcNum: tp.ProcNum, surfaces: "MOD", procCode: "D2393" });
+  assert.equal(r.before.procCode, "D2392");
+  assert.equal(r.after.procCode, "D2393");
+  assert.equal(r.after.Surf, "MOD");
+  assert.equal(r.after.ToothNum, r.before.ToothNum, "the tooth stays");
+  assert.equal(r.after.ProcStatus, "TP");
+
+  // Remove a planned buildup that wasn't needed.
+  const bu = { ...tp, ProcNum: Math.max(...o.procedurelog.map((p) => p.ProcNum)) + 1, CodeNum: code("D2950"), Surf: "" };
+  o.procedurelog.push(bu);
+  const gone = await notes.action("plan_change", { PatNum: bu.PatNum, ProcNum: bu.ProcNum, remove: true });
+  assert.equal(gone.removed.procCode, "D2950");
+  assert.ok(!o.procedurelog.some((p) => p.ProcNum === bu.ProcNum));
+  assert.ok(o.procedurelog.some((p) => p.ProcNum === done.ProcNum), "completed work untouched");
+});

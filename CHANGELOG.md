@@ -4,6 +4,13 @@
 
 
 
+
+## 0.45.0 (2026-12-14)
+
+- **Gateway action `plan_change`** for Smart Notes (#142; Ryan, 2026-12-14: "add, subtract surfaces on plan or remove buildup" while writing the note).
+  - One **treatment-planned** procedure of the named patient: change only its surfaces and/or code (MO D2392 → MOD D2393), or remove it (a planned D2950 buildup that wasn't needed).
+  - Completed work is refused ("change it in Open Dental"). Tooth, priority, provider and everything else stay. Each change is read back.
+  - Uses the connector's own `od_update_planned_procedure` / `od_remove_planned_procedure` checks. Notes key only; its pass-through still can't change procedures.
 ## 0.44.3 (2026-12-14)
 
 - **`sign_note` on a group note checks the attached procedures first** (dental-office-suite#5). TDC has Open Dental's "Procedure Group Notes aggregate" on, and with it every save of a group note through the API puts the attached procedures' current notes in front of the text sent. In the live test, a procedure note written after the group note was made ended up in the signed text. Now:

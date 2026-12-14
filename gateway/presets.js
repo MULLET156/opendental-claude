@@ -109,6 +109,7 @@ const PRESETS = {
       "staff_hours_by_employee",
       "case_acceptance",
       "net_production_by_month",
+      "hygiene_exams",
       "new_patients_by_source",
       "visit_counts",
       "new_patients_by_month",

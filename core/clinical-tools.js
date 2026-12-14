@@ -835,6 +835,66 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
       },
     },
     {
+      name: "od_save_treatment_plan",
+      annotations: WRITE,
+      description:
+        "CHART CHANGE. Save a copy of an Active or Inactive treatment plan as a Saved treatment plan: a fixed snapshot of its procedures with their codes, teeth, priorities and fees, as Open Dental's own Save TP button does. Open Dental's way to show treatment options (e.g. Option B - Bridge) without them on the chart. The copy is unsigned. Confirm the plan and heading with the user first.",
+      inputSchema: obj(
+        { pat_num: int("PatNum"), treat_plan_num: int("TreatPlanNum of the Active or Inactive plan to copy."), heading: str("Optional heading for the saved copy (default: the plan's heading).") },
+        ["pat_num", "treat_plan_num"]
+      ),
+      run: async (a) => {
+        needChart();
+        const patNum = recordId("pat_num", a.pat_num);
+        const planNum = recordId("treat_plan_num", a.treat_plan_num);
+        const plan = await getPlan(planNum, patNum);
+        if (plan.TPStatus === "Saved") throw new ODError("That plan is already a Saved plan. Nothing was changed.", { code: "bad_input" });
+        const body = { TreatPlanNum: planNum };
+        if (a.heading) body.Heading = checkText("heading", a.heading, 200);
+        const saved = await od.request("POST", "/treatplans/Saved", { body });
+        const savedNum = Number(saved && saved.TreatPlanNum);
+        if (!savedNum) throw new ODError("Open Dental did not return the saved plan's number; check the Treatment Plan module before retrying.", { code: "not_applied" });
+        // Read back: the saved plan and its procedure lines (proctps).
+        const back = await getPlan(savedNum, patNum);
+        const items = await listAll(od, "/proctps", { TreatPlanNum: savedNum });
+        if (back.TPStatus !== "Saved") throw new ODError(`Plan ${savedNum} was made but is ${back.TPStatus}, not Saved. Check it in Open Dental.`, { code: "not_applied" });
+        return out({ treatment_plan: back, items }, { verified: "Read back from Open Dental after saving." });
+      },
+    },
+    {
+      name: "od_delete_treatment_plan",
+      annotations: WRITE_DESTRUCTIVE,
+      description:
+        "CHART CHANGE. Delete a treatment plan: an unsigned Saved plan, or an Inactive plan with no treatment-planned procedures left on it (remove or move them first). Never the Active plan, never a signed plan. Procedures themselves are never deleted here. State exactly which plan and get a clear yes first.",
+      inputSchema: obj({ pat_num: int("PatNum"), treat_plan_num: int("TreatPlanNum") }, ["pat_num", "treat_plan_num"]),
+      run: async (a) => {
+        needChart();
+        const patNum = recordId("pat_num", a.pat_num);
+        const planNum = recordId("treat_plan_num", a.treat_plan_num);
+        const plan = await getPlan(planNum, patNum);
+        if (plan.TPStatus === "Active") throw new ODError("The Active treatment plan can't be deleted. Nothing was changed.", { code: "forbidden" });
+        if (String(plan.isSigned) === "true" || (plan.Signature && String(plan.Signature).trim()) || (plan.SignaturePractice && String(plan.SignaturePractice).trim())) {
+          throw new ODError(`Treatment plan ${planNum} is signed and can't be deleted. Nothing was changed.`, { code: "forbidden" });
+        }
+        if (plan.TPStatus !== "Saved") {
+          const attached = await listAll(od, "/treatplanattaches", { TreatPlanNum: planNum });
+          for (const t of Array.isArray(attached) ? attached : []) {
+            let p = null;
+            try { p = await getProc(Number(t.ProcNum), patNum); } catch { p = null; }
+            if (p && PLANNED.has(statusOf(p))) {
+              throw new ODError(`Treatment plan ${planNum} still has planned procedure ${t.ProcNum} on it; remove or move it first. Nothing was changed.`, { code: "forbidden" });
+            }
+          }
+        }
+        await od.request("DELETE", `/treatplans/${planNum}`);
+        const left = await listAll(od, "/treatplans", { PatNum: patNum });
+        if (Array.isArray(left) && left.some((t) => Number(t.TreatPlanNum) === planNum)) {
+          throw new ODError(`Open Dental still shows treatment plan ${planNum}. Check it before retrying.`, { code: "not_applied" });
+        }
+        return out({ deleted: planNum, heading: plan.Heading || "", status: plan.TPStatus }, { verified: "Read back: the plan is gone." });
+      },
+    },
+    {
       name: "od_add_to_treatment_plan",
       annotations: WRITE,
       description:

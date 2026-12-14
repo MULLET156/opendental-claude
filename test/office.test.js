@@ -139,6 +139,32 @@ test("detector: the header decides; an error answer from the demo still says dem
   assert.equal(d.value(), "demo");
 });
 
+test("Option B as a Saved plan, then the temporary procedures and plan removed (Treatment Planner, gateway mode)", async () => {
+  const od = client("voice");
+  const tools = Object.fromEntries(buildClinicalTools(od, { allowChartChanges: true }).map((t) => [t.name, t]));
+  const pat = 1006;
+  const plan = (await tools.od_create_treatment_plan.run({ pat_num: pat, heading: "Option B - Bridge" })).results;
+  const a = (await tools.od_plan_procedure.run({ pat_num: pat, proc_code: "D2740", tooth: "4", treat_plan_num: plan.TreatPlanNum })).results.procedure;
+  const b = (await tools.od_plan_procedure.run({ pat_num: pat, proc_code: "D2740", tooth: "6", treat_plan_num: plan.TreatPlanNum })).results.procedure;
+  // The inactive plan can't be deleted while planned procedures are still on it.
+  await assert.rejects(tools.od_delete_treatment_plan.run({ pat_num: pat, treat_plan_num: plan.TreatPlanNum }), /still has planned procedure/);
+  const saved = (await tools.od_save_treatment_plan.run({ pat_num: pat, treat_plan_num: plan.TreatPlanNum })).results;
+  assert.equal(saved.treatment_plan.TPStatus, "Saved");
+  assert.equal(saved.treatment_plan.Heading, "Option B - Bridge");
+  assert.deepEqual(saved.items.map((i) => [i.ProcCode, i.ToothNumTP]), [["D2740", "4"], ["D2740", "6"]]);
+  // The temporary planned procedures go, then the empty inactive plan.
+  await tools.od_remove_planned_procedure.run({ pat_num: pat, proc_num: a.ProcNum });
+  await tools.od_remove_planned_procedure.run({ pat_num: pat, proc_num: b.ProcNum });
+  const del = (await tools.od_delete_treatment_plan.run({ pat_num: pat, treat_plan_num: plan.TreatPlanNum })).results;
+  assert.equal(del.deleted, plan.TreatPlanNum);
+  // The Saved plan stays, with its lines; it can be deleted too (Undo), but never the Active plan.
+  const plans = (await tools.od_get_treatment_plans.run({ pat_num: pat })).results;
+  const kept = plans.find((x) => x.TreatPlanNum === saved.treatment_plan.TreatPlanNum);
+  assert.equal(kept.items.length, 2);
+  await tools.od_delete_treatment_plan.run({ pat_num: pat, treat_plan_num: kept.TreatPlanNum });
+  assert.ok(!(await tools.od_get_treatment_plans.run({ pat_num: pat })).results.some((x) => x.TreatPlanNum === kept.TreatPlanNum));
+});
+
 test("the existing chart tools work unchanged in gateway mode (plan, priorities, status, group note, read-back)", async () => {
   const od = client("voice");
   const tools = Object.fromEntries(buildClinicalTools(od, { allowChartChanges: true }).map((t) => [t.name, t]));

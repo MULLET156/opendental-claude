@@ -213,6 +213,7 @@ function buildOffice({ today = localToday(), seed = 7 } = {}) {
     labcase: [],
     treatplan: [],
     treatplanattach: [],
+    proctp: [],
     toothinitial: [],
     // Medication list: generics name themselves "Generic (Brand)" and link to themselves;
     // brands link to their generic. Invented, like everything in the demo.

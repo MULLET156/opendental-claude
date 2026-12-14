@@ -4,7 +4,8 @@
  * Dental's API (opendental-claude#138, Ryan 2026-12-13: "do the gateway action").
  *
  * Smart Notes sends its reviewed set (TDC's "TDC …" notes). This only ADDS what is missing:
- *  - every prompt, Auto Note and folder name must start with the set's prefix ("TDC");
+ *  - every prompt and Auto Note name must start with the set's prefix ("TDC"), and so must a
+ *    folder it makes; a folder already in Open Dental is used under any name ("Smart Notes");
  *  - a name that already exists in Open Dental is left alone, even if its text differs
  *    (reported as "differs", so a person can look);
  *  - nothing is ever changed or deleted (Open Dental's API has no DELETE for Auto Notes, so a
@@ -71,7 +72,9 @@ function cleanSet(body) {
     if (!x || typeof x !== "object") throw bad(`${w} must be an object.`);
     const AutoNoteName = named(w, "AutoNoteName", x.AutoNoteName, LIMITS.AutoNoteName);
     const MainText = text(w, "MainText", x.MainText, LIMITS.MainText, { multiline: true });
-    const folder = x.folder === undefined || x.folder === null || x.folder === "" ? "" : named(w, "folder", x.folder, LIMITS.folder);
+    // A folder already in Open Dental may have any name (Ryan, 2026-12-14: the office's "Smart
+    // Notes" folder); a folder this would make must start with "TDC " (checked in plan()).
+    const folder = x.folder === undefined || x.folder === null || x.folder === "" ? "" : text(w, "folder", x.folder, LIMITS.folder);
     const uses = [...MainText.matchAll(PROMPT_RE)].map((m) => m[1]);
     return { AutoNoteName, MainText, folder, uses };
   });
@@ -124,7 +127,8 @@ function plan(set, office) {
   const out = { folders: { create: [], existing: [] }, prompts: { create: [], same: [], differs: [] }, autonotes: { create: [], same: [], differs: [] }, problems: [] };
   for (const f of [...new Set(set.notes.map((x) => x.folder).filter(Boolean))]) {
     const d = cats.get(f);
-    if (!d) out.folders.create.push(f);
+    if (!d && f !== PREFIX && !f.startsWith(`${PREFIX} `)) out.problems.push(`Folder "${f}" isn't in Open Dental. Only folders starting with "${PREFIX} " are made here; use an existing folder or add it in Setup → Definitions → Auto Note Categories.`);
+    else if (!d) out.folders.create.push(f);
     else out.folders.existing.push({ name: f, DefNum: Number(d.DefNum), hidden: String(d.IsHidden) === "true" });
   }
   for (const x of set.prompts) {

@@ -694,7 +694,7 @@ test("autonotes_install (#138): dry run first, adds only missing TDC prompts, fo
   await refused({ ...set, prompts: [{ ...set.prompts[0], ControlOptions: "" }, ...set.prompts.slice(1)] }, /ControlOptions is missing/);
   await refused({ ...set, prompts: set.prompts.slice(1) }, /TDC Test Shade/);
   await refused({ ...set, autonotes: [...set.autonotes, set.autonotes[1]] }, /twice/);
-  await refused({ ...set, autonotes: [{ ...set.autonotes[0], folder: "Restorative" }] }, /must start with "TDC "/);
+  await refused({ ...set, autonotes: [{ ...set.autonotes[0], folder: "Restorative" }] }, /Folder "Restorative" isn't in Open Dental/);
   await refused({ prompts: set.prompts }, /Send/);
   assert.equal(o.autonote.length, before.notes, "nothing written when the set is refused");
 
@@ -717,4 +717,17 @@ test("autonotes_install (#138): dry run first, adds only missing TDC prompts, fo
   assert.equal(comp.MainText, "Edited by hand in Open Dental.");
   assert.equal(o.autonote.length, before.notes + 2);
   assert.ok(o.autonote.some((r) => r.AutoNoteName === "Crown prep"), "the office's own notes are untouched");
+
+  // An existing folder under any name (Ryan, 2026-12-14: the office's "Smart Notes" folder): used, never made or renamed.
+  const sn = { DefNum: 9504, Category: 41, ItemName: "Smart Notes", ItemValue: "", ItemOrder: 0, IsHidden: "false" };
+  o.definition.push(sn);
+  const defs = o.definition.length;
+  const inSn = { prompts: set.prompts, autonotes: [{ AutoNoteName: "TDC Test In Folder", folder: "Smart Notes", MainText: 'Shade [Prompt:"TDC Test Shade"].' }] };
+  const snDry = (await notes.action("autonotes_install", inSn)).autonotes;
+  assert.deepEqual(snDry.folders, { create: [], existing: [{ name: "Smart Notes", DefNum: 9504, hidden: false }] });
+  const snDone = (await notes.action("autonotes_install", { ...inSn, install: true })).autonotes;
+  assert.deepEqual(snDone.created, { folders: [], prompts: [], autonotes: ["TDC Test In Folder"] });
+  assert.equal(o.autonote.find((r) => r.AutoNoteName === "TDC Test In Folder").Category, 9504);
+  assert.equal(o.definition.length, defs, "no folder made");
+  assert.equal(sn.ItemName, "Smart Notes");
 });

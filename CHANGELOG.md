@@ -1,5 +1,15 @@
 # Changelog
 
+
+## 0.44.0 (2026-12-13)
+
+- **Gateway action `autonotes_install`** for Smart Notes (#138; Ryan, 2026-12-13). It puts the office's reviewed "TDC …" Auto Notes into Open Dental through its API (`POST /definitions` for the folders, `/autonotecontrols`, `/autonotes`).
+  - A **dry run** by default: it reads Open Dental and answers what it would create.
+  - Adds only what's missing, in order: folders, prompts, Auto Notes. It never changes or deletes anything; a name that's already there is reported as `same` or `differs` and left alone.
+  - Refuses names that don't start with "TDC ", unknown prompt types, options missing, duplicates, and Auto Notes whose `[Prompt:"…"]` isn't there. Reads everything back afterwards. Running it again only adds what's still missing.
+  - Notes key only. The pass-through still can't write Auto Notes.
+- Demo Open Dental: Auto Notes, prompts and Auto Note folders can be added (no delete, like Open Dental).
+
 ## 0.43.4 (2026-12-13)
 
 - **Office Tasks' new module id `tasks` needs no gateway key**, like `supply` and the old `maintenance`. Without this, switching Office Tasks on would have listed it under "no gateway preset" in Settings → Status. The installer added the `tasks` module today.

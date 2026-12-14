@@ -658,3 +658,63 @@ test("reference lists (#129): a key without its own maxRows still reads the whol
   const r = await look.run({ query: "N2740" });
   assert.match(JSON.stringify(r), /N2740/);
 });
+
+test("autonotes_install (#138): dry run first, adds only missing TDC prompts, folders and Auto Notes, never changes or deletes", async (t) => {
+  const { startDemoStack, TEST_KEYS } = require("../opendental-demo/stack");
+  const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
+  t.after(() => s.close());
+  const notes = createGatewayClient({ url: s.url, key: TEST_KEYS.notes });
+  const o = s.office();
+  const set = {
+    prompts: [
+      { Descript: "TDC Test Shade", ControlType: "OneResponse", ControlLabel: "Shade", ControlOptions: "A1\nA2\nA3", fill: "smart notes only" },
+      { Descript: "TDC Test Teeth", ControlType: "MultiResponse", ControlLabel: "Teeth", ControlOptions: "3\r\n14\r\n30" },
+      { Descript: "TDC Test Remarks", ControlType: "Text", ControlLabel: "Remarks" },
+    ],
+    autonotes: [
+      { AutoNoteName: "TDC Test Composite", folder: "TDC Test Restorative", MainText: 'Composite on [Prompt:"TDC Test Teeth"], shade [Prompt:"TDC Test Shade"].\n[Prompt:"TDC Test Remarks"]', codes: ["D2391"] },
+      { AutoNoteName: "TDC Test Plain", MainText: 'Tooth [Prompt:"Tooth"] checked.' },
+    ],
+  };
+  const before = { notes: o.autonote.length, controls: o.autonotecontrol.length, defs: o.definition.length };
+
+  // Only Smart Notes' key; never through the pass-through.
+  await assert.rejects(createGatewayClient({ url: s.url, key: TEST_KEYS.voice }).action("autonotes_install", set), (e) => e.status === 403);
+  await assert.rejects(notes.request("POST", "/autonotes", { body: { AutoNoteName: "TDC X", MainText: "x" } }), (e) => e.status === 403);
+
+  const dry = (await notes.action("autonotes_install", set)).autonotes;
+  assert.equal(dry.mode, "dry_run");
+  assert.deepEqual(dry.counts, { folders: 1, prompts: 3, autonotes: 2 });
+  assert.equal(dry.canCreateFolders, true);
+  assert.deepEqual({ notes: o.autonote.length, controls: o.autonotecontrol.length, defs: o.definition.length }, before, "a dry run writes nothing");
+
+  const refused = async (body, re) => assert.rejects(notes.action("autonotes_install", { ...body, install: true }), (e) => e.status === 400 && re.test(e.message), JSON.stringify(body).slice(0, 120));
+  await refused({ ...set, prompts: [...set.prompts, { Descript: "Shade 2", ControlType: "Text", ControlLabel: "x" }] }, /must start with "TDC "/);
+  await refused({ ...set, prompts: [{ ...set.prompts[0], ControlType: "Checkbox" }, ...set.prompts.slice(1)] }, /ControlType/);
+  await refused({ ...set, prompts: [{ ...set.prompts[0], ControlOptions: "" }, ...set.prompts.slice(1)] }, /ControlOptions is missing/);
+  await refused({ ...set, prompts: set.prompts.slice(1) }, /TDC Test Shade/);
+  await refused({ ...set, autonotes: [...set.autonotes, set.autonotes[1]] }, /twice/);
+  await refused({ ...set, autonotes: [{ ...set.autonotes[0], folder: "Restorative" }] }, /must start with "TDC "/);
+  await refused({ prompts: set.prompts }, /Send/);
+  assert.equal(o.autonote.length, before.notes, "nothing written when the set is refused");
+
+  const done = (await notes.action("autonotes_install", { ...set, install: true })).autonotes;
+  assert.equal(done.mode, "install");
+  assert.deepEqual(done.created, { folders: ["TDC Test Restorative"], prompts: ["TDC Test Shade", "TDC Test Teeth", "TDC Test Remarks"], autonotes: ["TDC Test Composite", "TDC Test Plain"] });
+  const folder = o.definition.find((d) => d.Category === 41 && d.ItemName === "TDC Test Restorative");
+  const comp = o.autonote.find((r) => r.AutoNoteName === "TDC Test Composite");
+  assert.equal(comp.Category, folder.DefNum);
+  assert.equal(comp.MainText, 'Composite on [Prompt:"TDC Test Teeth"], shade [Prompt:"TDC Test Shade"].\r\n[Prompt:"TDC Test Remarks"]', "Open Dental line breaks");
+  assert.equal(o.autonotecontrol.find((r) => r.Descript === "TDC Test Shade").ControlOptions, "A1\r\nA2\r\nA3");
+  assert.equal(o.autonote.find((r) => r.AutoNoteName === "TDC Test Plain").Category, 0);
+
+  // Again: nothing new. A changed TDC note already in Open Dental is reported, not changed.
+  comp.MainText = "Edited by hand in Open Dental.";
+  const again = (await notes.action("autonotes_install", { ...set, install: true })).autonotes;
+  assert.deepEqual(again.created, { folders: [], prompts: [], autonotes: [] });
+  assert.deepEqual(again.prompts.same, ["TDC Test Shade", "TDC Test Teeth", "TDC Test Remarks"]);
+  assert.deepEqual(again.autonotes.differs, [{ name: "TDC Test Composite", fields: ["MainText"] }]);
+  assert.equal(comp.MainText, "Edited by hand in Open Dental.");
+  assert.equal(o.autonote.length, before.notes + 2);
+  assert.ok(o.autonote.some((r) => r.AutoNoteName === "Crown prep"), "the office's own notes are untouched");
+});

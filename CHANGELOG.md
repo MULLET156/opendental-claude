@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.43.4 (2026-12-13)
+
+- **Office Tasks' new module id `tasks` needs no gateway key**, like `supply` and the old `maintenance`. Without this, switching Office Tasks on would have listed it under "no gateway preset" in Settings → Status. The installer added the `tasks` module today.
+
 ## 0.43.3 (2026-12-13)
 
 - **The office's own procedure codes are found again** (#129). Treatment Planner's crown plans couldn't be confirmed at TDC: "Code N2740 is not in the office's code list". The code list was cut at the gateway's 1,000-row default, and TDC's own N-codes come after row 1,000.

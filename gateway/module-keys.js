@@ -43,7 +43,9 @@ const MODULE_PRESETS = {
 };
 
 /** Modules that don't use Open Dental (manifest "opendental": "none"): no key, nothing logged. */
-const NO_OPENDENTAL = new Set(["supply", "supply-room", "maintenance", "maintenance-tracker"]);
+// Modules that never use Open Dental: no key, and never listed as "no gateway preset".
+// Office Tasks' id is tasks (was maintenance, dental-office-suite 2026-12-13).
+const NO_OPENDENTAL = new Set(["supply", "supply-room", "maintenance", "maintenance-tracker", "tasks", "office-tasks"]);
 
 const ID_RE = /^[a-z][a-z0-9-]{0,40}$/;
 const lastSkipped = new Map();

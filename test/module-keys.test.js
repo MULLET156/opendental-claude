@@ -163,7 +163,7 @@ test("through the runner: a fresh install starts, the Dashboard switches a modul
 test("Lab Tracker gets the lab preset; Supply Room and Maintenance Tracker get no key and no log line; unknown ids are logged once", (t) => {
   const s = setup(t);
   fs.writeFileSync(s.cfgFile, JSON.stringify({ stage: "live", moduleKeys: "auto", apps: [] }));
-  s.enable({ lab: true, supply: true, maintenance: true, "new-thing": true });
+  s.enable({ lab: true, supply: true, maintenance: true, tasks: true, "new-thing": true });
   const logs = [];
   const r = syncModuleKeys({ configDir: s.configDir, modulesDir: s.modulesDir, log: (m) => logs.push(m) });
   assert.deepEqual(r.issued, ["lab"]);
@@ -173,10 +173,11 @@ test("Lab Tracker gets the lab preset; Supply Room and Maintenance Tracker get n
   assert.ok(!lab.allow.some((a) => a.methods.includes("DELETE")));
   assert.ok(!fs.existsSync(path.join(s.modulesDir, "supply", "module.env")));
   assert.ok(!fs.existsSync(path.join(s.modulesDir, "maintenance", "module.env")));
+  assert.ok(!fs.existsSync(path.join(s.modulesDir, "tasks", "module.env")), "Office Tasks (tasks) needs no key");
   syncModuleKeys({ configDir: s.configDir, modulesDir: s.modulesDir, log: (m) => logs.push(m) });
   syncModuleKeys({ configDir: s.configDir, modulesDir: s.modulesDir, log: (m) => logs.push(m) });
   assert.equal(logs.filter((l) => /no gateway preset/.test(l)).length, 1, "said once, not every 5 seconds");
-  assert.ok(!logs.some((l) => /supply|maintenance/.test(l)));
+  assert.ok(!logs.some((l) => /supply|maintenance|tasks/.test(l)));
 });
 
 test("module keys follow the current presets (#85): old permissions are brought up to date; keys, switches and other apps are kept", () => {

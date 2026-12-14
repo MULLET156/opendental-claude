@@ -59,6 +59,9 @@ function cleanSet(body) {
     const w = `Prompt ${i + 1}`;
     if (!x || typeof x !== "object") throw bad(`${w} must be an object.`);
     const Descript = named(w, "Descript", x.Descript, LIMITS.Descript);
+    // Open Dental takes prompt names with letters, numbers, underscores and spaces only (live,
+    // 2026-12-14: "TDC Post-op Check" stopped the install after 96 prompts). Refuse it up front.
+    if (!/^[A-Za-z0-9_ ]+$/.test(Descript)) throw bad(`${w}: prompt name "${Descript}" can only have letters, numbers, underscores and spaces (Open Dental's rule).`);
     if (!TYPES.has(x.ControlType)) throw bad(`${w} (${Descript}): ControlType must be OneResponse, MultiResponse or Text.`);
     const ControlLabel = text(w, "ControlLabel", x.ControlLabel, LIMITS.ControlLabel);
     const ControlOptions = x.ControlType === "Text"

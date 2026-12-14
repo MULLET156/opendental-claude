@@ -41,6 +41,8 @@ async function startDemoStack({ port = 8787, odPort = 30223, host = "127.0.0.1",
     maxRows: 5000,
     apps: Object.entries(keys).map(([preset, key]) => presetApp(preset, preset, hashKey(key))),
   });
+  // The demo office's "today" for checks that compare with it (plan_change, #142). Demo only.
+  if (today) config.today = today;
   const handler = createGateway({ config, od: client, version, detect: detector.value });
   const server = http.createServer((req, res) => {
     const started = Date.now();

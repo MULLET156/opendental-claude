@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.43.1 (2026-12-13)
+
+- **New report `hygiene_exams`** for Practice Numbers (#130): the doctor's exams on hygiene visits, so the hygiene department's share of production can be counted the industry way.
+  - It counts completed exams (D0120, D0140, D0145, D0150, D0160, D0170, D0180) charted to a provider who isn't a hygienist, on the same patient and day as a completed hygiene procedure (D1110, D1120, D4341, D4342, D4346, D4355, D4910).
+  - Exams and x-rays don't count as the hygiene visit itself. Both code lists can be changed (`exam_codes`, `hygiene_procs`).
+  - Per provider, or per month with `by: "month"`: `ExamCount`, `ExamFees`. Totals only. It's in the `numbers` preset.
+  - Checked at TDC (counts and totals only): 826 exams, $64,415 in 2026 so far.
+
 ## 0.43.0 (2026-12-13)
 
 - **Treatment options as Saved plans** (Ryan, 2026-12-13): Treatment Planner's Option B is kept as a Saved treatment plan (codes, teeth, priorities and fees), Open Dental's own way to show bridge vs implant, with nothing extra on the chart or Active plan. Open Dental's API can't make inactive (TPi) procedures.

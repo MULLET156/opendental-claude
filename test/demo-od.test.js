@@ -491,6 +491,15 @@ test("Practice Numbers reports (#82): hours per employee, case acceptance, new p
   const pbm = (await gw.runReport("production_by_month", { from: "2026-01-01", to: "2026-11-30" })).rows;
   assert.ok(Math.abs(sumOf(net, "Gross") - sumOf(pbm, "GrossProduction")) < 0.05, "Gross matches production_by_month");
   await assert.rejects(gw.runReport("net_production_by_month", { from: "2023-01-01", to: "2026-11-30" }), /36 months/);
+  // #130: exams on hygiene visits, by the doctor, totals only.
+  const he = (await gw.runReport("hygiene_exams", { from: "2026-01-01", to: "2026-11-30" })).rows;
+  assert.ok(he.length && he.every((r) => r.ProvNum === 1 && r.ExamCount > 0 && r.ExamFees > 0), "only the dentist (hygienists are left out)");
+  assert.deepEqual(Object.keys(he[0]), ["ProvNum", "ExamCount", "ExamFees"]);
+  const heM = (await gw.runReport("hygiene_exams", { from: "2026-01-01", to: "2026-11-30", by: "month" })).rows;
+  assert.ok(heM.length && heM.every((r) => /^\d{4}-\d{2}$/.test(r.Month)));
+  assert.equal(heM.reduce((t, r) => t + r.ExamCount, 0), he.reduce((t, r) => t + r.ExamCount, 0), "the months add up");
+  const onlyCleanings = (await gw.runReport("hygiene_exams", { from: "2026-01-01", to: "2026-11-30", hygiene_procs: ["D1120"] })).rows;
+  assert.ok(onlyCleanings.reduce((t, r) => t + r.ExamCount, 0) <= he[0].ExamCount, "fewer hygiene codes, fewer visits");
 
   // New patients by source: never a patient's or private person's name.
   const src = (await gw.runReport("new_patients_by_source", { from: "2025-01-01", to: "2026-12-31" })).rows;

@@ -526,6 +526,8 @@ test("Practice Numbers (issue #14): its key runs exactly its reports, writes not
     "new_patient_acceptance", "new_patient_retention", "new_patients_by_month", "new_patients_by_provider", "patient_flow", "patients_seen",
     // #111 (2026-12-11): health scorecard, totals by month
     "net_production_by_month",
+    // #130 (2026-12-13): exams on hygiene visits
+    "hygiene_exams",
   ].sort());
   assert.ok(p.allow.every((a) => a.methods.every((m) => m === "GET")));
   for (const name of p.reports) assert.ok(REPORTS[name].columns, `${name} declares its columns`);

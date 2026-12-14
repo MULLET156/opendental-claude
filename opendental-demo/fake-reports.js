@@ -938,6 +938,26 @@ const FAKES = {
     return [...by.values()].sort((a, b) => b.GrossProduction - a.GrossProduction);
   },
 
+  hygiene_exams(o, ix, p) {
+    const exams = new Set(p.exam_codes || ["D0120", "D0140", "D0145", "D0150", "D0160", "D0170", "D0180"]);
+    const hyg = new Set(p.hygiene_procs || ["D1110", "D1120", "D4341", "D4342", "D4346", "D4355", "D4910"]);
+    const code = (pl) => ix.code.get(pl.CodeNum).ProcCode;
+    const visits = new Set(o.procedurelog.filter((pl) => pl.ProcStatus === 2 && hyg.has(code(pl))).map((pl) => `${pl.PatNum}|${pl.ProcDate}`));
+    const byMonth = p.by === "month";
+    const m = new Map();
+    for (const pl of o.procedurelog) {
+      if (pl.ProcStatus !== 2 || pl.ProcDate < p.from || pl.ProcDate > p.to || !exams.has(code(pl))) continue;
+      if ((ix.prov.get(pl.ProvNum) || {}).IsSecondary) continue;
+      if (!visits.has(`${pl.PatNum}|${pl.ProcDate}`)) continue;
+      const k = byMonth ? `${pl.ProcDate.slice(0, 7)}|${pl.ProvNum}` : String(pl.ProvNum);
+      const r = m.get(k) || { ...(byMonth ? { Month: pl.ProcDate.slice(0, 7) } : {}), ProvNum: pl.ProvNum, ExamCount: 0, ExamFees: 0 };
+      r.ExamCount++;
+      r.ExamFees = Math.round((r.ExamFees + fee(pl)) * 100) / 100;
+      m.set(k, r);
+    }
+    return [...m.values()].sort((a, b) => (byMonth && a.Month !== b.Month ? (a.Month < b.Month ? -1 : 1) : a.ProvNum - b.ProvNum));
+  },
+
   production_by_day(o, ix, p) {
     const by = new Map();
     for (const pl of o.procedurelog) {

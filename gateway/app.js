@@ -363,7 +363,7 @@ function createGateway({ config, od: baseOd, version = "dev", fake = false, stag
         throw new HttpError(400, "bad_input", "Body must be a JSON object or array.");
       }
       // Notes are signed only through the sign_note action and its checks (dental-office-suite#5).
-      if (method !== "GET" && asksToSign(body)) {
+      if (method !== "GET" && asksToSign(body, method)) {
         throw new HttpError(403, "forbidden", "Notes are signed only through the sign_note action (the note's own provider, the text they saw). Nothing was written.");
       }
       const params = {};

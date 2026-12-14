@@ -3,6 +3,14 @@
 
 
 
+
+## 0.44.3 (2026-12-14)
+
+- **`sign_note` on a group note checks the attached procedures first** (dental-office-suite#5). TDC has Open Dental's "Procedure Group Notes aggregate" on, and with it every save of a group note through the API puts the attached procedures' current notes in front of the text sent. In the live test, a procedure note written after the group note was made ended up in the signed text. Now:
+  - if an attached procedure has a note of its own, signing is refused before anything is written ("sign this one in Open Dental");
+  - offices with "aggregate" off are not affected (read from `GET /preferences`);
+  - the read-back check (signed text = shown text + the signing line) stays.
+- Demo Open Dental: group notes remember their procedures (`ProcNums` in `GET /procedurelogs/GroupNotes`), "aggregate" is on like TDC's, and `GET /preferences` answers.
 ## 0.44.2 (2026-12-14)
 
 - `autonotes_install` refuses a prompt name with anything but letters, numbers, underscores and spaces **before** writing anything. That is Open Dental's rule: the first live install stopped at "TDC Post-op Check" after 96 prompts (#138). Running it again with the fixed names adds only what is missing.

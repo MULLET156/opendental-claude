@@ -48,6 +48,48 @@ function providerName(pr) {
   return `${/\b(DDS|DMD)\b/i.test(suffix) ? "Dr. " : ""}${name}${suffix ? `, ${suffix}` : ""}`;
 }
 
+/** Is "Procedure Group Notes aggregate" on? true, false, or null when Open Dental doesn't say. */
+async function aggregateOn(od) {
+  try {
+    const r = await listAll(od, "/preferences", { PrefName: "ProcGroupNoteDoesAggregate" });
+    const row = r.find((x) => x && x.PrefName === "ProcGroupNoteDoesAggregate");
+    if (!row) return null;
+    return ["1", "true"].includes(String(row.ValueString).trim().toLowerCase());
+  } catch (e) {
+    if (!(e instanceof ODError) || ["unreachable", "redirect"].includes(e.code)) throw e;
+    return null;
+  }
+}
+
+/**
+ * With "Procedure Group Notes aggregate" on (TDC), every save of a group note through the API puts
+ * the attached procedures' current notes in front of the text sent (live, 2026-12-14,
+ * dental-office-suite#5). Signing is a save, so the signed text would not be what the provider
+ * saw. Refuse before writing when an attached procedure has a note of its own.
+ */
+async function groupWouldChange(od, pat, proc) {
+  if ((await aggregateOn(od)) === false) return;
+  const g = (await listAll(od, "/procedurelogs/GroupNotes", { PatNum: pat })).find((x) => Number(x.ProcNum) === proc);
+  const raw = g ? g.ProcNums : undefined;
+  if (raw === undefined || raw === null) {
+    throw new ODError(`Open Dental didn't say which procedures group note ${proc} covers, so it can't be checked before signing. Nothing was signed; sign it in Open Dental.`, { code: "not_applied" });
+  }
+  const nums = (Array.isArray(raw) ? raw : String(raw).split(/[\s,]+/)).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  const withText = [];
+  for (const n of [...new Set(nums)]) {
+    const last = (await listAll(od, "/procnotes", { PatNum: pat, ProcNum: n }))
+      .filter((x) => Number(x.ProcNum) === n)
+      .sort((a, b) => Number(b.ProcNoteNum) - Number(a.ProcNoteNum))[0];
+    if (last && clean(last.Note)) withText.push(n);
+  }
+  if (withText.length) {
+    throw new ODError(
+      `Procedure${withText.length > 1 ? "s" : ""} ${withText.join(", ")} in this group note ${withText.length > 1 ? "have notes" : "has a note"} of ${withText.length > 1 ? "their" : "its"} own. With Open Dental's "Procedure Group Notes aggregate" setting on, signing would put that text in front of the group note, so what's signed wouldn't be what was shown. Nothing was signed; sign this one in Open Dental.`,
+      { code: "forbidden" },
+    );
+  }
+}
+
 async function signNote(od, { patNum, procNum, provNum, login, shownNote, now = new Date() }) {
   const pat = posInt("PatNum", patNum);
   const proc = posInt("ProcNum", procNum);
@@ -85,6 +127,7 @@ async function signNote(od, { patNum, procNum, provNum, login, shownNote, now = 
   // Open Dental refuses POST /procnotes for it ("Procedure is for a GroupNote procedure",
   // dental-office-suite#5 live test). isSigned there needs Open Dental 25.2.38 or newer.
   const group = String(p.procCode ?? p.ProcCode ?? "") === "~GRP~";
+  if (group) await groupWouldChange(od, pat, proc);
   if (group) {
     await od.request("PUT", `/procedurelogs/${proc}/GroupNote`, { body: { PatNum: pat, Note: text, isSigned: "true", doAppendNote: "false" } });
   } else {

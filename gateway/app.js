@@ -256,10 +256,13 @@ function createGateway({ config, od: baseOd, version = "dev", fake = false, stag
     return app;
   }
 
-  const pageLimit = (app, q) => {
+  // #129: the office's own reference lists (settings, no patient data). Read whole by any key
+  // that may read them, so a code past row 1,000 (TDC's own N-codes) is never "not found".
+  const REFERENCE_LISTS = new Set(["/procedurecodes", "/definitions", "/autonotes", "/autonotecontrols", "/providers", "/operatories", "/medications", "/laboratories", "/labturnarounds", "/carriers"]);
+  const pageLimit = (app, q, odPath = "") => {
     // #101: a key's own maxRows (e.g. the finder preset's 5,000) sets its cap, above or below
     // the gateway-wide default; keys without one get the default. Never above 20,000.
-    const cap = Math.min(app.maxRows || config.maxRows, MAX_ROWS_LIMIT);
+    const cap = REFERENCE_LISTS.has(odPath) ? MAX_ROWS_LIMIT : Math.min(app.maxRows || config.maxRows, MAX_ROWS_LIMIT);
     const asked = Number(q.get("limit"));
     return Number.isFinite(asked) && asked > 0 ? Math.min(asked, cap) : cap;
   };
@@ -374,7 +377,7 @@ function createGateway({ config, od: baseOd, version = "dev", fake = false, stag
         else params[k] = v;
       }
       if (method === "GET" && all) {
-        const { rows, truncated } = await od.getAll(odPath, params, { limit: pageLimit(app, url.searchParams) });
+        const { rows, truncated } = await od.getAll(odPath, params, { limit: pageLimit(app, url.searchParams, odPath) });
         ctx.rows = rows.length;
         return { status: 200, body: redact(rows), headers: { "X-Row-Count": String(rows.length), "X-Truncated": String(truncated) } };
       }

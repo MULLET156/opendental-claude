@@ -1174,8 +1174,9 @@ Object.assign(FAKES, {
 
   recall_overdue(o, ix, p, today) {
     const rt = new Map((o.recalltype || []).map((t) => [t.RecallTypeNum, t]));
+    const pats = p.patients ? new Set(p.patients) : null;
     return (o.recall || [])
-      .filter((r) => r.DateDue < today && realDate(r.DateDue) && !realDate(r.DateScheduled) && !r.IsDisabled && (ix.pat.get(r.PatNum) || {}).PatStatus === 0)
+      .filter((r) => r.DateDue < today && realDate(r.DateDue) && !realDate(r.DateScheduled) && !r.IsDisabled && (ix.pat.get(r.PatNum) || {}).PatStatus === 0 && (!pats || pats.has(r.PatNum)))
       .map((r) => {
         const pt = ix.pat.get(r.PatNum);
         return { PatNum: r.PatNum, LName: pt.LName, FName: pt.FName, RecallType: rt.get(r.RecallTypeNum).Description, DateDue: r.DateDue, HmPhone: pt.HmPhone, WirelessPhone: pt.WirelessPhone, Email: pt.Email };

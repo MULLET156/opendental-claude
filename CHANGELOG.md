@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.43.3 (2026-12-13)
+
+- **The office's own procedure codes are found again** (#129). Treatment Planner's crown plans couldn't be confirmed at TDC: "Code N2740 is not in the office's code list". The code list was cut at the gateway's 1,000-row default, and TDC's own N-codes come after row 1,000.
+  - The office's reference lists (procedure codes, definitions, Auto Notes, providers, operatories, medications, labs, carriers) are now read whole by any key that may read them, up to 20,000 rows. They're office settings, not patient data. Patient lists keep each key's limit.
+  - The code check now refuses to work from a cut-off list ("too_many"), instead of calling a real code unknown.
+  - The demo gateway's Open Dental client now reads up to 20,000 rows like the real one, which is why the modules' demo tests never caught this.
+- **`recall_overdue` takes `patients`** (ids, up to 500) for a complete answer about a short list (#132; Treatment Finder's "Due for a checkup, treatment waiting").
+- **The desktop connector's update error names both versions** (#134) when a download's `version.json` doesn't match its release. Every release from 0.40.3 to 0.43.2 was checked and matches. The office connector downloaded 0.43.0 cleanly and switches when Claude Desktop restarts.
+
 ## 0.43.2 (2026-12-13)
 
 - **`sign_note` signs group notes** (dental-office-suite#5). The first live test on PatNum 8133 found that Open Dental refuses `POST /procnotes` on a group note ("Procedure is for a GroupNote procedure"). Nothing was changed.

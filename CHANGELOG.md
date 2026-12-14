@@ -1,6 +1,10 @@
 # Changelog
 
 
+
+## 0.44.1 (2026-12-14)
+
+- `autonotes_install` puts Auto Notes into a folder **already in Open Dental under any name**, such as the office's "Smart Notes" folder (Ryan, 2026-12-14, #138). It only references that folder; it never makes or renames one. A folder it would make still has to start with "TDC ", and a folder name that is in neither form is refused before anything is written.
 ## 0.44.0 (2026-12-13)
 
 - **Gateway action `autonotes_install`** for Smart Notes (#138; Ryan, 2026-12-13). It puts the office's reviewed "TDC …" Auto Notes into Open Dental through its API (`POST /definitions` for the folders, `/autonotecontrols`, `/autonotes`).

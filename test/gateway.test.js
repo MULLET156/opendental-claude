@@ -25,7 +25,7 @@ function config(logDir) {
         name: "lab",
         keyHash: hashKey(LAB),
         allow: [
-          { methods: ["GET"], paths: ["/patients", "/patients/*", "/appointments"] },
+          { methods: ["GET"], paths: ["/patients", "/patients/*", "/appointments", "/procedurecodes"] },
           { methods: ["POST"], paths: ["/commlogs"] },
         ],
         rateLimitPerMinute: 1000,
@@ -185,4 +185,32 @@ test("gateway config validation", () => {
   assert.equal(validateConfig({ openDental: { plan: "enterprise" }, apps: [ok] }).openDental.plan, "enterprise");
   const example = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "gateway", "gateway.config.example.json"), "utf8"));
   assert.equal(validateConfig(example).apps.length, 3);
+});
+
+test("reference lists come back whole, past the row cap (N2740, 2026-12-13)", async (t) => {
+  // An Open Dental with 400 procedure codes and 400 patients, 100 a page.
+  const page = (n, mk, q) => { const off = Number(q.get("Offset") || 0); return Array.from({ length: Math.max(0, Math.min(100, n - off)) }, (_, i) => mk(off + i + 1)); };
+  const od = http.createServer((req, res) => {
+    const u = new URL(req.url, "http://x");
+    const rows = u.pathname.endsWith("/procedurecodes") ? page(400, (i) => ({ CodeNum: i, ProcCode: i === 400 ? "N2740" : `D${String(i).padStart(4, "0")}` }), u.searchParams)
+      : page(400, (i) => ({ PatNum: i }), u.searchParams);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(rows));
+  });
+  await new Promise((r) => od.listen(0, "127.0.0.1", r));
+  const logDir = fs.mkdtempSync(path.join(os.tmpdir(), "odgw-"));
+  const client = createClient({ baseUrl: `http://127.0.0.1:${od.address().port}/api/v1`, developerKey: "dev1", customerKey: "cust1", maxRows: 20000 });
+  const gwServer = http.createServer(createGateway({ config: config(logDir), od: client, version: "test" }));
+  await new Promise((r) => gwServer.listen(0, "127.0.0.1", r));
+  t.after(() => { od.close(); gwServer.close(); fs.rmSync(logDir, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${gwServer.address().port}`;
+  const get = async (p) => { const r = await fetch(base + p, { headers: { Authorization: `Bearer ${LAB}` } }); return { status: r.status, truncated: r.headers.get("x-truncated"), body: await r.json() }; };
+  const codes = await get("/v1/od/procedurecodes?all=true&limit=100000");
+  assert.equal(codes.status, 200);
+  assert.equal(codes.body.length, 400, "all 400 codes, not the 150-row cap");
+  assert.equal(codes.truncated, "false");
+  assert.ok(codes.body.some((c) => c.ProcCode === "N2740"));
+  const pats = await get("/v1/od/patients?all=true&limit=100000");
+  assert.equal(pats.body.length, 150, "patient lists keep the row cap");
+  assert.equal(pats.truncated, "true");
 });

@@ -263,6 +263,14 @@ function createGateway({ config, od: baseOd, version = "dev", fake = false, stag
     const asked = Number(q.get("limit"));
     return Number.isFinite(asked) && asked > 0 ? Math.min(asked, cap) : cap;
   };
+  // Reference lists with no patient data must come back whole: the office has 1,508 procedure
+  // codes, and the default 1,000-row cap hid every code added later (N2740 crown seat, 2026-12-13).
+  const REFERENCE_LISTS = new Set(["/procedurecodes", "/definitions", "/autonotes", "/autonotecontrols", "/providers"]);
+  const listLimit = (app, q, odPath) => {
+    if (!REFERENCE_LISTS.has(odPath.toLowerCase())) return pageLimit(app, q);
+    const asked = Number(q.get("limit"));
+    return Number.isFinite(asked) && asked > 0 ? Math.min(asked, MAX_ROWS_LIMIT) : MAX_ROWS_LIMIT;
+  };
 
   // ---------------------------------------------------------------- routes
   async function route(req, app, url, body, ctx) {
@@ -374,7 +382,7 @@ function createGateway({ config, od: baseOd, version = "dev", fake = false, stag
         else params[k] = v;
       }
       if (method === "GET" && all) {
-        const { rows, truncated } = await od.getAll(odPath, params, { limit: pageLimit(app, url.searchParams) });
+        const { rows, truncated } = await od.getAll(odPath, params, { limit: listLimit(app, url.searchParams, odPath) });
         ctx.rows = rows.length;
         return { status: 200, body: redact(rows), headers: { "X-Row-Count": String(rows.length), "X-Truncated": String(truncated) } };
       }

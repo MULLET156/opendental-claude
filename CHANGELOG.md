@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.43.3 (2026-12-13)
+
+- **Reference lists come back whole through the gateway.** `GET /procedurecodes`, `/definitions`, `/autonotes`, `/autonotecontrols` and `/providers` with `all=true` now return up to 20,000 rows, whatever the key's row cap. These lists hold no patient data.
+  - Before this, the default 1,000-row cap cut the office's 1,508 procedure codes short.
+  - So every code added later looked "not in the office's code list" to the modules. That included N2740 (Crown Seat – Porcelain/Ceramic), N6057/N6058 (abutment and implant crown seats) and N6740.
+  - Found in the Treatment Planner's live test on PatNum 8133.
+- Patient lists keep their row cap.
+
 ## 0.43.2 (2026-12-13)
 
 - **`sign_note` signs group notes** (dental-office-suite#5). The first live test on PatNum 8133 found that Open Dental refuses `POST /procnotes` on a group note ("Procedure is for a GroupNote procedure"). Nothing was changed.

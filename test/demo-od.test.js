@@ -751,16 +751,19 @@ test("autonotes_install (#138): dry run first, adds only missing TDC prompts, fo
   assert.equal(sn.ItemName, "Smart Notes");
 });
 
-test("plan_change (#142): Smart Notes changes a planned procedure's surfaces/code or removes it; never completed work", async (t) => {
+test("plan_change (#142): a planned or today's completed procedure's surfaces/code (fee follows the code) or remove it; billed work never", async (t) => {
   const { startDemoStack, TEST_KEYS } = require("../opendental-demo/stack");
   const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
   t.after(() => s.close());
   const notes = createGatewayClient({ url: s.url, key: TEST_KEYS.notes });
   const o = s.office();
   const code = (c) => o.procedurecode.find((x) => x.ProcCode === c).CodeNum;
+  const feeOf = (c, sched = 1) => o.fee.find((f) => f.FeeSched === sched && f.CodeNum === code(c)).Amount;
   const tp = o.procedurelog.find((p) => p.ProcStatus === 1 && p.CodeNum === code("D2392"));
   assert.ok(tp, "the demo has a planned MO-type composite");
-  const done = o.procedurelog.find((p) => p.ProcStatus === 2 && p.PatNum !== tp.PatNum);
+  const other = o.procedurelog.find((p) => p.ProcStatus === 2 && p.PatNum !== tp.PatNum);
+  const nextNum = () => Math.max(...o.procedurelog.map((p) => p.ProcNum)) + 1;
+  const addProc = (x) => { const pl = { ...tp, ProcNum: nextNum(), ...x }; o.procedurelog.push(pl); return pl; };
 
   // Only Smart Notes' key; the pass-through still can't change procedures for it.
   await assert.rejects(createGatewayClient({ url: s.url, key: TEST_KEYS.daysheet }).action("plan_change", { PatNum: tp.PatNum, ProcNum: tp.ProcNum, surfaces: "MOD" }), (e) => e.status === 403);
@@ -768,26 +771,52 @@ test("plan_change (#142): Smart Notes changes a planned procedure's surfaces/cod
 
   const refused = (body, status, re) => assert.rejects(notes.action("plan_change", body), (e) => e.status === status && re.test(e.message), JSON.stringify(body));
   await refused({ PatNum: tp.PatNum + 1, ProcNum: tp.ProcNum, surfaces: "MOD" }, 403, /different patient/);
-  await refused({ PatNum: done.PatNum, ProcNum: done.ProcNum, surfaces: "MOD" }, 403, /only planned procedures/);
-  await refused({ PatNum: done.PatNum, ProcNum: done.ProcNum, remove: true }, 403, /only planned procedures/);
   await refused({ PatNum: tp.PatNum, ProcNum: tp.ProcNum, ToothNum: "3" }, 400, /Only surfaces, procCode or remove/);
   await refused({ PatNum: tp.PatNum, ProcNum: tp.ProcNum, remove: true, surfaces: "MO" }, 400, /not both/);
   await refused({ PatNum: tp.PatNum, ProcNum: tp.ProcNum }, 400, /Send surfaces/);
-  assert.equal(o.procedurelog.find((p) => p.ProcNum === tp.ProcNum).CodeNum, code("D2392"), "nothing changed");
+  const ec = addProc({ ProcStatus: 3, ProcDate: TODAY });
+  await refused({ PatNum: ec.PatNum, ProcNum: ec.ProcNum, surfaces: "MOD" }, 403, /is EC: only planned procedures, or ones completed today/);
 
-  // Add a surface: MO D2392 → MOD D2393, read back.
+  // Planned: add a surface, MO D2392 → MOD D2393; the fee follows the code (provider's schedule).
+  tp.ProcFee = feeOf("D2392");
   const r = await notes.action("plan_change", { PatNum: tp.PatNum, ProcNum: tp.ProcNum, surfaces: "MOD", procCode: "D2393" });
-  assert.equal(r.before.procCode, "D2392");
-  assert.equal(r.after.procCode, "D2393");
-  assert.equal(r.after.Surf, "MOD");
+  assert.deepEqual([r.before.procCode, r.after.procCode, r.after.Surf, r.after.ProcStatus], ["D2392", "D2393", "MOD", "TP"]);
   assert.equal(r.after.ToothNum, r.before.ToothNum, "the tooth stays");
-  assert.equal(r.after.ProcStatus, "TP");
+  assert.equal(r.after.ProcFee, feeOf("D2393"));
+  assert.deepEqual(r.fee, { feeSched: 1, from: "provider", amount: feeOf("D2393") });
+  // The patient's own fee schedule comes first; the newest row when a code is in it twice.
+  const pat = o.patient.find((x) => x.PatNum === tp.PatNum);
+  pat.FeeSched = 7;
+  o.fee.push({ FeeNum: 9001, FeeSched: 7, CodeNum: code("D2392"), Amount: 251, ClinicNum: 0, ProvNum: 0 }, { FeeNum: 9002, FeeSched: 7, CodeNum: code("D2392"), Amount: 262, ClinicNum: 0, ProvNum: 0 });
+  const back = await notes.action("plan_change", { PatNum: tp.PatNum, ProcNum: tp.ProcNum, surfaces: "MO", procCode: "D2392" });
+  assert.deepEqual(back.fee, { feeSched: 7, from: "patient", amount: 262 });
+  assert.equal(back.after.ProcFee, 262);
+  delete pat.FeeSched;
 
-  // Remove a planned buildup that wasn't needed.
-  const bu = { ...tp, ProcNum: Math.max(...o.procedurelog.map((p) => p.ProcNum)) + 1, CodeNum: code("D2950"), Surf: "" };
-  o.procedurelog.push(bu);
-  const gone = await notes.action("plan_change", { PatNum: bu.PatNum, ProcNum: bu.ProcNum, remove: true });
-  assert.equal(gone.removed.procCode, "D2950");
-  assert.ok(!o.procedurelog.some((p) => p.ProcNum === bu.ProcNum));
-  assert.ok(o.procedurelog.some((p) => p.ProcNum === done.ProcNum), "completed work untouched");
+  // Completed today, nothing billed: changed through planned and back; same status and date.
+  const c = addProc({ ProcStatus: 2, ProcDate: TODAY, CodeNum: code("D2391"), Surf: "O", ProcFee: feeOf("D2391") });
+  const cr = await notes.action("plan_change", { PatNum: c.PatNum, ProcNum: c.ProcNum, surfaces: "MO", procCode: "D2392" });
+  assert.deepEqual([cr.after.ProcStatus, cr.after.ProcDate, cr.after.procCode, cr.after.Surf, cr.after.ProcFee], ["C", TODAY, "D2392", "MO", feeOf("D2392")]);
+  // Not today, on a claim, a payment or an adjustment: refused, nothing changed.
+  const old = addProc({ ProcStatus: 2, ProcDate: "2026-01-05", CodeNum: code("D2391"), Surf: "O" });
+  await refused({ PatNum: old.PatNum, ProcNum: old.ProcNum, surfaces: "MO" }, 403, /completed on 2026-01-05, not today/);
+  o.claimproc.push({ ClaimProcNum: 990001, ClaimNum: 770001, PatNum: c.PatNum, ProcNum: c.ProcNum, Status: 0, InsPayAmt: 0 });
+  await refused({ PatNum: c.PatNum, ProcNum: c.ProcNum, surfaces: "MOD" }, 403, /on an insurance claim/);
+  await refused({ PatNum: c.PatNum, ProcNum: c.ProcNum, remove: true }, 403, /on an insurance claim/);
+  o.claimproc.pop();
+  o.paysplit.push({ SplitNum: 990002, PatNum: c.PatNum, ProcNum: c.ProcNum, SplitAmt: 20 });
+  await refused({ PatNum: c.PatNum, ProcNum: c.ProcNum, remove: true }, 403, /has a payment on it/);
+  o.paysplit.pop();
+  o.adjustment.push({ AdjNum: 990003, PatNum: c.PatNum, ProcNum: c.ProcNum, AdjAmt: -10 });
+  await refused({ PatNum: c.PatNum, ProcNum: c.ProcNum, surfaces: "O" }, 403, /has an adjustment on it/);
+  o.adjustment.pop();
+  assert.equal(o.procedurelog.find((p) => p.ProcNum === c.ProcNum).Surf, "MO", "nothing changed");
+
+  // Remove: a completed-today buildup by mistake, and a planned one that wasn't needed.
+  const cbu = addProc({ ProcStatus: 2, ProcDate: TODAY, CodeNum: code("D2950"), Surf: "" });
+  assert.equal((await notes.action("plan_change", { PatNum: cbu.PatNum, ProcNum: cbu.ProcNum, remove: true })).removed.ProcStatus, "C");
+  const bu = addProc({ CodeNum: code("D2950"), Surf: "" });
+  assert.equal((await notes.action("plan_change", { PatNum: bu.PatNum, ProcNum: bu.ProcNum, remove: true })).removed.procCode, "D2950");
+  assert.ok(!o.procedurelog.some((p) => p.ProcNum === bu.ProcNum || p.ProcNum === cbu.ProcNum));
+  assert.ok(o.procedurelog.some((p) => p.ProcNum === other.ProcNum), "other work untouched");
 });

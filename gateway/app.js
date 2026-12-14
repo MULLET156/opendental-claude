@@ -59,7 +59,7 @@ const ACTIONS = {
   // planned procedure's surfaces/code or removes it (e.g. a buildup that wasn't needed).
   // Planned procedures of the named patient only; read back. Body: { PatNum, ProcNum,
   // surfaces?, procCode? } or { PatNum, ProcNum, remove: true }.
-  plan_change: async (od, b) => planChange(od, b),
+  plan_change: async (od, b, config) => planChange(od, b, { today: config.today }),
   lab_ready_note: async (od, b) => ({ note: await labReadyNote(od, { patNum: b.PatNum, aptNum: b.AptNum, labCaseNum: b.LabCaseNum }) }),
 };
 

@@ -5,6 +5,13 @@
 
 
 
+
+## 0.46.0 (2026-12-14)
+
+- **`plan_change`: the fee follows the code, and procedures completed today can change** (Ryan, 2026-12-14: "make fee follow the code also allow changes even if marked complete", #142).
+  - **Fee:** when the code changes, the fee is set from the fee schedule Open Dental uses: the patient's own, else the primary insurance plan's, else the procedure's provider's. If a code is in a schedule twice, the newest entry wins, which is what TDC's Open Dental picked live. The answer has `fee: {feeSched, from, amount}`. If a schedule has no fee for the new code, the fee stays as it was and the answer says so. Open Dental's API doesn't reprice by itself.
+  - **Completed today:** a procedure completed today that is on no claim and has no insurance payment, payment or adjustment may change surfaces/code or be removed. Anything else gets a 403 with the reason ("…is on an insurance claim: change it in Open Dental"). The API won't change a completed procedure's code or surfaces, so it is set back to planned, changed, and set complete again on the same date. If a step fails, its status is put back. Status, date, tooth, code and fee are read back.
+- Demo Open Dental: fee schedules and `GET /fees`, `/claimprocs`, `/adjustments` and `/paysplits`. Like Open Dental, completed procedures keep their code and surfaces on `PUT`, a code change keeps the old fee, and completed procedures not on a claim, payment or adjustment can be deleted.
 ## 0.45.0 (2026-12-14)
 
 - **Gateway action `plan_change`** for Smart Notes (#142; Ryan, 2026-12-14: "add, subtract surfaces on plan or remove buildup" while writing the note).

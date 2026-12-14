@@ -52,6 +52,11 @@ function createFakeApi(office) {
       { AutoNoteControlNum: 6, Descript: "Findings", ControlType: "Text", ControlLabel: "Findings", ControlOptions: "" },
     ];
   }
+  // Fees (#142): schedule 1 holds each code's demo fee; providers use it, patients and plans have none.
+  if (!o.fee) {
+    o.fee = o.procedurecode.filter((c) => Number(c.Fee) > 0).map((c, i) => ({ FeeNum: i + 1, FeeSched: 1, CodeNum: c.CodeNum, Amount: Number(c.Fee), ClinicNum: 0, ProvNum: 0 }));
+  }
+  for (const pr of o.provider || []) if (pr.FeeSched === undefined) pr.FeeSched = 1;
   if (!o.procgroupitem) o.procgroupitem = [];
   if (!o.prefs) o.prefs = { ProcGroupNoteDoesAggregate: "1" };
   // The attached procedures' latest non-empty notes, joined, when "aggregate" is on.
@@ -399,6 +404,10 @@ function createFakeApi(office) {
       o.procedurelog.push(pl);
       return ok(procOut(pl), 201);
     }
+    if (p === "/fees" && M === "GET") return page(o.fee.filter((f) => (!q.FeeSched || String(f.FeeSched) === q.FeeSched) && (!q.CodeNum || String(f.CodeNum) === q.CodeNum)), q);
+    if (p === "/claimprocs" && M === "GET") return page(o.claimproc.filter((c) => (!q.ProcNum || String(c.ProcNum) === q.ProcNum) && (!q.PatNum || String(c.PatNum) === q.PatNum)), q);
+    if (p === "/adjustments" && M === "GET") return page(o.adjustment.filter((a) => !q.PatNum || String(a.PatNum) === q.PatNum), q);
+    if (p === "/paysplits" && M === "GET") return page(o.paysplit.filter((x) => !q.PatNum || String(x.PatNum) === q.PatNum), q);
     if (p === "/preferences" && M === "GET") {
       const rows = Object.entries(o.prefs).map(([PrefName, ValueString], i) => ({ PrefNum: i + 1, PrefName, ValueString }));
       return page(rows.filter((r) => !q.PrefName || r.PrefName === q.PrefName), q);
@@ -456,6 +465,10 @@ function createFakeApi(office) {
       if (M === "GET") return ok(procOut(pl));
       if (M === "PUT") {
         // Like Open Dental: PUT takes Priority/Dx DefNums and ignores the POST-only text names.
+        if (pl.ProcStatus === 2 && ["procCode", "CodeNum", "Surf", "ToothNum", "ToothRange"].some((k) => b[k] !== undefined)) {
+          return bad("CodeNum, procCode, Discount, ToothNum, Surf, and ToothRange cannot be updated for completed procedures.");
+        }
+        if (b.ProcFee !== undefined) pl.ProcFee = Number(b.ProcFee);
         if (b.ProcStatus !== undefined) {
           const st = status(b.ProcStatus);
           if (!st) return bad("ProcStatus is invalid.");
@@ -464,15 +477,17 @@ function createFakeApi(office) {
         if (b.procCode !== undefined) {
           const c = codeByProc(b.procCode);
           if (!c) return bad(`procCode "${b.procCode}" was not found.`);
-          pl.CodeNum = c.CodeNum;
-          pl.ProcFee = c.Fee;
+          pl.CodeNum = c.CodeNum; // like Open Dental: the fee stays (live, 2026-12-14, #142)
         }
         for (const k of ["ProcDate", "ToothNum", "Surf"]) if (b[k] !== undefined) pl[k] = k === "Surf" ? surfOrder(b[k]) : b[k];
         for (const k of ["Priority", "ProvNum", "AptNum"]) if (b[k] !== undefined) pl[k] = Number(b[k]) || 0;
         return ok(procOut(pl));
       }
       if (M === "DELETE") {
-        if (pl.ProcStatus !== 1) return bad("Only treatment-planned procedures can be deleted.");
+        // Open Dental 23.1.11+: TP and completed, not tied to claims, payments or adjustments.
+        if (![1, 2, 8].includes(pl.ProcStatus)) return bad("Only treatment-planned or completed procedures can be deleted.");
+        if (o.claimproc.some((c) => c.ProcNum === pl.ProcNum && c.ClaimNum > 0)) return bad("Procedure is attached to a claim.");
+        if (o.paysplit.some((x) => x.ProcNum === pl.ProcNum) || o.adjustment.some((a) => a.ProcNum === pl.ProcNum)) return bad("Procedure is attached to a payment or adjustment.");
         o.procedurelog.splice(o.procedurelog.indexOf(pl), 1);
         return ok({ ok: true });
       }

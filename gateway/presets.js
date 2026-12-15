@@ -50,7 +50,7 @@ const PRESETS = {
   // Treatment Planner; writes notes only (the visit's group note, appended procedure notes);
   // never plans, never charts procedures; signs only through sign_note (#5).
   notes: {
-    description: "Smart Notes: read the chart, today's schedule, plans and notes; write the visit's group note and append to procedure notes; sign a note only on its own provider's tap (action sign_note); add the office's own TDC Auto Notes (action autonotes_install, dry run first, adds only); change a planned procedure's surfaces or code, or remove it (action plan_change, planned only). Never adds, completes or charts procedures, never signs plans.",
+    description: "Smart Notes: read the chart, today's schedule, plans and notes; write the visit's group note and append to procedure notes; sign a note only on its own provider's tap (action sign_note); edit a completed note as a new unsigned version (action edit_note); add the office's own TDC Auto Notes (action autonotes_install, dry run first, adds only); change a planned procedure's surfaces or code, or remove it (action plan_change: planned, or completed today and not billed). Never adds, completes or charts procedures, never signs plans.",
     allow: [
       {
         methods: ["GET"],
@@ -62,7 +62,8 @@ const PRESETS = {
     // The one way a note is signed: on its own provider's tap (dental-office-suite#5).
     // autonotes_install: the office's own "TDC …" Auto Notes, added only (#138).
     // plan_change: a planned procedure's surfaces/code, or remove it; never completed work (#142).
-    actions: ["sign_note", "autonotes_install", "plan_change"],
+    // edit_note: a new unsigned version of a completed note (dental-office-suite#285).
+    actions: ["sign_note", "edit_note", "autonotes_install", "plan_change"],
     maxBodyBytes: 256 * 1024,
   },
 

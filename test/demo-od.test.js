@@ -820,3 +820,59 @@ test("plan_change (#142): a planned or today's completed procedure's surfaces/co
   assert.ok(!o.procedurelog.some((p) => p.ProcNum === bu.ProcNum || p.ProcNum === cbu.ProcNum));
   assert.ok(o.procedurelog.some((p) => p.ProcNum === other.ProcNum), "other work untouched");
 });
+
+test("edit_note (dental-office-suite#285): a completed note gets a new unsigned version, only from the text shown; group notes through their own route; never signs", async (t) => {
+  const { startDemoStack, TEST_KEYS } = require("../opendental-demo/stack");
+  const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
+  t.after(() => s.close());
+  const notes = createGatewayClient({ url: s.url, key: TEST_KEYS.notes });
+  const o = s.office();
+  const latest = (procNum) => o.procnote.filter((n) => n.ProcNum === procNum).sort((a, b) => b.ProcNoteNum - a.ProcNoteNum)[0];
+  const done = o.procedurelog.find((p) => p.ProcStatus === 2 && p.ProvNum === 1);
+  const plan = o.procedurelog.find((p) => p.ProcStatus === 1);
+  const text = "Tooth #30: crown seated, occlusion checked.";
+  await notes.request("POST", "/procnotes", { body: { PatNum: done.PatNum, ProcNum: done.ProcNum, Note: text } });
+
+  // Only Smart Notes' key.
+  await assert.rejects(createGatewayClient({ url: s.url, key: TEST_KEYS.voice }).action("edit_note", { PatNum: done.PatNum, ProcNum: done.ProcNum, note: "x", shownNote: text }), (e) => e.status === 403);
+  const refused = (body, status, re) => assert.rejects(notes.action("edit_note", body), (e) => e.status === status && re.test(e.message), JSON.stringify(body).slice(0, 100));
+  const count = () => o.procnote.length;
+  const n0 = count();
+  await refused({ PatNum: done.PatNum + 1, ProcNum: done.ProcNum, note: "x", shownNote: text }, 403, /different patient/);
+  await refused({ PatNum: plan.PatNum, ProcNum: plan.ProcNum, note: "x", shownNote: "" }, 403, /only notes on completed work/);
+  await refused({ PatNum: done.PatNum, ProcNum: done.ProcNum, note: "x", shownNote: "older text" }, 409, /changed since it was shown/);
+  await refused({ PatNum: done.PatNum, ProcNum: done.ProcNum, note: text, shownNote: text }, 400, /same as the current note/);
+  await refused({ PatNum: done.PatNum, ProcNum: done.ProcNum, note: "  ", shownNote: text }, 400, /note must be/);
+  await refused({ PatNum: done.PatNum, ProcNum: done.ProcNum, note: "bell \u0007", shownNote: text }, 400, /control character/);
+  assert.equal(count(), n0, "nothing written");
+
+  // An unsigned note: a new version, the old one kept.
+  const edited = `${text}\nPatient pleased with shade.`;
+  const e1 = (await notes.action("edit_note", { PatNum: done.PatNum, ProcNum: done.ProcNum, note: edited, shownNote: text })).edited;
+  assert.deepEqual([e1.note, e1.signed, e1.wasSigned], [edited, false, false]);
+  assert.equal(latest(done.ProcNum).Note.replace(/\r\n/g, "\n"), edited);
+  assert.equal(count(), n0 + 1);
+  assert.ok(o.procnote.some((n) => n.ProcNum === done.ProcNum && n.Note === text), "history kept");
+
+  // A signed note: the new version is unsigned and the answer says so; the signed one stays.
+  const signed = (await notes.action("sign_note", { PatNum: done.PatNum, ProcNum: done.ProcNum, ProvNum: 1, login: "avery", shownNote: edited })).signed;
+  const e2 = (await notes.action("edit_note", { PatNum: done.PatNum, ProcNum: done.ProcNum, note: `${edited}\nAddendum: recall 6 months.`, shownNote: signed.note })).edited;
+  assert.deepEqual([e2.signed, e2.wasSigned], [false, true]);
+  assert.match(e2.message, /signs it again/);
+  assert.ok(!latest(done.ProcNum).Signature, "never signs");
+  assert.ok(o.procnote.some((n) => n.ProcNum === done.ProcNum && n.Signature), "the signed version stays in history");
+
+  // A group note, signed: through PUT GroupNote, unsigned after.
+  const gtext = "Visit: exam and cleaning, no concerns.";
+  const g = Number((await notes.request("POST", "/procedurelogs/GroupNote", { body: { PatNum: done.PatNum, Note: gtext, ProcNums: [done.ProcNum], ProvNum: 1, isSigned: "false" } })).ProcNum);
+  const gshown = latest(g).Note.replace(/\r\n/g, "\n");
+  const gs = (await notes.action("sign_note", { PatNum: done.PatNum, ProcNum: g, ProvNum: 1, login: "avery", shownNote: gshown })).signed;
+  const e3 = (await notes.action("edit_note", { PatNum: done.PatNum, ProcNum: g, note: `${gshown}\nCorrected: no concerns, home care reviewed.`, shownNote: gs.note })).edited;
+  assert.deepEqual([e3.signed, e3.wasSigned], [false, true]);
+  assert.ok(!latest(g).Signature && latest(g).Note.endsWith("home care reviewed."));
+  // With "aggregate" on, a procedure note written after the group note would be put in front: refused.
+  await notes.request("POST", "/procnotes", { body: { PatNum: done.PatNum, ProcNum: done.ProcNum, Note: "Later remark on the procedure." } });
+  const before = count();
+  await refused({ PatNum: done.PatNum, ProcNum: g, note: "Another try.", shownNote: e3.note }, 403, /has a note of its own/);
+  assert.equal(count(), before, "nothing written");
+});

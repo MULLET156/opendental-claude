@@ -6,6 +6,14 @@
 
 
 
+
+## 0.47.0 (2026-12-15)
+
+- **Gateway action `edit_note`** for Smart Notes (dental-office-suite#285; Ryan, 2026-12-14: "WE NEED TO BE ABLE TO go back in and edit the note after we complete it").
+  - Saves a new version of the note on a completed procedure or group note, the way Open Dental edits; earlier versions stay in its note history.
+  - The new version is always **unsigned**, even when the old one was signed: the answer says `wasSigned` and "the provider signs it again". It never signs.
+  - Refused before writing: another patient's procedure, work that isn't complete, a note that changed since it was shown (`shownNote`), the same text again.
+  - Group notes go through `PUT /procedurelogs/{n}/GroupNote` with `isSigned: "false"`, and the same "Procedure Group Notes aggregate" check as `sign_note`. Every edit is read back.
 ## 0.46.0 (2026-12-14)
 
 - **`plan_change`: the fee follows the code, and procedures completed today can change** (Ryan, 2026-12-14: "make fee follow the code also allow changes even if marked complete", #142).

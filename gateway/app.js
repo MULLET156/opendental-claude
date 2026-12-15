@@ -26,7 +26,7 @@ const { runReport, describeReports, REPORTS } = require("../core/reports");
 const { findApp, allowsPath, allowsReport } = require("./config");
 const { matchCaseKeys } = require("./lab-sync");
 const { labReadyNote } = require("../core/lab-ready");
-const { signNote, asksToSign } = require("../core/sign-note");
+const { signNote, editNote, asksToSign } = require("../core/sign-note");
 const { installAutoNotes } = require("../core/autonotes-install");
 const { planChange } = require("../core/plan-change");
 
@@ -59,6 +59,9 @@ const ACTIONS = {
   // planned procedure's surfaces/code or removes it (e.g. a buildup that wasn't needed).
   // Planned procedures of the named patient only; read back. Body: { PatNum, ProcNum,
   // surfaces?, procCode? } or { PatNum, ProcNum, remove: true }.
+  // dental-office-suite#285 (Ryan, 2026-12-14): edit a completed note from Smart Notes. A new
+  // unsigned version; never signs. Body: { PatNum, ProcNum, note, shownNote }.
+  edit_note: async (od, b) => ({ edited: await editNote(od, { patNum: b.PatNum, procNum: b.ProcNum, note: b.note, shownNote: b.shownNote }) }),
   plan_change: async (od, b, config) => planChange(od, b, { today: config.today }),
   lab_ready_note: async (od, b) => ({ note: await labReadyNote(od, { patNum: b.PatNum, aptNum: b.AptNum, labCaseNum: b.LabCaseNum }) }),
 };

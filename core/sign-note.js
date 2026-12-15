@@ -161,10 +161,72 @@ async function signNote(od, { patNum, procNum, provNum, login, shownNote, now = 
  * anywhere, and any isSigned on a PUT (on a group note, "false" clears the signature). The
  * gateway refuses it.
  */
+/**
+ * dental-office-suite#285 (Ryan, 2026-12-14: "WE NEED TO BE ABLE TO go back in and edit the note
+ * after we complete it"). Saves a new current note on a completed procedure or group note the
+ * way Open Dental edits: a new version, earlier ones (a signed one too) stay in its history.
+ * The new version is always UNSIGNED; this never signs. shownNote must be the current text, so
+ * nobody overwrites a change they didn't see.
+ */
+async function editNote(od, { patNum, procNum, note, shownNote }) {
+  const pat = posInt("PatNum", patNum);
+  const proc = posInt("ProcNum", procNum);
+  if (typeof note !== "string" || !note.trim() || note.length > 20000) {
+    throw new ODError("note must be the new note text (at most 20,000 characters). Nothing was changed.", { code: "bad_input" });
+  }
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(note)) throw new ODError("note has a control character. Nothing was changed.", { code: "bad_input" });
+  if (typeof shownNote !== "string" || shownNote.length > 20000) {
+    throw new ODError("shownNote must be the exact note text shown before editing. Nothing was changed.", { code: "bad_input" });
+  }
+
+  const p = await od.request("GET", `/procedurelogs/${proc}`);
+  if (!p || Number(p.PatNum) !== pat) throw new ODError(`Procedure ${proc} belongs to a different patient. Nothing was changed.`, { code: "forbidden" });
+  const st = statusOf(p);
+  if (!["C", "EC"].includes(st)) throw new ODError(`Procedure ${proc} is ${st || "not complete"}: only notes on completed work are edited here. Nothing was changed.`, { code: "forbidden" });
+
+  const latest = (await listAll(od, "/procnotes", { PatNum: pat, ProcNum: proc }))
+    .filter((n) => Number(n.ProcNum) === proc)
+    .sort((a, b) => Number(b.ProcNoteNum) - Number(a.ProcNoteNum))[0];
+  const current = latest ? clean(latest.Note) : "";
+  if (current !== clean(shownNote)) {
+    throw new ODError(`The note on procedure ${proc} changed since it was shown. Show the current text and edit again. Nothing was changed.`, { code: "exists" });
+  }
+  const text = clean(note);
+  if (text === current) throw new ODError(`The new text is the same as the current note on procedure ${proc}. Nothing was changed.`, { code: "bad_input" });
+  const wasSigned = !!(latest && isSigned(latest));
+
+  const group = String(p.procCode ?? p.ProcCode ?? "") === "~GRP~";
+  if (group) {
+    // Group notes take their note only through this route; a save with "aggregate" on puts the
+    // procedures' own notes in front, so refuse that case first (as for sign_note, #5).
+    await groupWouldChange(od, pat, proc);
+    // isSigned "false" so a signature can't carry over to text it didn't sign.
+    await od.request("PUT", `/procedurelogs/${proc}/GroupNote`, { body: { PatNum: pat, Note: text, isSigned: "false", doAppendNote: "false" } });
+  } else {
+    await od.request("POST", "/procnotes", { body: { PatNum: pat, ProcNum: proc, Note: text } });
+  }
+  const after = (await listAll(od, "/procnotes", { PatNum: pat, ProcNum: proc }))
+    .filter((n) => Number(n.ProcNum) === proc)
+    .sort((a, b) => Number(b.ProcNoteNum) - Number(a.ProcNoteNum))[0];
+  if (!after || clean(after.Note) !== text || isSigned(after) || (latest && Number(after.ProcNoteNum) === Number(latest.ProcNoteNum))) {
+    throw new ODError(`Open Dental answered, but the note on procedure ${proc} doesn't read back as the new unsigned text. Check it in Open Dental.`, { code: "not_applied" });
+  }
+  return {
+    PatNum: pat,
+    ProcNum: proc,
+    ProcNoteNum: Number(after.ProcNoteNum),
+    savedAt: after.EntryDateTime || null,
+    note: text,
+    signed: false,
+    wasSigned,
+    message: wasSigned ? "Saved as a new version. It is unsigned now: the provider signs it again. The signed version stays in Open Dental's note history." : "Saved as a new version; the earlier one stays in Open Dental's note history.",
+  };
+}
+
 function asksToSign(body, method = "POST") {
   const one = (b) =>
     b && typeof b === "object" && (["true", true, 1, "1"].includes(b.isSigned) || (String(method).toUpperCase() === "PUT" && b.isSigned !== undefined));
   return Array.isArray(body) ? body.some(one) : one(body);
 }
 
-module.exports = { signNote, asksToSign, providerName, stamp };
+module.exports = { signNote, editNote, asksToSign, providerName, stamp };

@@ -8,6 +8,10 @@
 
 
 
+
+## 0.48.1 (2026-12-16)
+
+- `documents_list` and `document_file` also answer **`DateTStamp`**, when the document was last changed in Open Dental, beside `DateCreated` (when it was saved). Insurance shows how old a card picture is (#147).
 ## 0.48.0 (2026-12-16)
 
 - **Insurance reads a scanned insurance card from Open Dental Imaging** (#147; Ryan, 2026-12-15/16). Two read-only gateway actions for the insurance key:

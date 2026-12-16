@@ -898,11 +898,13 @@ test("documents_list and document_file (#147): Insurance reads a patient's scann
   assert.deepEqual(list.documents.map((d) => d.Description), ["Eligibility primary", "Insurance card front", "Old card (file missing)"], "newest first, one folder");
   const card = list.documents[1];
   assert.deepEqual([card.folder, card.type], ["Insurance", "png"]);
+  assert.deepEqual([card.DateCreated, card.DateTStamp], ["2026-11-02 09:14:00", "2026-11-05 16:40:00"], "both dates (#147)");
   assert.ok(card.size > 1000);
   assert.equal(list.documents[2].size, null, "a missing file has no size");
 
   const f = (await ins.action("document_file", { PatNum: pat, DocNum: card.DocNum })).document;
   assert.deepEqual([f.mime, f.type, f.folder], ["image/png", "png", "Insurance"]);
+  assert.deepEqual([f.DateCreated, f.DateTStamp], ["2026-11-02 09:14:00", "2026-11-05 16:40:00"]);
   const bytes = Buffer.from(f.base64, "base64");
   assert.equal(bytes.length, f.size);
   assert.equal(bytes.subarray(1, 4).toString(), "PNG");

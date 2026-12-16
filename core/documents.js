@@ -71,6 +71,8 @@ async function documentsList(od, b = {}, { imagesDir } = {}) {
       Description: String(d.Description || ""),
       type: (extOf(name) || "").replace(".", "") || null,
       DateCreated: String(d.DateCreated || "").slice(0, 19) || null,
+      // When the document was last changed in Open Dental; Insurance shows the card's age (#147).
+      DateTStamp: String(d.DateTStamp || "").slice(0, 19) || null,
       size,
     };
   });
@@ -107,6 +109,7 @@ async function documentFile(od, b = {}, { imagesDir } = {}) {
     folder: String(d.docCategory ?? ""),
     Description: String(d.Description || ""),
     DateCreated: String(d.DateCreated || "").slice(0, 19) || null,
+    DateTStamp: String(d.DateTStamp || "").slice(0, 19) || null,
     type: extOf(name).replace(".", ""),
     mime,
     size: bytes.length,

@@ -90,9 +90,9 @@ function seedDocuments(o) {
   const pats = o.patient.filter((p) => p.PatStatus === 0 || p.PatStatus === "Patient").slice(0, 2);
   o.document = [];
   let n = 1;
-  const add = (p, cat, FileName, Description, DateCreated) => o.document.push({ DocNum: n++, PatNum: p.PatNum, DocCategory: cat, FileName, Description, DateCreated, ImgType: FileName.endsWith(".pdf") ? "Document" : "Photo" });
+  const add = (p, cat, FileName, Description, DateCreated, DateTStamp = DateCreated) => o.document.push({ DocNum: n++, PatNum: p.PatNum, DocCategory: cat, FileName, Description, DateCreated, DateTStamp, ImgType: FileName.endsWith(".pdf") ? "Document" : "Photo" });
   if (pats[0]) {
-    add(pats[0], 9801, "Insurance-front.png", "Insurance card front", "2026-11-02 09:14:00");
+    add(pats[0], 9801, "Insurance-front.png", "Insurance card front", "2026-11-02 09:14:00", "2026-11-05 16:40:00");
     add(pats[0], 9801, "Eligibility 2026-11-02-primary.pdf", "Eligibility primary", "2026-11-02 09:20:00");
     add(pats[0], 9802, "BWX-2026-11-02.jpg", "Bitewings", "2026-11-02 10:05:00");
     add(pats[0], 9801, "Insurance-old.png", "Old card (file missing)", "2025-03-01 08:00:00");

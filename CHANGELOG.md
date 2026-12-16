@@ -7,6 +7,16 @@
 
 
 
+
+## 0.48.0 (2026-12-16)
+
+- **Insurance reads a scanned insurance card from Open Dental Imaging** (#147; Ryan, 2026-12-15/16). Two read-only gateway actions for the insurance key:
+  - **`documents_list`** `{PatNum, folder?}`: the patient's Imaging documents (for example the **Insurance** folder), newest first, with type and size.
+  - **`document_file`** `{PatNum, DocNum}`: one picture or PDF (at most 8 MB) as base64.
+    - Open Dental's API can't hand over a file, so it's read from the office's A to Z images folder, given to the gateway **read-only** as the new setting `OD_IMAGES_DIR`.
+    - Only the named patient's own document, found from Open Dental's own records (document → patient → image folder), never a path from the caller. Nothing is written, and file contents are never logged.
+- New setting **`OD_IMAGES_DIR`**: TrueNAS mounts `\\OPENDENTAL\OpenDentImages` read-only (docs/truenas.md). The Windows install offers it as `IMAGES_FOLDER` in `settings.txt`.
+- Demo Open Dental: Imaging folders, a few invented documents and files (a drawn card picture and a one-page PDF) for testing.
 ## 0.47.0 (2026-12-15)
 
 - **Gateway action `edit_note`** for Smart Notes (dental-office-suite#285; Ryan, 2026-12-14: "WE NEED TO BE ABLE TO go back in and edit the note after we complete it").

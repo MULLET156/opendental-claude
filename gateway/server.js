@@ -91,6 +91,8 @@ function main() {
   }
   if (process.env.GATEWAY_PORT) config.listen.port = Number(process.env.GATEWAY_PORT);
   if (process.env.GATEWAY_HOST) config.listen.host = process.env.GATEWAY_HOST;
+  // The office's A to Z images folder, read-only (#147), for the document_file action.
+  if (process.env.OD_IMAGES_DIR) config.imagesDir = process.env.OD_IMAGES_DIR;
 
   const detector = createDetector();
   // Real keys, or (only an address) the demo stand-ins; null when nothing is set.

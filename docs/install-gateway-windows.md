@@ -106,6 +106,7 @@ Setup covers what most offices need. These settings go in `C:\OpenDentalGateway\
 | `GATEWAY_PORT` | `8787` | The port the gateway listens on. If you change it with `ALLOW_NETWORK=yes`, run Setup again so the firewall rule follows. |
 | `GATEWAY_HOST` | from `ALLOW_NETWORK` | `127.0.0.1` (this server only) or `0.0.0.0` (office network). Prefer `ALLOW_NETWORK` in `settings.txt`. |
 | `AUTO_UPDATE`, `UPDATE_HOUR` | `on`, `3` | Set these with `settings.txt` instead. |
+| `OD_IMAGES_DIR` | off | The A to Z images folder (for example `\\OPENDENTAL\OpenDentImages`). Lets the Insurance app read a patient's scanned insurance card (read-only, that patient's own documents only). Set it with `IMAGES_FOLDER` in `settings.txt`. The Windows account that runs the gateway (SYSTEM) needs read access to the share; on the Open Dental server itself a local folder path is simplest. |
 
 ### Replace the gateway already on the server
 

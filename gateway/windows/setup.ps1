@@ -222,9 +222,10 @@ function Write-EnvFile([string]$file, [hashtable]$map) {
   if ($map['LAB_SYNC_SECRET']) { $lines += "LAB_SYNC_SECRET=$($map['LAB_SYNC_SECRET'])" }
   if ($map['AUTO_UPDATE']) { $lines += "AUTO_UPDATE=$($map['AUTO_UPDATE'])" }
   if ($map['UPDATE_HOUR']) { $lines += "UPDATE_HOUR=$($map['UPDATE_HOUR'])" }
+  if ($map['OD_IMAGES_DIR']) { $lines += "OD_IMAGES_DIR=$($map['OD_IMAGES_DIR'])" }
   # Keep any other gateway setting already in the file (e.g. OD_TIMEOUT_MS, OD_CONCURRENCY,
   # added by hand or by a newer gateway), so running Setup again never drops one.
-  $known = @("OD_DEVELOPER_KEY", "OD_CUSTOMER_KEY", "OD_BASE_URL", "OD_API_PLAN", "LAB_SYNC_SECRET", "AUTO_UPDATE", "UPDATE_HOUR")
+  $known = @("OD_DEVELOPER_KEY", "OD_CUSTOMER_KEY", "OD_BASE_URL", "OD_API_PLAN", "LAB_SYNC_SECRET", "AUTO_UPDATE", "UPDATE_HOUR", "OD_IMAGES_DIR")
   foreach ($k in ($map.Keys | Sort-Object)) {
     if ($known -notcontains $k -and $map[$k]) { $lines += "$k=$($map[$k])" }
   }
@@ -236,7 +237,7 @@ function Write-EnvFile([string]$file, [hashtable]$map) {
 
 # ---------------------------------------------------------------- settings.txt
 
-$SettingNames = @("DEVELOPER_KEY", "CUSTOMER_KEY", "OPEN_DENTAL_ADDRESS", "API_PLAN", "LAB_SYNC", "LAB_TRACKER_ADDRESS", "IN_HOUSE_LABS", "SYNC_START_DATE", "PATIENT_FORMAT", "SEND_PATIENT_NUMBER", "SHARED_SECRET", "SEND_TEST", "STAGE", "AUTO_UPDATE", "UPDATE_HOUR", "APPS", "ALLOW_NETWORK")
+$SettingNames = @("DEVELOPER_KEY", "CUSTOMER_KEY", "OPEN_DENTAL_ADDRESS", "API_PLAN", "LAB_SYNC", "LAB_TRACKER_ADDRESS", "IN_HOUSE_LABS", "SYNC_START_DATE", "PATIENT_FORMAT", "SEND_PATIENT_NUMBER", "SHARED_SECRET", "SEND_TEST", "STAGE", "AUTO_UPDATE", "UPDATE_HOUR", "APPS", "ALLOW_NETWORK", "IMAGES_FOLDER")
 
 # Reads NAME=value lines (comments start with #). Returns only the values filled in.
 function Read-Settings([string]$file) {
@@ -752,6 +753,13 @@ try {
   if ($uh -match '^\s*([01]?\d|2[0-3])\s*$') { $envNow['UPDATE_HOUR'] = [string][int]$Matches[1] }
   elseif ($uh) { Warn "UPDATE_HOUR in settings.txt must be 0 to 23; keeping $(if ($envNow['UPDATE_HOUR']) { $envNow['UPDATE_HOUR'] } else { '3' })." }
   if (-not $envNow['UPDATE_HOUR']) { $envNow['UPDATE_HOUR'] = '3' }
+  # Imaging (opendental-claude#147): the A to Z images folder, read-only, for Insurance.
+  $img = ([string]$st['IMAGES_FOLDER']).Trim()
+  if ($img -and (Is-No $img)) { $envNow.Remove('OD_IMAGES_DIR') }
+  elseif ($img) {
+    if (Test-Path -LiteralPath $img -PathType Container) { $envNow['OD_IMAGES_DIR'] = $img; Good "Imaging: the Insurance app can read scanned cards from $img (read-only)" }
+    else { Warn "IMAGES_FOLDER in settings.txt ($img) can't be opened from this server; Imaging stays $(if ($envNow['OD_IMAGES_DIR']) { 'as it was' } else { 'off' })." }
+  }
   Write-EnvFile $EnvFile $envNow
   if ($envNow['AUTO_UPDATE'] -eq 'off') { Good "Automatic updates: off (AUTO_UPDATE=no in settings.txt)" }
   else { Good "Automatic updates: on, checked daily at $($envNow['UPDATE_HOUR']):00 (regular releases only)" }

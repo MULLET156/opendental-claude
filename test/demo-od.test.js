@@ -876,3 +876,46 @@ test("edit_note (dental-office-suite#285): a completed note gets a new unsigned 
   await refused({ PatNum: done.PatNum, ProcNum: g, note: "Another try.", shownNote: e3.note }, 403, /has a note of its own/);
   assert.equal(count(), before, "nothing written");
 });
+
+test("documents_list and document_file (#147): Insurance reads a patient's scanned card from Imaging; read-only, own patient only", async (t) => {
+  const { startDemoStack, TEST_KEYS } = require("../opendental-demo/stack");
+  const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
+  t.after(() => s.close());
+  const ins = createGatewayClient({ url: s.url, key: TEST_KEYS.insurance });
+  const o = s.office();
+  const docs = o.document;
+  const pat = docs[0].PatNum;
+  const other = docs.find((d) => d.PatNum !== pat);
+
+  // Insurance's key only; the pass-through can't reach /documents.
+  await assert.rejects(createGatewayClient({ url: s.url, key: TEST_KEYS.finder }).action("documents_list", { PatNum: pat }), (e) => e.status === 403);
+  await assert.rejects(ins.request("GET", "/documents", { params: { PatNum: pat } }), (e) => e.status === 403);
+
+  const all = await ins.action("documents_list", { PatNum: pat });
+  assert.equal(all.documents.length, 4);
+  assert.equal(all.filesReadable, true);
+  const list = await ins.action("documents_list", { PatNum: pat, folder: "insurance" });
+  assert.deepEqual(list.documents.map((d) => d.Description), ["Eligibility primary", "Insurance card front", "Old card (file missing)"], "newest first, one folder");
+  const card = list.documents[1];
+  assert.deepEqual([card.folder, card.type], ["Insurance", "png"]);
+  assert.ok(card.size > 1000);
+  assert.equal(list.documents[2].size, null, "a missing file has no size");
+
+  const f = (await ins.action("document_file", { PatNum: pat, DocNum: card.DocNum })).document;
+  assert.deepEqual([f.mime, f.type, f.folder], ["image/png", "png", "Insurance"]);
+  const bytes = Buffer.from(f.base64, "base64");
+  assert.equal(bytes.length, f.size);
+  assert.equal(bytes.subarray(1, 4).toString(), "PNG");
+  const pdf = (await ins.action("document_file", { PatNum: pat, DocNum: list.documents[0].DocNum })).document;
+  assert.equal(pdf.mime, "application/pdf");
+  assert.equal(Buffer.from(pdf.base64, "base64").subarray(0, 5).toString(), "%PDF-");
+
+  // Another patient's document, a missing file, bad numbers: refused.
+  await assert.rejects(ins.action("document_file", { PatNum: pat, DocNum: other.DocNum }), (e) => e.status === 403 && /different patient/.test(e.message));
+  await assert.rejects(ins.action("document_file", { PatNum: pat, DocNum: list.documents[2].DocNum }), (e) => e.status === 404 && /isn't in the images folder/.test(e.message));
+  await assert.rejects(ins.action("document_file", { PatNum: pat, DocNum: "1 OR 1" }), (e) => e.status === 400);
+  // A file name that tries to leave the patient's folder is never opened.
+  docs.push({ DocNum: 999, PatNum: pat, DocCategory: 9801, FileName: "..\\..\\secret.png", Description: "x", DateCreated: "2026-11-03 00:00:00" });
+  await assert.rejects(ins.action("document_file", { PatNum: pat, DocNum: 999 }), (e) => e.status === 403 && /isn't one the gateway will open/.test(e.message));
+  docs.pop();
+});

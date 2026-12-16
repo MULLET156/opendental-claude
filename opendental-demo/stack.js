@@ -9,6 +9,10 @@
  */
 
 const http = require("node:http");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { writeImages } = require("./fake-documents");
 const { startDemoOpenDental } = require("./server");
 const { createClient } = require("../core/odclient");
 const { createGateway } = require("../gateway/app");
@@ -41,6 +45,10 @@ async function startDemoStack({ port = 8787, odPort = 30223, host = "127.0.0.1",
     maxRows: 5000,
     apps: Object.entries(keys).map(([preset, key]) => presetApp(preset, preset, hashKey(key))),
   });
+  // A demo A to Z images folder with invented files (#147), like OD_IMAGES_DIR.
+  const imagesDir = fs.mkdtempSync(path.join(os.tmpdir(), "odg-demo-images-"));
+  writeImages(imagesDir, od.demo.office());
+  config.imagesDir = imagesDir;
   // The demo office's "today" for checks that compare with it (plan_change, #142). Demo only.
   if (today) config.today = today;
   const handler = createGateway({ config, od: client, version, detect: detector.value });
@@ -67,6 +75,7 @@ async function startDemoStack({ port = 8787, odPort = 30223, host = "127.0.0.1",
       server.closeAllConnections && server.closeAllConnections();
       await new Promise((r) => server.close(r));
       await od.close();
+      fs.rmSync(imagesDir, { recursive: true, force: true });
     },
   };
 }

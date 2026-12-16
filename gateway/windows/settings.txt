@@ -52,6 +52,15 @@ APPS=
 # port-forward it to the internet. Blank keeps the saved choice (no at first).
 ALLOW_NETWORK=
 
+# --- Imaging (optional) -----------------------------------------------------------
+
+# Lets the Insurance app read a patient's scanned insurance card from Open Dental
+# Imaging. The A to Z images folder, as Open Dental shows it in Setup > Data Paths,
+# for example \\OPENDENTAL\OpenDentImages or C:\OpenDentImages. The gateway only
+# reads from it, and only the named patient's own documents. Blank keeps the saved
+# choice (off at first). Type off to turn it off again.
+IMAGES_FOLDER=
+
 # --- Updates -------------------------------------------------------------------
 
 # Install new versions from GitHub by itself: yes or no. Blank keeps the saved

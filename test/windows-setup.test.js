@@ -129,11 +129,13 @@ test("Windows gateway updates itself: the startup task runs the updater, and set
   const ps = fs.readFileSync(path.join(__dirname, "..", "gateway", "windows", "setup.ps1"), "utf8");
   assert.match(ps, /node\\node\.exe app\\gateway\\runner\.js data >> data\\logs\\gateway\.log/);
   assert.doesNotMatch(ps, /app\\gateway\\server\.js data\\gateway\.config\.json/);
-  assert.match(ps, /"AUTO_UPDATE", "UPDATE_HOUR", "APPS", "ALLOW_NETWORK"\)/);
+  assert.match(ps, /"AUTO_UPDATE", "UPDATE_HOUR", "APPS", "ALLOW_NETWORK", "IMAGES_FOLDER"\)/);
+  assert.match(ps, /OD_IMAGES_DIR=\$\(\$map\['OD_IMAGES_DIR'\]\)/, "Setup writes the images folder (#147)");
   assert.match(ps, /AUTO_UPDATE=\$\(\$map\['AUTO_UPDATE'\]\)/);
   const settings = fs.readFileSync(path.join(__dirname, "..", "gateway", "windows", "settings.txt"), "utf8");
   assert.match(settings, /^AUTO_UPDATE=$/m);
   assert.match(settings, /^UPDATE_HOUR=$/m);
+  assert.match(settings, /^IMAGES_FOLDER=$/m);
 });
 
 test("setup: APPS makes a key per new app (shown once), keeps existing keys, removes -name; ALLOW_NETWORK sets listen", async (t) => {

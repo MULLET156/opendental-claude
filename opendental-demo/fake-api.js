@@ -1,4 +1,5 @@
 "use strict";
+const { seedDocuments } = require("./fake-documents");
 
 // Open Dental saves surfaces in its own order: "DO" becomes "OD" (dental-office-suite#6).
 const surfOrder = (v) => [...String(v || "").toUpperCase()].sort((x, y) => "MOIDBFVL".indexOf(x) - "MOIDBFVL".indexOf(y)).join("");
@@ -57,6 +58,7 @@ function createFakeApi(office) {
     o.fee = o.procedurecode.filter((c) => Number(c.Fee) > 0).map((c, i) => ({ FeeNum: i + 1, FeeSched: 1, CodeNum: c.CodeNum, Amount: Number(c.Fee), ClinicNum: 0, ProvNum: 0 }));
   }
   for (const pr of o.provider || []) if (pr.FeeSched === undefined) pr.FeeSched = 1;
+  seedDocuments(o); // Imaging documents (#147)
   if (!o.procgroupitem) o.procgroupitem = [];
   if (!o.prefs) o.prefs = { ProcGroupNoteDoesAggregate: "1" };
   // The attached procedures' latest non-empty notes, joined, when "aggregate" is on.
@@ -403,6 +405,23 @@ function createFakeApi(office) {
       };
       o.procedurelog.push(pl);
       return ok(procOut(pl), 201);
+    }
+    // Imaging documents (#147): the list (no FileName, like Open Dental; filePath instead) and one.
+    if (p === "/documents" && M === "GET") {
+      if (!q.PatNum) return bad("PatNum is required.");
+      const pat = o.patient.find((x) => String(x.PatNum) === q.PatNum);
+      const rows = o.document.filter((d) => String(d.PatNum) === q.PatNum).map((d) => {
+        const cat = o.definition.find((x) => x.DefNum === d.DocCategory);
+        const { FileName, ...rest } = d;
+        return { ...rest, MountNum: 0, filePath: pat ? `\\\\DEMO\\OpenDentImages\\${pat.ImageFolder.charAt(0)}\\${pat.ImageFolder}\\${FileName}` : "", docCategory: cat ? cat.ItemName : "", Note: "" };
+      });
+      return page(rows, q);
+    }
+    if ((m = p.match(/^\/documents\/(\d+)$/)) && M === "GET") {
+      const d = o.document.find((x) => x.DocNum === Number(m[1]));
+      if (!d) return notFound("Document");
+      const cat = o.definition.find((x) => x.DefNum === d.DocCategory);
+      return ok({ ...d, docCategory: cat ? cat.ItemName : "" });
     }
     if (p === "/fees" && M === "GET") return page(o.fee.filter((f) => (!q.FeeSched || String(f.FeeSched) === q.FeeSched) && (!q.CodeNum || String(f.CodeNum) === q.CodeNum)), q);
     if (p === "/claimprocs" && M === "GET") return page(o.claimproc.filter((c) => (!q.ProcNum || String(c.ProcNum) === q.ProcNum) && (!q.PatNum || String(c.PatNum) === q.PatNum)), q);

@@ -29,6 +29,7 @@ const { labReadyNote } = require("../core/lab-ready");
 const { signNote, editNote, asksToSign } = require("../core/sign-note");
 const { installAutoNotes } = require("../core/autonotes-install");
 const { planChange } = require("../core/plan-change");
+const { documentsList, documentFile } = require("../core/documents");
 
 // The most rows any key may ask for in one call (#101).
 const MAX_ROWS_LIMIT = 20000;
@@ -63,6 +64,11 @@ const ACTIONS = {
   // unsigned version; never signs. Body: { PatNum, ProcNum, note, shownNote }.
   edit_note: async (od, b) => ({ edited: await editNote(od, { patNum: b.PatNum, procNum: b.ProcNum, note: b.note, shownNote: b.shownNote }) }),
   plan_change: async (od, b, config) => planChange(od, b, { today: config.today }),
+  // opendental-claude#147 (Ryan, 2026-12-15/16): Insurance reads a scanned insurance card.
+  // Read-only. The list comes from Open Dental's API; the file from the office's images folder
+  // (OD_IMAGES_DIR, read-only), only the named patient's own document.
+  documents_list: async (od, b, config) => documentsList(od, b, { imagesDir: config.imagesDir }),
+  document_file: async (od, b, config) => ({ document: await documentFile(od, b, { imagesDir: config.imagesDir }) }),
   lab_ready_note: async (od, b) => ({ note: await labReadyNote(od, { patNum: b.PatNum, aptNum: b.AptNum, labCaseNum: b.LabCaseNum }) }),
 };
 

@@ -68,12 +68,14 @@ const PRESETS = {
   },
 
   insurance: {
-    description: "Insurance: read patients' coverage, plans, carriers and benefits; add and update carriers, plans, subscribers, coverage and benefits, and add commlogs. Never deletes; no claims, payments or ledger (issue #54).",
+    description: "Insurance: read patients' coverage, plans, carriers and benefits; add and update carriers, plans, subscribers, coverage and benefits, and add commlogs; read a patient's Imaging documents, such as a scanned insurance card (read-only, #147). Never deletes; no claims, payments or ledger (issue #54).",
     // Writes: INSURANCE_WRITES below, tested live on test patient 8133 with the write tools (2026-12-01, #56).
     allow: [
       { methods: ["GET"], paths: [...READ_PATIENT, "/carriers", "/carriers/*", "/covcats", "/procedurecodes", "/commlogs", "/insplans", "/insplans/*", "/inssubs", "/inssubs/*", "/patplans", "/benefits", "/benefits/*", "/codegroups", "/definitions"] },
     ],
     reports: ["insurance_coverage", "insurance_benefits", "insurance_verified", "insurance_verify_dates", "insurance_plan_usage", "insurance_remaining", "xray_history", "patient_treatment_plan", "daysheet"],
+    // Read a patient's scanned insurance card from Imaging (#147): list, then one file. Read-only.
+    actions: ["documents_list", "document_file"],
     maxBodyBytes: 64 * 1024,
   },
   lab: {

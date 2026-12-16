@@ -324,6 +324,7 @@ The Open Dental gateway is published as a **Docker image**: **`ghcr.io/mullet156
 | `TZ` | Time zone, for example `America/Los_Angeles` |
 | `UPDATE_HOUR` | Hour of the nightly update check (default `3`) |
 | `AUTO_UPDATE` | Optional: `on` or `off`. Leave it out to let the Dental Dashboard decide |
+| `OD_IMAGES_DIR` | Optional: where the Open Dental A to Z images folder is mounted **read-only** in the container, for example `/od-images`. Lets the Insurance app read a patient's scanned insurance card (that patient's own documents only, never written). See docs/truenas.md |
 
 ### With Docker Compose (any machine)
 

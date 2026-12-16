@@ -143,6 +143,32 @@ sudo rm /mnt/<pool>/dental-office-suite/gateway/module-keys.txt
 
 To replace a key later (for example if one leaks), run the command in step 2 again with `--force` at the end. That makes new keys for every module, so update all the modules.
 
+## Optional: scanned insurance cards from Open Dental Imaging
+
+The Insurance app can read a patient's scanned insurance card from Open Dental's Imaging (opendental-claude#147). Open Dental's API can list documents but can't hand over the file, so the gateway reads it from the A to Z images folder, **read-only**, and only the named patient's own documents. The folder is the one in Open Dental **Setup → Data Paths** (at TDC `\\OPENDENTAL\OpenDentImages`).
+
+1. On the Open Dental server, make a Windows user just for this (for example `odimages-read`) and give it **Read** on the `OpenDentImages` share (share and folder permissions). Nothing more.
+2. Mount the share read-only into the gateway container, and tell the gateway where. In the app's YAML:
+
+   ```yaml
+   services:
+     gateway:
+       environment:
+         OD_IMAGES_DIR: /od-images
+       volumes:
+         - od-images:/od-images:ro
+   volumes:
+     od-images:
+       driver: local
+       driver_opts:
+         type: cifs
+         device: "//OPENDENTAL/OpenDentImages"
+         o: "ro,username=odimages-read,password=<typed in TrueNAS, never shared>,vers=3.0,uid=568,gid=568,file_mode=0440,dir_mode=0550"
+   ```
+
+   Type the password into the YAML in TrueNAS yourself. Don't put it in an issue, chat or file.
+3. Redeploy the app. Check: Insurance → a patient with a scanned card → **From Imaging** shows the card. Without `OD_IMAGES_DIR`, the list still works and opening a file answers "the images folder isn't set".
+
 ## Using it from outside the office
 
 TDC uses **Tailscale** (Ryan, 2026-12-08; `plan/CONTRACT.md` §1 in dental-office-suite). The setup steps are in the suite's `installer/`; this is what matters for the gateway:

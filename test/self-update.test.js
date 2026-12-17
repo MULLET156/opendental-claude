@@ -32,12 +32,26 @@ function connectorTgz(v, mainJs) {
 }
 
 /** Fake GitHub: one latest release with the connector download and SHA256SUMS. */
-async function fakeGitHub({ version, tgz, prerelease = false, badSum = false }) {
+async function fakeGitHub({ version, tgz, prerelease = false, badSum = false, rateLimited = false }) {
   const sum = badSum ? "0".repeat(64) : crypto.createHash("sha256").update(tgz).digest("hex");
   const hits = [];
   const srv = http.createServer((req, res) => {
     hits.push(req.url);
     const base = `http://127.0.0.1:${srv.address().port}`;
+    // The release page and its download links (github.com), used when the API is rate-limited.
+    const web = "/MULLET156/opendental-claude/releases";
+    if (req.url === `${web}/latest`) {
+      res.statusCode = 302;
+      res.setHeader("location", `${web}/tag/v${version}`);
+      return res.end();
+    }
+    if (req.url === `${web}/tag/v${version}`) return res.end("<html>release</html>");
+    if (req.url === `${web}/download/v${version}/${ASSET(version)}`) return res.end(tgz);
+    if (req.url === `${web}/download/v${version}/SHA256SUMS`) return res.end(`${sum}  ${ASSET(version)}\n`);
+    if (rateLimited && req.url.startsWith("/repos/")) {
+      res.statusCode = 403;
+      return res.end(JSON.stringify({ message: "API rate limit exceeded" }));
+    }
     if (req.url.endsWith("/releases/latest")) {
       res.setHeader("content-type", "application/json");
       return res.end(JSON.stringify({ tag_name: `v${version}`, prerelease, draft: false, assets: [
@@ -279,4 +293,16 @@ test("connector confirms a new version once Claude has its tool list", async () 
   // No updater (or an old one without confirm): the handler is used as is.
   const plain = async () => ({});
   assert.equal(confirmOnHandshake(plain, null), plain);
+});
+
+
+test("self-update: when GitHub's API is rate-limited (403), reads the version from the release page and downloads from its links", async (t) => {
+  const dir = tmpDir(t);
+  const gh = await fakeGitHub({ version: "9.9.9", tgz: connectorTgz("9.9.9"), rateLimited: true });
+  t.after(gh.close);
+  const u = createSelfUpdater({ installedVersion: "0.1.0", bakedDir: BAKED, updateDir: dir, api: gh.api, web: gh.api });
+  const s = await u.check();
+  assert.equal(s.next, "9.9.9");
+  assert.match(s.last_result, /9\.9\.9 downloaded/);
+  assert.ok(gh.hits.includes("/MULLET156/opendental-claude/releases/download/v9.9.9/SHA256SUMS"));
 });

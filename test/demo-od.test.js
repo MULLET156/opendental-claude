@@ -732,8 +732,23 @@ test("autonotes_install (#138): dry run first, adds only missing TDC prompts, fo
   const again = (await notes.action("autonotes_install", { ...set, install: true })).autonotes;
   assert.deepEqual(again.created, { folders: [], prompts: [], autonotes: [] });
   assert.deepEqual(again.prompts.same, ["TDC Test Shade", "TDC Test Teeth", "TDC Test Remarks"]);
-  assert.deepEqual(again.autonotes.differs, [{ name: "TDC Test Composite", fields: ["MainText"] }]);
+  assert.deepEqual(again.autonotes.differs, [{ name: "TDC Test Composite", fields: ["MainText"], num: comp.AutoNoteNum }]);
   assert.equal(comp.MainText, "Edited by hand in Open Dental.");
+
+  // #449: update: true replaces the text of TDC ones that differ (dry run first), nothing else.
+  const shade = o.autonotecontrol.find((r) => r.Descript === "TDC Test Shade");
+  shade.ControlOptions = "A1\r\nA2";
+  const upDry = (await notes.action("autonotes_install", { ...set, update: true })).autonotes;
+  assert.deepEqual([upDry.mode, upDry.update, upDry.updateCounts], ["dry_run", true, { prompts: 1, autonotes: 1 }]);
+  assert.equal(comp.MainText, "Edited by hand in Open Dental.", "a dry run changes nothing");
+  const up = (await notes.action("autonotes_install", { ...set, update: true, install: true })).autonotes;
+  assert.deepEqual(up.updated, { prompts: ["TDC Test Shade"], autonotes: ["TDC Test Composite"] });
+  assert.equal(comp.MainText, 'Composite on [Prompt:"TDC Test Teeth"], shade [Prompt:"TDC Test Shade"].\r\n[Prompt:"TDC Test Remarks"]');
+  assert.equal(shade.ControlOptions, "A1\r\nA2\r\nA3");
+  const crown = o.autonote.find((r) => r.AutoNoteName === "Crown prep");
+  assert.ok(crown.MainText.startsWith("Crown prep #"), "non-TDC notes untouched");
+  const settled = (await notes.action("autonotes_install", { ...set, update: true })).autonotes;
+  assert.deepEqual(settled.updateCounts, { prompts: 0, autonotes: 0 });
   assert.equal(o.autonote.length, before.notes + 2);
   assert.ok(o.autonote.some((r) => r.AutoNoteName === "Crown prep"), "the office's own notes are untouched");
 

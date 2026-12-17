@@ -22,6 +22,9 @@
  *                                           ids switched on that this gateway has no preset for] }.
  *                                           Never key values or patient data.
  *
+ *   /module-settings/gateway/office.json    with providers.json (dental-office-suite#460): { updatedAt,
+ *                                           teeth: "universal" | "fdi" | "haderup" | "palmer" },
+ *                                           from Open Dental's tooth-numbering setting.
  *   /module-settings/gateway/providers.json we write it at start and hourly (CONTRACT §8, plan #87):
  *                                           { updatedAt, providers: [{ provNum, abbr, name, odColor,
  *                                           hidden, hygienist }] }. Staff only; only those six
@@ -211,6 +214,25 @@ function createControl({
     return out;
   }
 
+  /**
+   * office.json (dental-office-suite#460, Ryan #436: tooth numbers follow Open Dental): the
+   * office's tooth-numbering system, from Open Dental's UseInternationalToothNumbers preference.
+   * One office setting, no patient data. Left as it was when Open Dental doesn't answer.
+   */
+  async function writeOffice(od) {
+    try {
+      const got = await od.request("GET", "/preferences", { params: { PrefName: "UseInternationalToothNumbers" } });
+      const row = (Array.isArray(got) ? got : [got]).find((x) => x && x.PrefName === "UseInternationalToothNumbers");
+      if (!row) return false;
+      const teeth = { 0: "universal", 1: "fdi", 2: "haderup", 3: "palmer" }[String(row.ValueString ?? "0").trim()] || "universal";
+      writeJson(path.join(box, "office.json"), { updatedAt: now().toISOString(), teeth });
+      return true;
+    } catch (err) {
+      log(`couldn't update office.json: ${err.message}`);
+      return false;
+    }
+  }
+
   /** Write providers.json from Open Dental (staff only). True if written. */
   async function writeProviders() {
     const s = odSettings(effectiveEnv());
@@ -222,6 +244,7 @@ function createControl({
       const got = od.getAll ? await od.getAll("/providers") : await od.request("GET", "/providers");
       const rows = Array.isArray(got) ? got : (got && got.rows) || [];
       writeJson(path.join(box, "providers.json"), { updatedAt: now().toISOString(), providers: providerList(rows) });
+      await writeOffice(od);
       return true;
     } catch (err) {
       log(`couldn't update providers.json: ${err.message}`);

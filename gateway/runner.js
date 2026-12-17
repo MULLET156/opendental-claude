@@ -28,6 +28,7 @@
  *   UPDATE_HOUR   0-23, default 3 (3 am)
  *   UPDATE_REPO   default MULLET156/opendental-claude
  *   UPDATE_API    default https://api.github.com (tests point this elsewhere)
+ *   UPDATE_WEB    default https://github.com: release pages, when the API is rate-limited
  */
 
 const fs = require("node:fs");
@@ -78,6 +79,7 @@ function createRunner({
   const configFile = path.join(configDir, "gateway.config.json");
   const repo = env.UPDATE_REPO || "MULLET156/opendental-claude";
   const api = (env.UPDATE_API || "https://api.github.com").replace(/\/+$/, "");
+  const web = (env.UPDATE_WEB || "https://github.com").replace(/\/+$/, "");
 
   const readState = () => {
     try {
@@ -110,8 +112,17 @@ function createRunner({
   async function findUpdate(running, { pin = null } = {}) {
     const where = pin ? `releases/tags/v${pin}` : "releases/latest";
     const res = await fetchImpl(`${api}/repos/${repo}/${where}`, { headers: { Accept: "application/vnd.github+json", "User-Agent": "opendental-gateway-runner" }, signal: AbortSignal.timeout(30000) });
-    if (!res.ok) throw new Error(pin ? `GitHub has no release v${pin} (${res.status})` : `GitHub answered ${res.status} for the latest release`);
-    const rel = await res.json();
+    let rel;
+    if (res.ok) rel = await res.json();
+    else if (res.status === 403 || res.status === 429) {
+      // Rate-limited (60 API calls an hour per internet address, shared by the office): read the
+      // version from the release page instead, and download from its usual links.
+      const page = await fetchImpl(`${web}/${repo}/${pin ? `releases/tag/v${pin}` : "releases/latest"}`, { headers: { "User-Agent": "opendental-gateway-runner" }, redirect: "follow", signal: AbortSignal.timeout(30000) });
+      const m = page.ok && String(page.url || "").match(/\/releases\/tag\/v?(\d+\.\d+\.\d+)\/?$/);
+      if (!m) throw new Error(pin ? `GitHub has no release v${pin} (${res.status})` : `GitHub answered ${res.status} for the latest release (and the release page didn't say the version)`);
+      const dl = (n) => ({ name: n, browser_download_url: `${web}/${repo}/releases/download/v${m[1]}/${n}` });
+      rel = { tag_name: `v${m[1]}`, prerelease: false, draft: false, assets: [dl(`opendental-gateway-${m[1]}.tar.gz`), dl("SHA256SUMS")] };
+    } else throw new Error(pin ? `GitHub has no release v${pin} (${res.status})` : `GitHub answered ${res.status} for the latest release`);
     if (rel.prerelease || rel.draft) return pin ? Promise.reject(new Error(`v${pin} is a test build; only regular releases can be pinned`)) : null;
     const version = String(rel.tag_name || "").replace(/^v/, "");
     if (pin ? version === running : compareVersions(version, running) <= 0) return null;

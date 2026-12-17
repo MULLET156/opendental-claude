@@ -78,6 +78,7 @@ function createSelfUpdater({
   updateDir = defaultUpdateDir(),
   repo = "MULLET156/opendental-claude",
   api = "https://api.github.com",
+  web = "https://github.com", // release pages, used when the API is rate-limited
   fetchImpl = globalThis.fetch,
   nodeBin = process.execPath,
   now = () => Date.now(),
@@ -85,6 +86,7 @@ function createSelfUpdater({
   log = () => {},
 } = {}) {
   api = String(api).replace(/\/+$/, "");
+  web = String(web).replace(/\/+$/, "");
   const stateFile = path.join(updateDir, "state.json");
   let running = installedVersion;
   let checking = null;
@@ -242,8 +244,18 @@ function createSelfUpdater({
         headers: { Accept: "application/vnd.github+json", "User-Agent": `opendental-connector/${running}` },
         signal: AbortSignal.timeout(15000),
       });
-      if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
-      const rel = await res.json();
+      let rel;
+      if (res.ok) rel = await res.json();
+      else if (res.status === 403 || res.status === 429) {
+        // GitHub's API allows 60 checks an hour per internet address, shared by every gateway and
+        // connector in the office (live, 2026-12-16: "GitHub answered 403"). The release page
+        // and its download links aren't counted the same way: read the version from there.
+        const page = await fetchImpl(`${web}/${repo}/releases/latest`, { headers: { "User-Agent": `opendental-connector/${running}` }, redirect: "follow", signal: AbortSignal.timeout(15000) });
+        const m = page.ok && String(page.url || "").match(/\/releases\/tag\/v?(\d+\.\d+\.\d+)\/?$/);
+        if (!m) throw new Error(`GitHub answered ${res.status} (and the release page didn't say the version)`);
+        const dl = (n) => ({ name: n, browser_download_url: `${web}/${repo}/releases/download/v${m[1]}/${n}` });
+        rel = { tag_name: `v${m[1]}`, prerelease: false, draft: false, assets: [dl(ASSET(m[1])), dl("SHA256SUMS")] };
+      } else throw new Error(`GitHub answered ${res.status}`);
       const v = String(rel.tag_name || "").replace(/^v/, "");
       // Only versions this computer can actually run count (see choose()).
       const have = [running, usable(s0.staged, s0) && s0.staged, usable(s0.current, s0) && s0.current].filter(Boolean).reduce((a, b) => (compareVersions(a, b) >= 0 ? a : b));

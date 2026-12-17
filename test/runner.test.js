@@ -146,6 +146,19 @@ function releaseTar(version, { broken = false, newModule = null } = {}) {
 async function fakeGitHub(t) {
   const state = { release: null, files: {}, tags: {} };
   const srv = http.createServer((req, res) => {
+    // Rate-limited API (403) and the release pages it falls back to (#rate-limit, 2026-12-17).
+    if (state.rateLimited && req.url.startsWith("/repos/")) return res.writeHead(403).end("API rate limit exceeded");
+    const web = "/MULLET156/opendental-claude/releases";
+    if (req.url === `${web}/latest`) {
+      if (!state.release) return res.writeHead(404).end();
+      return res.writeHead(302, { location: `${web}/tag/${state.release.tag_name}` }).end();
+    }
+    if (req.url.startsWith(`${web}/tag/`)) return res.writeHead(state.tags[req.url.slice(web.length + 5)] ? 200 : 404).end("<html></html>");
+    const dl = req.url.match(/^\/MULLET156\/opendental-claude\/releases\/download\/v([^/]+)\/(.+)$/);
+    if (dl) {
+      const f = dl[2] === "SHA256SUMS" ? state.files[`/dl/${dl[1]}/SHA256SUMS`] : state.files[`/dl/${dl[2]}`];
+      return f ? res.writeHead(200).end(f) : res.writeHead(404).end();
+    }
     if (req.url === "/repos/MULLET156/opendental-claude/releases/latest") {
       if (!state.release) return res.writeHead(404).end();
       res.writeHead(200, { "content-type": "application/json" });
@@ -190,7 +203,7 @@ async function setupRunner(t, env = {}, { modules = false, keys = true, baseUrl 
   fs.writeFileSync(cfgFile, JSON.stringify(cfg));
   fs.writeFileSync(path.join(dir, ".env"), `OD_BASE_URL=${baseUrl}\n` + (keys ? "OD_DEVELOPER_KEY=testDeveloperKey\nOD_CUSTOMER_KEY=testCustomerKey\n" : ""));
   const gh = await fakeGitHub(t);
-  const runner = createRunner({ configDir: dir, env: { PATH: process.env.PATH, UPDATE_API: gh.base, ...env }, startupMs: 15000, quiet: true, modulesDir });
+  const runner = createRunner({ configDir: dir, env: { PATH: process.env.PATH, UPDATE_API: gh.base, UPDATE_WEB: gh.base, ...env }, startupMs: 15000, quiet: true, modulesDir });
   t.after(() => runner.stop());
   const health = async () => {
     for (let i = 0; i < 100; i++) {
@@ -450,4 +463,15 @@ test("address only (#145): the demo Open Dental works with no keys; a real one s
     }
     runner.stop();
   }
+});
+
+
+test("runner: when GitHub's API is rate-limited (403), the update still comes, from the release page and its links", async (t) => {
+  const { gh, runner, health } = await setupRunner(t);
+  runner.start();
+  await health();
+  gh.state.publish("98.1.0", releaseTar("98.1.0"));
+  gh.state.rateLimited = true;
+  assert.equal(await runner.checkForUpdate(), "updated:98.1.0");
+  assert.equal((await health()).version, "98.1.0");
 });

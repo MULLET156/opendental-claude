@@ -169,6 +169,21 @@ function createFakeApi(office) {
       o.autonote.push(row);
       return ok(row, 201);
     }
+    // PUT like Open Dental (22.3+): change an existing prompt or Auto Note (#449).
+    if ((m = p.match(/^\/autonotecontrols\/(\d+)$/)) && M === "PUT") {
+      const r = o.autonotecontrol.find((x) => x.AutoNoteControlNum === Number(m[1]));
+      if (!r) return notFound("AutoNoteControl");
+      if (b.ControlType !== undefined && !["Text", "OneResponse", "MultiResponse"].includes(b.ControlType)) return bad("ControlType is invalid.");
+      for (const k of ["Descript", "ControlType", "ControlLabel", "ControlOptions"]) if (b[k] !== undefined) r[k] = String(b[k]);
+      return ok(r);
+    }
+    if ((m = p.match(/^\/autonotes\/(\d+)$/)) && M === "PUT") {
+      const r = o.autonote.find((x) => x.AutoNoteNum === Number(m[1]));
+      if (!r) return notFound("AutoNote");
+      for (const k of ["AutoNoteName", "MainText"]) if (b[k] !== undefined) r[k] = String(b[k]);
+      if (b.Category !== undefined) r.Category = Number(b.Category) || 0;
+      return ok(r);
+    }
     if (p === "/autonotecontrols" && M === "GET") return page(o.autonotecontrol, q);
     if (p === "/autonotecontrols" && M === "POST") {
       if (!b.Descript || !b.ControlLabel || !["Text", "OneResponse", "MultiResponse"].includes(b.ControlType)) return bad("Descript, ControlType and ControlLabel are required.");

@@ -12,6 +12,18 @@
 
 
 
+
+## 0.51.0 (2026-12-17)
+
+- **`autonotes_install` can update** (dental-office-suite#449). With `update: true` it also replaces the text of TDC prompts and TDC Auto Notes already in Open Dental whose text differs from the set Smart Notes sends.
+  - Prompts: `PUT /autonotecontrols/{n}`, for ControlType, ControlLabel and ControlOptions. Auto Notes: `PUT /autonotes/{n}`, for MainText.
+  - A dry run first (`updateCounts`). Names, folders and non-TDC notes stay, and nothing is deleted.
+  - Everything is read back.
+- **`office.json`** (dental-office-suite#460, for #436: tooth numbers follow Open Dental). Next to `providers.json` in the gateway's shared folder, `{updatedAt, teeth: "universal" | "fdi" | "haderup" | "palmer"}`, read from Open Dental's `UseInternationalToothNumbers`.
+  - Written at start and hourly with the providers. Left as it was when Open Dental doesn't answer.
+- **Updates get through GitHub's rate limit.** The office's gateways and connectors share GitHub's 60 API checks an hour per internet address; the office connector saw "GitHub answered 403" on 2026-12-16 and 12-17.
+  - On a 403 or 429, the connector's self-update and the gateway runner read the latest version from the release page instead, and download from its usual links (`UPDATE_WEB` for tests).
+  - The checksum check is unchanged. The runner's part arrives with the next gateway image.
 ## 0.50.0 (2026-12-16)
 
 - **New connector tool `od_remove_duplicate_fees`** (Ryan, 2026-12-16). At TDC the May and June fee updates were imported as new entries instead of replacing the old ones, so UCR_26Q3 and DELTA_26Q3 listed about 750 codes twice each. Open Dental charges the newest copy.

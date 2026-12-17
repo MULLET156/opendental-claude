@@ -10,6 +10,13 @@
 
 
 
+
+## 0.49.0 (2026-12-16)
+
+- **Surfaces Open Dental accepts** (#151, from Treatment Planner's test on PatNum 8133):
+  - **Front teeth:** F, I and 5 are sent as B, O and V. Open Dental's API answers 400 for F and I, though its chart shows them.
+  - **Arch, quadrant and sextant codes:** `od_plan_procedure`, `od_chart_procedure` and `od_update_planned_procedure` (and the gateway's `plan_change`) take `surfaces` as U/L (or upper/lower, max/mand), UR/UL/LR/LL (or "upper right" …) or 1–6. This covers partials, dentures and quadrant SRP. Which one applies comes from the code's treatment area in Open Dental, and a wrong or missing one is refused before writing.
+- Demo Open Dental: D2330, D5225, D5110 and an invented sextant code, and Open Dental's Surf rule for each treatment area.
 ## 0.48.2 (2026-12-16)
 
 - Fix: the connector's **`od_append_procedure_note` on a group note** failed, because Open Dental refuses `POST /procnotes` on a group note ("Procedure is for a GroupNote procedure"), as seen live on 2026-12-13. It now saves through `PUT /procedurelogs/{n}/GroupNote` (appending, unsigned).

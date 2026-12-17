@@ -986,3 +986,44 @@ test("surfaces (#151): front-tooth F/I/5 go as B/O/V; arch, quadrant and sextant
   const up = (await tools.od_update_planned_procedure.run({ pat_num: pat, proc_num: sr.ProcNum, surfaces: "lower left" })).results;
   assert.equal(surfOf(up), "LL");
 });
+
+test("od_remove_duplicate_fees: dry run first; deletes only older copies of codes listed twice, keeps the newest; read back", async (t) => {
+  const { startDemoStack } = require("../opendental-demo/stack");
+  const { DEMO_KEYS } = require("../gateway/detect");
+  const { createClient } = require("../core/odclient");
+  const { buildClinicalTools } = require("../core/clinical-tools");
+  const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
+  t.after(() => s.close());
+  const od = createClient({ baseUrl: s.odUrl, ...DEMO_KEYS });
+  const o = s.office();
+  const code = (c) => o.procedurecode.find((x) => x.ProcCode === c).CodeNum;
+  // Schedule 1 lists D2391 and D2392 twice (an imported update), D2140 once; another schedule untouched.
+  o.fee.push(
+    { FeeNum: 9101, FeeSched: 1, CodeNum: code("D2391"), Amount: 262, ClinicNum: 0, ProvNum: 0 },
+    { FeeNum: 9102, FeeSched: 1, CodeNum: code("D2392"), Amount: 333, ClinicNum: 0, ProvNum: 0 },
+    { FeeNum: 9103, FeeSched: 1, CodeNum: code("D2391"), Amount: 300, ClinicNum: 0, ProvNum: 5 },
+    { FeeNum: 9201, FeeSched: 4, CodeNum: code("D2391"), Amount: 1, ClinicNum: 0, ProvNum: 0 },
+    { FeeNum: 9202, FeeSched: 4, CodeNum: code("D2391"), Amount: 2, ClinicNum: 0, ProvNum: 0 },
+  );
+  const before = o.fee.length;
+  const off = Object.fromEntries(buildClinicalTools(od, { allowChartChanges: false }).map((x) => [x.name, x]));
+  await assert.rejects(off.od_remove_duplicate_fees.run({ fee_sched: 1 }), /Chart changes are turned off/);
+  const tools = Object.fromEntries(buildClinicalTools(od, { allowChartChanges: true }).map((x) => [x.name, x]));
+
+  const dry = await tools.od_remove_duplicate_fees.run({ fee_sched: 1 });
+  assert.equal(dry.dry_run, true);
+  assert.deepEqual([dry.codes_listed_twice_or_more, dry.older_copies], [2, 2]);
+  assert.equal(o.fee.length, before, "a dry run deletes nothing");
+
+  await assert.rejects(tools.od_remove_duplicate_fees.run({ fee_sched: 1, confirm: true, max_deletes: 1 }), /more than max_deletes/);
+  const done = (await tools.od_remove_duplicate_fees.run({ fee_sched: 1, confirm: true })).results;
+  assert.equal(done.deleted, 2);
+  const s1 = o.fee.filter((f) => f.FeeSched === 1);
+  assert.deepEqual(s1.filter((f) => f.CodeNum === code("D2391") && f.ProvNum === 0).map((f) => f.Amount), [262], "the newest stays");
+  assert.deepEqual(s1.filter((f) => f.CodeNum === code("D2392")).map((f) => f.Amount), [333]);
+  assert.ok(s1.some((f) => f.FeeNum === 9103), "a provider's own fee is not a duplicate of the general one");
+  assert.ok(s1.some((f) => f.CodeNum === code("D2140")), "a code listed once stays");
+  assert.equal(o.fee.filter((f) => f.FeeSched === 4).length, 2, "other schedules untouched");
+  const again = await tools.od_remove_duplicate_fees.run({ fee_sched: 1 });
+  assert.equal(again.older_copies, 0);
+});

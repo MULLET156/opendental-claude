@@ -11,6 +11,15 @@
 
 
 
+
+## 0.50.0 (2026-12-16)
+
+- **New connector tool `od_remove_duplicate_fees`** (Ryan, 2026-12-16). At TDC the May and June fee updates were imported as new entries instead of replacing the old ones, so UCR_26Q3 and DELTA_26Q3 listed about 750 codes twice each. Open Dental charges the newest copy.
+  - For one fee schedule, the tool keeps the newest entry of each code/provider/clinic and deletes the older copies.
+  - A dry run by default. Deleting needs `confirm: true` and is capped at 2000.
+  - It reads the schedule back afterwards. Codes listed once and other schedules are never touched.
+  - Needs "Allow chart changes".
+- Demo Open Dental: `DELETE /fees/{n}`.
 ## 0.49.0 (2026-12-16)
 
 - **Surfaces Open Dental accepts** (#151, from Treatment Planner's test on PatNum 8133):

@@ -138,7 +138,7 @@ function plan(set, office) {
     const have = controls.get(x.Descript);
     if (!have) { out.prompts.create.push(x.Descript); continue; }
     const fields = ["ControlType", "ControlLabel", "ControlOptions"].filter((k) => !same(have[k], x[k]));
-    (fields.length ? out.prompts.differs : out.prompts.same).push(fields.length ? { name: x.Descript, fields } : x.Descript);
+    (fields.length ? out.prompts.differs : out.prompts.same).push(fields.length ? { name: x.Descript, fields, num: Number(have.AutoNoteControlNum) } : x.Descript);
   }
   const willHave = new Set([...controls.keys(), ...set.prompts.map((x) => x.Descript)]);
   for (const x of set.notes) {
@@ -146,7 +146,7 @@ function plan(set, office) {
     if (missing.length) out.problems.push(`${x.AutoNoteName} uses prompts that aren't in the set or in Open Dental: ${missing.join(", ")}.`);
     const have = notes.get(x.AutoNoteName);
     if (!have) { out.autonotes.create.push(x.AutoNoteName); continue; }
-    (same(have.MainText, x.MainText) ? out.autonotes.same : out.autonotes.differs).push(same(have.MainText, x.MainText) ? x.AutoNoteName : { name: x.AutoNoteName, fields: ["MainText"] });
+    (same(have.MainText, x.MainText) ? out.autonotes.same : out.autonotes.differs).push(same(have.MainText, x.MainText) ? x.AutoNoteName : { name: x.AutoNoteName, fields: ["MainText"], num: Number(have.AutoNoteNum) });
   }
   return out;
 }
@@ -160,6 +160,9 @@ const newNum = (r, key) => (r && typeof r === "object" && Number(r[key]) > 0 ? N
 async function installAutoNotes(od, body = {}) {
   const set = cleanSet(body || {});
   const install = body.install === true;
+  // dental-office-suite#449: also replace the text of TDC prompts/Auto Notes already in Open
+  // Dental whose text differs from the set (PUT; names and folders stay, nothing is deleted).
+  const update = body.update === true;
   const office = await readOffice(od);
   const p = plan(set, office);
   const folderTool = p.folders.create.length ? await canMakeFolders(od) : null;
@@ -172,6 +175,8 @@ async function installAutoNotes(od, body = {}) {
       prompts: p.prompts.create.length,
       autonotes: p.autonotes.create.length,
     },
+    update,
+    updateCounts: { prompts: p.prompts.differs.length, autonotes: p.autonotes.differs.length },
   };
   if (p.problems.length) throw bad(p.problems.join(" "));
   if (!install) return summary;
@@ -180,11 +185,12 @@ async function installAutoNotes(od, body = {}) {
   }
 
   const created = { folders: [], prompts: [], autonotes: [] };
+  const updated = { prompts: [], autonotes: [] };
   const step = async (what, fn) => {
     try {
       return await fn();
     } catch (e) {
-      const done = `Created so far: ${created.folders.length} folders, ${created.prompts.length} prompts, ${created.autonotes.length} Auto Notes. Run again to finish; it only adds what is still missing.`;
+      const done = `Created so far: ${created.folders.length} folders, ${created.prompts.length} prompts, ${created.autonotes.length} Auto Notes; updated ${updated.prompts.length} prompts, ${updated.autonotes.length} Auto Notes. Run again to finish; it only does what is still missing or different.`;
       throw new ODError(`Stopped at ${what}: ${e.message} ${done}`, { code: e.code || "od_error", status: e.status });
     }
   };
@@ -206,6 +212,13 @@ async function installAutoNotes(od, body = {}) {
     await step(`prompt "${x.Descript}"`, () => od.request("POST", "/autonotecontrols", { body: { Descript: x.Descript, ControlType: x.ControlType, ControlLabel: x.ControlLabel, ControlOptions: x.ControlOptions } }));
     created.prompts.push(x.Descript);
   }
+  if (update) {
+    for (const d of p.prompts.differs) {
+      const x = set.prompts.find((y) => y.Descript === d.name);
+      await step(`updating prompt "${d.name}"`, () => od.request("PUT", `/autonotecontrols/${d.num}`, { body: { ControlType: x.ControlType, ControlLabel: x.ControlLabel, ControlOptions: x.ControlOptions } }));
+      updated.prompts.push(d.name);
+    }
+  }
   const notesToMake = new Set(p.autonotes.create);
   for (const x of set.notes.filter((y) => notesToMake.has(y.AutoNoteName))) {
     const b = { AutoNoteName: x.AutoNoteName, MainText: x.MainText };
@@ -214,13 +227,21 @@ async function installAutoNotes(od, body = {}) {
     created.autonotes.push(x.AutoNoteName);
   }
 
+  if (update) {
+    for (const d of p.autonotes.differs) {
+      const x = set.notes.find((y) => y.AutoNoteName === d.name);
+      await step(`updating Auto Note "${d.name}"`, () => od.request("PUT", `/autonotes/${d.num}`, { body: { MainText: x.MainText } }));
+      updated.autonotes.push(d.name);
+    }
+  }
+
   // Read back: everything made is there, once, with the text sent.
   const after = await readOffice(od);
   const check = plan(set, after);
   const missing = [...check.folders.create, ...check.prompts.create, ...check.autonotes.create];
   const changed = [...check.prompts.differs, ...check.autonotes.differs]
     .map((d) => d.name)
-    .filter((nm) => created.prompts.includes(nm) || created.autonotes.includes(nm));
+    .filter((nm) => created.prompts.includes(nm) || created.autonotes.includes(nm) || updated.prompts.includes(nm) || updated.autonotes.includes(nm));
   const wrongFolder = set.notes.filter((x) => x.folder && created.autonotes.includes(x.AutoNoteName)).filter((x) => {
     const a = after.autonotes.find((r) => String(r.AutoNoteName).trim() === x.AutoNoteName);
     return a && a.Category !== undefined && Number(a.Category) !== folderNum.get(x.folder);
@@ -228,7 +249,7 @@ async function installAutoNotes(od, body = {}) {
   if (missing.length || changed.length || wrongFolder.length) {
     throw new ODError(`Open Dental took the writes but the read-back doesn't match. Missing: ${missing.join(", ") || "none"}. Different text: ${changed.join(", ") || "none"}. Wrong folder: ${wrongFolder.join(", ") || "none"}. Check Setup → Auto Notes.`, { code: "not_applied" });
   }
-  return { ...summary, created };
+  return { ...summary, created, updated };
 }
 
 module.exports = { installAutoNotes, cleanSet, PREFIX };

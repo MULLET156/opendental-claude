@@ -51,7 +51,7 @@ test("keys: moved from the drop box into /config/.env, the file deleted, a harml
   assert.deepEqual(env, { OD_BASE_URL: "http://192.0.2.1:30223/api/v1", LAB_SYNC_SECRET: "keepme", OD_DEVELOPER_KEY: dev, OD_CUSTOMER_KEY: cust });
   if (process.platform !== "win32") assert.equal(fs.statSync(path.join(s.configDir, ".env")).mode & 0o077, 0);
   assert.equal(s.restarts(), 1);
-  assert.ok(s.calls.length >= 1 && s.calls.every((x) => x.m === "GET" && x.p === "/providers"), "only the provider list (staff, not patients)");
+  assert.ok(s.calls.length >= 1 && s.calls.every((x) => x.m === "GET" && (x.p === "/providers" || x.p === "/preferences")), "only the provider list and the tooth-numbering setting (staff and office, not patients)");
   assert.ok(fs.existsSync(path.join(s.box, "providers.json")), "and providers.json once the keys work");
   assert.equal(s.calls[0].opts.developerKey, dev);
   const st = s.status();
@@ -219,4 +219,39 @@ test("Reset demo data (#145): only on the demo; a real Open Dental is never aske
   fs.writeFileSync(path.join(broken.box, "inbox", "demo-reset"), "");
   await broken.c.poll();
   assert.equal(broken.status().demoReset.result, "failed");
+});
+
+
+test("office.json (dental-office-suite#460): the office's tooth numbering from Open Dental, written with providers.json", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "odg-office-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const configDir = path.join(root, "gateway");
+  const modulesDir = path.join(root, "module-settings");
+  fs.mkdirSync(configDir);
+  fs.mkdirSync(path.join(modulesDir, "gateway"), { recursive: true });
+  fs.writeFileSync(path.join(configDir, ".env"), "OD_DEVELOPER_KEY=DeveloperKey1234abcd\nOD_CUSTOMER_KEY=CustomerKey5678wxyz\n");
+  let value = "0";
+  let fail = false;
+  const asked = [];
+  const client = {
+    getAll: async () => ({ rows: [], truncated: false }),
+    request: async (m, p, o) => {
+      asked.push([m, p, o.params.PrefName]);
+      if (fail) throw new Error("Open Dental is down");
+      return [{ PrefNum: 1, PrefName: "UseInternationalToothNumbers", ValueString: value }];
+    },
+  };
+  const c = createControl({ configDir, modulesDir, env: {}, createClient: () => client });
+  const file = path.join(modulesDir, "gateway", "office.json");
+  assert.equal(await c.writeProviders(), true);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).teeth, "universal");
+  assert.deepEqual(asked[0], ["GET", "/preferences", "UseInternationalToothNumbers"]);
+  value = "1";
+  await c.writeProviders();
+  const out = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(out.teeth, "fdi");
+  assert.deepEqual(Object.keys(out).sort(), ["teeth", "updatedAt"], "only the setting");
+  fail = true;
+  await c.writeProviders();
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).teeth, "fdi", "kept when Open Dental doesn't answer");
 });

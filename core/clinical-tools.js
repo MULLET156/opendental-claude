@@ -573,7 +573,19 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
         const patNum = recordId("pat_num", a.pat_num);
         const procNum = recordId("proc_num", a.proc_num);
         const note = checkText("note", a.note);
-        await getProc(procNum, patNum);
+        const p = await getProc(procNum, patNum);
+        if (String((p && (p.procCode ?? p.ProcCode)) || "") === "~GRP~") {
+          // Open Dental refuses POST /procnotes on a group note ("Procedure is for a GroupNote
+          // procedure"); group notes are saved through their own route. With "Procedure Group
+          // Notes aggregate" on, a save puts the attached procedures' own notes in front, so
+          // that case is refused first (dental-office-suite#5).
+          const { groupWouldChange } = require("./sign-note");
+          await groupWouldChange(od, patNum, procNum);
+          return out(
+            await od.request("PUT", `/procedurelogs/${procNum}/GroupNote`, { body: { PatNum: patNum, Note: note, doAppendNote: "true", isSigned: "false" } }),
+            { signed: false, group_note: true }
+          );
+        }
         return out(
           await od.request("POST", "/procnotes", { body: { PatNum: patNum, ProcNum: procNum, Note: note, doAppendNote: "true", isSigned: "false" } }),
           { signed: false }

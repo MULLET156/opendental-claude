@@ -229,4 +229,4 @@ function asksToSign(body, method = "POST") {
   return Array.isArray(body) ? body.some(one) : one(body);
 }
 
-module.exports = { signNote, editNote, asksToSign, providerName, stamp };
+module.exports = { signNote, editNote, asksToSign, providerName, stamp, groupWouldChange };

@@ -9,6 +9,12 @@
 
 
 
+
+## 0.48.2 (2026-12-16)
+
+- Fix: the connector's **`od_append_procedure_note` on a group note** failed, because Open Dental refuses `POST /procnotes` on a group note ("Procedure is for a GroupNote procedure"), as seen live on 2026-12-13. It now saves through `PUT /procedurelogs/{n}/GroupNote` (appending, unsigned).
+  - With "Procedure Group Notes aggregate" on, it first refuses when a procedure in the group has a note of its own, because Open Dental would put that text in front, as for `sign_note`.
+  - Ordinary procedure notes are unchanged.
 ## 0.48.1 (2026-12-16)
 
 - `documents_list` and `document_file` also answer **`DateTStamp`**, when the document was last changed in Open Dental, beside `DateCreated` (when it was saved). Insurance shows how old a card picture is (#147).

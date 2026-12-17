@@ -2,7 +2,17 @@
 const { seedDocuments } = require("./fake-documents");
 
 // Open Dental saves surfaces in its own order: "DO" becomes "OD" (dental-office-suite#6).
-const surfOrder = (v) => [...String(v || "").toUpperCase()].sort((x, y) => "MOIDBFVL".indexOf(x) - "MOIDBFVL".indexOf(y)).join("");
+const surfOrder = (v) => (/^(U|L|UR|UL|LR|LL|[1-6])$/.test(String(v || "").toUpperCase()) ? String(v).toUpperCase() : [...String(v || "").toUpperCase()].sort((x, y) => "MOIDBFVL".indexOf(x) - "MOIDBFVL".indexOf(y)).join(""));
+/** Open Dental's Surf rules by treatment area (live, 2026-12-16, opendental-claude#151). */
+const surfRule = (c, surf) => {
+  const s = String(surf || "").toUpperCase();
+  const area = c && c.TreatArea;
+  if (area === "Surf" && !/^[MODBLV]+$/.test(s)) return "The treatment area for this procedure code requires a Surf with at least one of the following: B/F, V, M, O/I, D, L";
+  if (area === "Arch" && !/^(U|L)$/.test(s)) return "The treatment area for this procedure code requires a Surf of U or L.";
+  if (area === "Quad" && !/^(UR|UL|LR|LL)$/.test(s)) return "The treatment area for this procedure code requires a Surf of UR, UL, LR or LL.";
+  if (area === "Sextant" && !/^[1-6]$/.test(s)) return "The treatment area for this procedure code requires a Surf of 1-6.";
+  return null;
+};
 /**
  * Open Dental API routes over the fake office, for test/fake-od.js's onRequest
  * hook. Reads come from the office tables; writes (plan a procedure, change its
@@ -385,6 +395,7 @@ function createFakeApi(office) {
       if (!c) return bad(`procCode "${b.procCode}" was not found.`);
       const st = status(b.ProcStatus);
       if (!st) return bad("ProcStatus is invalid.");
+      if (["Surf", "Arch", "Quad", "Sextant"].includes(c.TreatArea) && surfRule(c, b.Surf)) return bad(surfRule(c, b.Surf));
       const pl = {
         ProcNum: next("procedurelog", "ProcNum"),
         PatNum: Number(b.PatNum),
@@ -498,6 +509,7 @@ function createFakeApi(office) {
           if (!c) return bad(`procCode "${b.procCode}" was not found.`);
           pl.CodeNum = c.CodeNum; // like Open Dental: the fee stays (live, 2026-12-14, #142)
         }
+        if (b.Surf !== undefined && surfRule(code(pl.CodeNum), b.Surf)) return bad(surfRule(code(pl.CodeNum), b.Surf));
         for (const k of ["ProcDate", "ToothNum", "Surf"]) if (b[k] !== undefined) pl[k] = k === "Surf" ? surfOrder(b[k]) : b[k];
         for (const k of ["Priority", "ProvNum", "AptNum"]) if (b[k] !== undefined) pl[k] = Number(b[k]) || 0;
         return ok(procOut(pl));

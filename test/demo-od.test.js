@@ -947,3 +947,42 @@ test("od_append_procedure_note on a group note: through PUT GroupNote (Open Dent
   await assert.rejects(tools.od_append_procedure_note.run({ pat_num: done.PatNum, proc_num: g, note: "Another addendum." }), /has a note of its own/);
   assert.equal(o.procnote.length, n, "nothing written");
 });
+
+test("surfaces (#151): front-tooth F/I/5 go as B/O/V; arch, quadrant and sextant codes take U/L, UR/UL/LR/LL, 1-6", async (t) => {
+  const { startDemoStack } = require("../opendental-demo/stack");
+  const { DEMO_KEYS } = require("../gateway/detect");
+  const { createClient } = require("../core/odclient");
+  const { buildClinicalTools } = require("../core/clinical-tools");
+  const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
+  t.after(() => s.close());
+  const od = createClient({ baseUrl: s.odUrl, ...DEMO_KEYS });
+  const tools = Object.fromEntries(buildClinicalTools(od, { allowChartChanges: true }).map((x) => [x.name, x]));
+  const o = s.office();
+  const pat = o.patient[0].PatNum;
+  const plan = async (a) => (await tools.od_plan_procedure.run({ pat_num: pat, ...a })).results;
+  const surfOf = (r) => (r.procedure || r).Surf;
+
+  // Open Dental itself refuses F on a surface code (the demo too), so the tool sends B.
+  await assert.rejects(od.request("POST", "/procedurelogs", { body: { PatNum: pat, ProcStatus: "TP", procCode: "D2330", ToothNum: "8", Surf: "F" } }), /B\/F, V, M, O\/I, D, L/);
+  assert.equal(surfOf(await plan({ proc_code: "D2330", tooth: "8", surfaces: "F" })), "B");
+  assert.equal(surfOf(await plan({ proc_code: "D2392", tooth: "8", surfaces: "MI" })), "MO");
+  assert.equal(surfOf(await plan({ proc_code: "D2330", tooth: "8", surfaces: "5" })), "V");
+
+  // Arch, quadrant, sextant.
+  assert.equal(surfOf(await plan({ proc_code: "D5225", surfaces: "max" })), "U");
+  assert.equal(surfOf(await plan({ proc_code: "D5110", surfaces: "Lower" })), "L");
+  assert.equal(surfOf(await plan({ proc_code: "D4341", surfaces: "upper right" })), "UR");
+  assert.equal(surfOf(await plan({ proc_code: "D4341", surfaces: "ll" })), "LL");
+  assert.equal(surfOf(await plan({ proc_code: "N9001", surfaces: "3" })), "3");
+  const n = o.procedurelog.length;
+  await assert.rejects(plan({ proc_code: "D5225" }), /charted by arch: give surfaces as U \(upper\) or L \(lower\)/);
+  await assert.rejects(plan({ proc_code: "D5225", surfaces: "UR" }), /isn't an arch for D5225: use U \(upper\) or L \(lower\)/);
+  await assert.rejects(plan({ proc_code: "D4341", surfaces: "U" }), /quadrant for D4341: use UR, UL, LR or LL/);
+  await assert.rejects(plan({ proc_code: "N9001", surfaces: "7" }), /use 1 to 6/);
+  assert.equal(o.procedurelog.length, n, "nothing written when refused");
+
+  // Changing a planned one keeps the same rules (the code's own area).
+  const sr = o.procedurelog.find((p) => p.Surf === "UR");
+  const up = (await tools.od_update_planned_procedure.run({ pat_num: pat, proc_num: sr.ProcNum, surfaces: "lower left" })).results;
+  assert.equal(surfOf(up), "LL");
+});

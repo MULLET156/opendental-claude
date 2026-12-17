@@ -434,6 +434,12 @@ function createFakeApi(office) {
       const cat = o.definition.find((x) => x.DefNum === d.DocCategory);
       return ok({ ...d, docCategory: cat ? cat.ItemName : "" });
     }
+    if ((m = p.match(/^\/fees\/(\d+)$/)) && M === "DELETE") {
+      const i = o.fee.findIndex((f) => f.FeeNum === Number(m[1]));
+      if (i < 0) return notFound("Fee");
+      o.fee.splice(i, 1);
+      return ok(null);
+    }
     if (p === "/fees" && M === "GET") return page(o.fee.filter((f) => (!q.FeeSched || String(f.FeeSched) === q.FeeSched) && (!q.CodeNum || String(f.CodeNum) === q.CodeNum)), q);
     if (p === "/claimprocs" && M === "GET") return page(o.claimproc.filter((c) => (!q.ProcNum || String(c.ProcNum) === q.ProcNum) && (!q.PatNum || String(c.PatNum) === q.PatNum)), q);
     if (p === "/adjustments" && M === "GET") return page(o.adjustment.filter((a) => !q.PatNum || String(a.PatNum) === q.PatNum), q);

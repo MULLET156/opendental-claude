@@ -28,6 +28,7 @@ test("clinical tools: names and change markings", async (t) => {
     "od_delete_treatment_plan",
     "od_plan_procedure",
     "od_recode_procedures",
+    "od_remove_duplicate_fees",
     "od_remove_planned_procedure",
     "od_replace_treatment_note",
     "od_save_treatment_plan",

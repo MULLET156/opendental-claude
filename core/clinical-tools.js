@@ -867,6 +867,67 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
       run: (a) => recodeProcs(a, { allowed: PLANNED, allowFee: true }),
     },
     {
+      // Ryan, 2026-12-16: the May/June fee updates were imported as new entries instead of
+      // replacing the old ones, so UCR_26Q3 and DELTA_26Q3 listed ~750 codes twice. Open Dental
+      // charges the newest; the older copies only confuse. Exact duplicates only.
+      name: "od_remove_duplicate_fees",
+      annotations: WRITE_DESTRUCTIVE,
+      description:
+        "CHART CHANGE. Fee schedule cleanup: in one fee schedule, finds codes listed more than once for the same provider and clinic, keeps the NEWEST entry of each (the one Open Dental charges) and deletes the older copies. Dry run by default: answers what it would delete. Deleting is permanent: save the list first, show the user the counts and get a clear yes, then call again with confirm: true. Never touches a code listed once.",
+      inputSchema: obj(
+        {
+          fee_sched: int("FeeSchedNum of the fee schedule."),
+          confirm: { type: "boolean", description: "true deletes; leave out for a dry run." },
+          max_deletes: int("Stop after this many (default and most 2000)."),
+        },
+        ["fee_sched"]
+      ),
+      run: async (a) => {
+        needChart();
+        const sched = recordId("fee_sched", a.fee_sched);
+        const max = Math.min(Number(a.max_deletes) > 0 ? Number(a.max_deletes) : 2000, 2000);
+        const { rows, truncated } = await od.getAll("/fees", { FeeSched: sched }, { allRows: true });
+        if (truncated) throw new ODError("Only part of this fee schedule could be read, so duplicates can't be checked. Nothing was changed.", { code: "too_many" });
+        const fees = rows.filter((f) => Number(f.FeeSched) === sched);
+        const groups = new Map();
+        for (const f of fees) {
+          const k = `${f.CodeNum}|${Number(f.ClinicNum) || 0}|${Number(f.ProvNum) || 0}`;
+          if (!groups.has(k)) groups.set(k, []);
+          groups.get(k).push(f);
+        }
+        const drop = [];
+        let codes = 0;
+        for (const list of groups.values()) {
+          if (list.length < 2) continue;
+          codes++;
+          list.sort((x, y) => Number(y.FeeNum) - Number(x.FeeNum));
+          for (const f of list.slice(1)) drop.push({ FeeNum: Number(f.FeeNum), CodeNum: Number(f.CodeNum), Amount: f.Amount, kept: { FeeNum: Number(list[0].FeeNum), Amount: list[0].Amount } });
+        }
+        const summary = { fee_sched: sched, fees_in_schedule: fees.length, codes_listed_twice_or_more: codes, older_copies: drop.length };
+        if (a.confirm !== true) return out(drop.slice(0, 50), { ...summary, dry_run: true, note: "Nothing was deleted. Shows the first 50; call with confirm: true to delete them all." });
+        if (drop.length > max) throw new ODError(`${drop.length} older copies is more than max_deletes ${max}. Nothing was changed.`, { code: "too_many" });
+        const deleted = [];
+        for (const f of drop) {
+          try {
+            await od.request("DELETE", `/fees/${f.FeeNum}`);
+          } catch (e) {
+            throw new ODError(`Stopped at fee ${f.FeeNum}: ${e.message} Deleted so far: ${deleted.length} of ${drop.length}. Run again to finish; it only deletes older copies that are still there.`, { code: e.code || "od_error" });
+          }
+          deleted.push(f.FeeNum);
+        }
+        // Read back: no code is listed twice any more, and every kept entry is still there.
+        const { rows: after } = await od.getAll("/fees", { FeeSched: sched }, { allRows: true });
+        const left = after.filter((f) => Number(f.FeeSched) === sched);
+        const nums = new Set(left.map((f) => Number(f.FeeNum)));
+        const stillThere = deleted.filter((n) => nums.has(n));
+        const keptMissing = drop.filter((f) => !nums.has(f.kept.FeeNum)).map((f) => f.kept.FeeNum);
+        if (stillThere.length || keptMissing.length) {
+          throw new ODError(`Open Dental answered, but the read-back doesn't match: ${stillThere.length} older copies still there, ${keptMissing.length} kept entries missing. Check the fee schedule in Open Dental.`, { code: "not_applied" });
+        }
+        return out({ ...summary, deleted: deleted.length, fees_now: left.length }, { verified: "Read back from Open Dental after deleting." });
+      },
+    },
+    {
       name: "od_recode_procedures",
       annotations: WRITE,
       description:

@@ -873,7 +873,7 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
       name: "od_remove_duplicate_fees",
       annotations: WRITE_DESTRUCTIVE,
       description:
-        "FEE SCHEDULE CHANGE. In one fee schedule, finds codes listed more than once for the same provider and clinic, keeps the NEWEST entry of each (the one Open Dental charges) and deletes the older copies. Dry run by default: answers what it would delete. Deleting is permanent: save the list first, show the user the counts and get a clear yes, then call again with confirm: true. Never touches a code listed once.",
+        "CHART CHANGE. Fee schedule cleanup: in one fee schedule, finds codes listed more than once for the same provider and clinic, keeps the NEWEST entry of each (the one Open Dental charges) and deletes the older copies. Dry run by default: answers what it would delete. Deleting is permanent: save the list first, show the user the counts and get a clear yes, then call again with confirm: true. Never touches a code listed once.",
       inputSchema: obj(
         {
           fee_sched: int("FeeSchedNum of the fee schedule."),

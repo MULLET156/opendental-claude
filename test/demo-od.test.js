@@ -921,3 +921,29 @@ test("documents_list and document_file (#147): Insurance reads a patient's scann
   await assert.rejects(ins.action("document_file", { PatNum: pat, DocNum: 999 }), (e) => e.status === 403 && /isn't one the gateway will open/.test(e.message));
   docs.pop();
 });
+
+test("od_append_procedure_note on a group note: through PUT GroupNote (Open Dental refuses POST /procnotes there), unsigned, aggregate check", async (t) => {
+  const { startDemoStack } = require("../opendental-demo/stack");
+  const { DEMO_KEYS } = require("../gateway/detect");
+  const { createClient } = require("../core/odclient");
+  const { buildClinicalTools } = require("../core/clinical-tools");
+  const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
+  t.after(() => s.close());
+  const od = createClient({ baseUrl: s.odUrl, ...DEMO_KEYS });
+  const tools = Object.fromEntries(buildClinicalTools(od, { allowChartChanges: true }).map((x) => [x.name, x]));
+  const o = s.office();
+  const latest = (n) => o.procnote.filter((x) => x.ProcNum === n).sort((a, b) => b.ProcNoteNum - a.ProcNoteNum)[0];
+  const done = o.procedurelog.find((p) => p.ProcStatus === 2);
+  const g = Number((await od.request("POST", "/procedurelogs/GroupNote", { body: { PatNum: done.PatNum, Note: "Visit note.", ProcNums: [done.ProcNum], isSigned: "false" } })).ProcNum);
+  const base = latest(g).Note;
+
+  await tools.od_append_procedure_note.run({ pat_num: done.PatNum, proc_num: g, note: "Addendum: patient called, no sensitivity." });
+  assert.equal(latest(g).Note, `${base}\r\nAddendum: patient called, no sensitivity.`);
+  assert.ok(!latest(g).Signature, "saved unsigned");
+
+  // A note written on the procedure afterwards would be put in front of the group note: refused.
+  await tools.od_append_procedure_note.run({ pat_num: done.PatNum, proc_num: done.ProcNum, note: "Later remark." });
+  const n = o.procnote.length;
+  await assert.rejects(tools.od_append_procedure_note.run({ pat_num: done.PatNum, proc_num: g, note: "Another addendum." }), /has a note of its own/);
+  assert.equal(o.procnote.length, n, "nothing written");
+});

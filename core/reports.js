@@ -141,6 +141,27 @@ const XRAY_CATEGORIES = {
   FMX: ["D0210"],
   PANO: ["D0330"],
 };
+// #157 (Insurance "Eligible now?"): the usual frequency-limited procedures. TDC takes both jaws
+// (D0367); D4910 shares the cleaning limit on many plans. SRP is per quadrant (Surf).
+const FREQ_CATEGORIES = {
+  ...XRAY_CATEGORIES,
+  PROPHY: ["D1110", "D1120", "D4910"],
+  EXAM: ["D0120", "D0150", "D0180", "D0140"],
+  FLUORIDE: ["D1206", "D1208"],
+  SRP: ["D4341", "D4342"],
+  CBCT: ["D0367"],
+};
+const QUADRANT_CATEGORIES = new Set(["SRP"]);
+/** A list of category names from FREQ_CATEGORIES (validated; never put into SQL as given). */
+const categoriesType = {
+  describe: `list of ${Object.keys(FREQ_CATEGORIES).join(", ")}`,
+  parse(v) {
+    const list = (Array.isArray(v) ? v : String(v).split(",")).map((x) => String(x).trim().toUpperCase()).filter(Boolean);
+    if (!list.length) throw new Error("must list at least one category");
+    for (const x of list) if (!Object.prototype.hasOwnProperty.call(FREQ_CATEGORIES, x)) throw new Error(`"${x}" is not one of ${Object.keys(FREQ_CATEGORIES).join(", ")}`);
+    return [...new Set(list)];
+  },
+};
 
 // Open Dental benefit enums (benefit.QuantityQualifier, benefit.TimePeriod).
 const QTY = { NumberOfServices: 1, Years: 4, Months: 5 };
@@ -166,9 +187,46 @@ function benefitYearStart(today, monthRenew, calendar) {
  * Turn one xray_history query row into the report row: last date, limit text,
  * next covered date and whether it's covered today (insurance frequency only).
  */
+/** Per patient and category: dates done, carrier, renew month, frequency benefit (xray_history, frequency_history). */
+function historySql(p, cats) {
+  const who = p.patients
+    ? `(SELECT p0.PatNum FROM patient p0 WHERE p0.PatNum IN (${p.patients}))`
+    : `(SELECT DISTINCT a0.PatNum FROM appointment a0 WHERE a0.AptDateTime >= ${p.date} AND a0.AptDateTime < DATE_ADD(${p.date}, INTERVAL 1 DAY) AND a0.AptStatus IN (1, 2))`;
+  const blocks = Object.entries(cats).map(([cat, codes]) => {
+    const list = codes.map((c) => `'${c}'`).join(",");
+    const inGroup = codes.map((c) => `LOCATE('${c}', cg.ProcCodes) > 0`).join(" OR ");
+    const freqWhere = `b.BenefitType = 5 AND b.QuantityQualifier IN (1, 4, 5)
+      AND (b.CodeNum IN (SELECT pc2.CodeNum FROM procedurecode pc2 WHERE pc2.ProcCode IN (${list}))
+        OR b.CodeGroupNum IN (SELECT cg.CodeGroupNum FROM codegroup cg WHERE ${inGroup}))`;
+    const day = QUADRANT_CATEGORIES.has(cat) ? "CONCAT(DATE(pl.ProcDate), IF(pl.Surf <> '', CONCAT('@', pl.Surf), ''))" : "DATE(pl.ProcDate)";
+    return `SELECT ps.PatNum, p.LName, p.FName, '${cat}' AS Category,
+  (SELECT GROUP_CONCAT(DISTINCT ${day} ORDER BY pl.ProcDate DESC SEPARATOR ',') FROM procedurelog pl JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum
+    WHERE pl.PatNum = ps.PatNum AND pl.ProcStatus IN (2, 3, 4) AND pc.ProcCode IN (${list}) AND pl.ProcDate >= DATE_SUB(CURDATE(), INTERVAL 10 YEAR)) AS Dates,
+  ca.CarrierName AS Carrier, ip.MonthRenew,
+  ${benefitPick(FREQ_VALUE, freqWhere, "bf")} AS Frequency,
+  CURDATE() AS AsOf
+FROM ${who} ps
+JOIN patient p ON p.PatNum = ps.PatNum
+LEFT JOIN patplan pp ON pp.PatNum = ps.PatNum AND pp.Ordinal = 1
+LEFT JOIN inssub isub ON isub.InsSubNum = pp.InsSubNum
+LEFT JOIN insplan ip ON ip.PlanNum = isub.PlanNum
+LEFT JOIN carrier ca ON ca.CarrierNum = ip.CarrierNum
+${benefitOverrides(FREQ_VALUE, freqWhere, "bf")}`;
+  });
+  return `SELECT * FROM (\n${blocks.join("\nUNION ALL\n")}\n) x ORDER BY x.LName, x.FName, x.PatNum, FIELD(x.Category, ${Object.keys(cats).map((c) => `'${c}'`).join(", ")}) LIMIT ${cap(p.limit)}`;
+}
+
 function xrayRow(r) {
   const today = dateOnly(r.AsOf) || new Date().toISOString().slice(0, 10);
-  const dates = String(r.Dates || "").split(",").map(dateOnly).filter(Boolean).sort().reverse();
+  const raw = String(r.Dates || "").split(",").filter(Boolean);
+  const dates = [...new Set(raw.map(dateOnly).filter(Boolean))].sort().reverse();
+  // SRP (#157): dates come as YYYY-MM-DD@Quadrant; the last date per quadrant.
+  const byQuad = {};
+  for (const x of raw) {
+    const [d, q] = String(x).split("@");
+    const day = dateOnly(d);
+    if (q && day && (!byQuad[q] || day > byQuad[q])) byQuad[q] = day;
+  }
   const last = dates[0] || null;
   const yearAgo = addMonths(today, -12);
   const countLast12 = dates.filter((d) => d > yearAgo && d <= today).length;
@@ -178,6 +236,8 @@ function xrayRow(r) {
     FName: r.FName,
     Category: r.Category,
     LastDate: last,
+    Dates: dates.slice(0, 12),
+    ...(Object.keys(byQuad).length ? { ByQuadrant: byQuad } : {}),
     CountLast12Months: countLast12,
     Carrier: r.Carrier || null,
     Limit: null,
@@ -336,12 +396,16 @@ const ANNUAL_MAX_WHERE = "b.BenefitType = 5 AND b.CovCatNum = 0 AND b.CodeNum = 
 const FREQ_VALUE = "CONCAT_WS('|', b.Quantity, b.QuantityQualifier, b.TimePeriod)";
 
 /** insurance_remaining without its order and limit (also counted by finder_counts). */
+// CoverageChanged (#157, Insurance "Ready for the visit"): when the primary coverage last changed:
+// the patient's plan link added or edited, the subscriber's coverage (dates, edit) or the plan.
 const insuranceRemainingBase = (p) => `SELECT t.PatNum, t.LName, t.FName, t.Carrier, t.GroupName, t.BenefitYearStart, t.AnnualMax,
   (SELECT ROUND(IFNULL(SUM(CASE WHEN cp.Status = 0 THEN cp.InsPayEst ELSE cp.InsPayAmt END), 0), 2) FROM claimproc cp
     WHERE cp.PatNum = t.PatNum AND cp.InsSubNum = t.InsSubNum AND cp.Status IN (0, 1, 3, 4, 9)
       AND cp.ProcDate >= t.BenefitYearStart AND cp.ProcDate < DATE_ADD(t.BenefitYearStart, INTERVAL 1 YEAR)) AS Used,
-  t.LastVerified, t.AsOf
+  t.LastVerified, t.CoverageChanged, t.AsOf
 FROM (SELECT pp.PatNum, p.LName, p.FName, pp.InsSubNum, ca.CarrierName AS Carrier, ip.GroupName,
+    NULLIF(GREATEST(IFNULL(pp.SecDateTEntry, '0001-01-01'), IFNULL(pp.SecDateTEdit, '0001-01-01'),
+      IFNULL(isub.DateEffective, '0001-01-01'), IFNULL(isub.SecDateTEdit, '0001-01-01'), IFNULL(ip.SecDateTEdit, '0001-01-01')), '0001-01-01') AS CoverageChanged,
     CASE WHEN ip.MonthRenew IN (0, 1) THEN MAKEDATE(YEAR(CURDATE()), 1)
          WHEN ip.MonthRenew <= MONTH(CURDATE()) THEN STR_TO_DATE(CONCAT(YEAR(CURDATE()), '-', ip.MonthRenew, '-01'), '%Y-%m-%d')
          ELSE STR_TO_DATE(CONCAT(YEAR(CURDATE()) - 1, '-', ip.MonthRenew, '-01'), '%Y-%m-%d') END AS BenefitYearStart,
@@ -844,7 +908,7 @@ ORDER BY lc.DateTimeCreated, lc.LabCaseNum LIMIT ${Math.min(Math.max(Number(p.li
   unscheduled_treatment: {
     category: "treatment",
     description:
-      "Treatment-planned procedures that are not on a scheduled (future) appointment, for active patients, one row per procedure. Hygiene codes are left out unless include_hygiene=true; hygiene_codes sets that list. codes or code_prefixes (e.g. D2 = restorative) keep only those procedures. min_fee filters single procedures, min_total filters patients by their unscheduled total. Stops at limit (truncated: true): for whole-office lists use unscheduled_by_patient, for totals unscheduled_totals.",
+      "Treatment-planned procedures that are not on a scheduled (future) appointment, for active patients, one row per procedure. Hygiene codes are left out unless include_hygiene=true; hygiene_codes sets that list. codes or code_prefixes (e.g. D2 = restorative) keep only those procedures. min_fee filters single procedures, min_total filters patients by their unscheduled total. Dx is the procedure's diagnosis (Open Dental's Diagnosis list; empty when none, #155). Stops at limit (truncated: true): for whole-office lists use unscheduled_by_patient, for totals unscheduled_totals.",
     params: {
       provider: { type: "id" },
       codes: { type: "codes" },
@@ -856,9 +920,10 @@ ORDER BY lc.DateTimeCreated, lc.LabCaseNum LIMIT ${Math.min(Math.max(Number(p.li
       patients: { type: "ids" },
       limit: { type: "int", default: 2000 },
     },
-    columns: ["PatNum", "LName", "FName", "ProcNum", "ProcCode", "Descript", "ToothNum", "Surf", "Fee", "DateTP", "Priority", "PatientTotal", "PatientOldestDateTP", "AsOf"],
+    columns: ["PatNum", "LName", "FName", "ProcNum", "ProcCode", "Descript", "ToothNum", "Surf", "Dx", "Fee", "DateTP", "Priority", "PatientTotal", "PatientOldestDateTP", "AsOf"],
     sql: (p) => `SELECT pl.PatNum, p.LName, p.FName, pl.ProcNum, pc.ProcCode, pc.Descript, pl.ToothNum, pl.Surf,
-  ROUND(${PROD}, 2) AS Fee, pl.ProvNum, pr.Abbr AS Provider, pl.DateTP, IFNULL(d.ItemName, '') AS Priority, pl.AptNum, CURDATE() AS AsOf
+  ROUND(${PROD}, 2) AS Fee, pl.ProvNum, pr.Abbr AS Provider, pl.DateTP, IFNULL(d.ItemName, '') AS Priority, pl.AptNum,
+  IFNULL((SELECT dx.ItemName FROM definition dx WHERE dx.DefNum = pl.Dx AND pl.Dx > 0), '') AS Dx, CURDATE() AS AsOf
 ${unscheduledFromWhere(p)}
 ORDER BY p.LName, p.FName, pl.PatNum, pl.DateTP, pl.ProcNum LIMIT ${cap(p.limit)}`,
     post(rows, p) {
@@ -873,6 +938,39 @@ ORDER BY p.LName, p.FName, pl.PatNum, pl.DateTP, pl.ProcNum LIMIT ${cap(p.limit)
         .map((r) => ({ ...r, Fee: Number(r.Fee), DateTP: dateOnly(r.DateTP), AsOf: dateOnly(r.AsOf), PatientTotal: totals.get(r.PatNum), PatientOldestDateTP: oldest.get(r.PatNum) || null }))
         .filter((r) => p.min_total === undefined || r.PatientTotal >= p.min_total);
     },
+  },
+
+  // #153 (Treatment Finder "Implants to restore"; Ryan 2026-12-16): implants placed, crown not yet done.
+  implants_to_restore: {
+    category: "treatment",
+    description:
+      "Implants placed (completed implant body, body_codes, default D6010 and D6013) between placed_from (default 3 years ago) and placed_to (default 3 months ago, healing time) with no restoration done on the same tooth on or after placement: abutments and single crowns (restoration_codes, default D6056-D6067, D6082-D6088, D6094, D6097, D6194) on that tooth, or any hybrid or overdenture (D6110-D6119) on the patient. One row per implant: PatNum, ToothNum, PlacedDate, RestorationPlanned (1 if a restoration code is treatment-planned on that tooth), PlannedFee. Active patients only.",
+    params: {
+      placed_from: { type: "date" },
+      placed_to: { type: "date" },
+      body_codes: { type: "codes", default: ["D6010", "D6013"] },
+      restoration_codes: { type: "codes", default: ["D6056", "D6057", "D6058", "D6059", "D6060", "D6061", "D6062", "D6063", "D6064", "D6065", "D6066", "D6067", "D6082", "D6083", "D6084", "D6085", "D6086", "D6087", "D6088", "D6094", "D6097", "D6194"] },
+      arch_codes: { type: "codes", default: ["D6110", "D6111", "D6112", "D6113", "D6114", "D6115", "D6116", "D6117", "D6118", "D6119"] },
+      patients: { type: "ids" },
+      limit: { type: "int", default: 5000 },
+    },
+    columns: ["PatNum", "LName", "FName", "ProcNum", "ToothNum", "PlacedDate", "RestorationPlanned", "PlannedFee", "AsOf"],
+    sql: (p) => `SELECT pl.PatNum, p.LName, p.FName, pl.ProcNum, pl.ToothNum, DATE(pl.ProcDate) AS PlacedDate,
+  (SELECT COUNT(*) FROM procedurelog t JOIN procedurecode tc ON tc.CodeNum = t.CodeNum
+    WHERE t.PatNum = pl.PatNum AND t.ProcStatus = 1 AND t.ToothNum = pl.ToothNum AND tc.ProcCode IN (${p.restoration_codes})) AS PlannedCount,
+  (SELECT IFNULL(SUM(t.ProcFee * (t.UnitQty + t.BaseUnits)), 0) FROM procedurelog t JOIN procedurecode tc ON tc.CodeNum = t.CodeNum
+    WHERE t.PatNum = pl.PatNum AND t.ProcStatus = 1 AND t.ToothNum = pl.ToothNum AND tc.ProcCode IN (${p.restoration_codes})) AS PlannedFee,
+  CURDATE() AS AsOf
+FROM procedurelog pl
+JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum
+JOIN patient p ON p.PatNum = pl.PatNum
+WHERE pl.ProcStatus = 2 AND pc.ProcCode IN (${p.body_codes}) AND p.PatStatus = 0
+  AND pl.ProcDate >= ${p.placed_from || "DATE_SUB(CURDATE(), INTERVAL 3 YEAR)"} AND pl.ProcDate <= ${p.placed_to || "DATE_SUB(CURDATE(), INTERVAL 3 MONTH)"}${and(p.patients && `pl.PatNum IN (${p.patients})`)}
+  AND NOT EXISTS (SELECT 1 FROM procedurelog r JOIN procedurecode rc ON rc.CodeNum = r.CodeNum
+    WHERE r.PatNum = pl.PatNum AND r.ProcStatus IN (2, 3, 4) AND r.ProcDate >= pl.ProcDate
+      AND ((rc.ProcCode IN (${p.restoration_codes}) AND r.ToothNum = pl.ToothNum) OR rc.ProcCode IN (${p.arch_codes})))
+ORDER BY pl.ProcDate, p.LName, p.FName, pl.PatNum LIMIT ${cap(p.limit)}`,
+    post: (rows) => rows.map(({ PlannedCount, ...r }) => ({ ...r, PlacedDate: dateOnly(r.PlacedDate), RestorationPlanned: Number(PlannedCount) > 0 ? 1 : 0, PlannedFee: round2(r.PlannedFee), AsOf: dateOnly(r.AsOf) })),
   },
 
   unscheduled_by_patient: {
@@ -1108,6 +1206,19 @@ ORDER BY LastVisit DESC, p.PatNum LIMIT ${cap(p.limit)}`,
     post: (rows) => rows.map((r) => ({ ...r, LastVisit: dateOnly(r.LastVisit), PlannedTotal: Number(r.PlannedTotal || 0), AsOf: dateOnly(r.AsOf) })),
   },
 
+  frequency_history: {
+    category: "patients",
+    description:
+      "Like xray_history for the usual frequency-limited procedures (#157, Insurance \"Eligible now?\"): per patient and category, the dates done (newest first, 10 years), the last date, and the primary plan's frequency limit, the date it's next covered and whether it's covered now. Categories: BWX, FMX, PANO, PROPHY (D1110, D1120, D4910), EXAM (D0120, D0150, D0180, D0140), FLUORIDE (D1206, D1208), SRP (D4341, D4342; also ByQuadrant: the last date per quadrant), CBCT (D0367). Give patients (PatNums) or date (everyone on that day's schedule). From the plan's benefit table; not a live eligibility check.",
+    params: { patients: { type: "ids" }, date: { type: "date" }, categories: { type: categoriesType, default: Object.keys(FREQ_CATEGORIES) }, limit: { type: "int", default: 4000 } },
+    columns: ["PatNum", "LName", "FName", "Category", "LastDate", "Dates", "ByQuadrant", "CountLast12Months", "Carrier", "Limit", "NextCovered", "CoveredNow", "AsOf"],
+    check(p) {
+      if (!p.patients && !p.date) throw new Error('needs "patients" or "date"');
+    },
+    sql: (p) => historySql(p, Object.fromEntries((p.categories || Object.keys(FREQ_CATEGORIES)).map((c) => [c, FREQ_CATEGORIES[c]]))),
+    post: (rows) => rows.map(xrayRow),
+  },
+
   xray_history: {
     category: "patients",
     description:
@@ -1117,32 +1228,7 @@ ORDER BY LastVisit DESC, p.PatNum LIMIT ${cap(p.limit)}`,
     check(p) {
       if (!p.patients && !p.date) throw new Error('needs "patients" or "date"');
     },
-    sql: (p) => {
-      const who = p.patients
-        ? `(SELECT p0.PatNum FROM patient p0 WHERE p0.PatNum IN (${p.patients}))`
-        : `(SELECT DISTINCT a0.PatNum FROM appointment a0 WHERE a0.AptDateTime >= ${p.date} AND a0.AptDateTime < DATE_ADD(${p.date}, INTERVAL 1 DAY) AND a0.AptStatus IN (1, 2))`;
-      const blocks = Object.entries(XRAY_CATEGORIES).map(([cat, codes]) => {
-        const list = codes.map((c) => `'${c}'`).join(",");
-        const inGroup = codes.map((c) => `LOCATE('${c}', cg.ProcCodes) > 0`).join(" OR ");
-        const freqWhere = `b.BenefitType = 5 AND b.QuantityQualifier IN (1, 4, 5)
-      AND (b.CodeNum IN (SELECT pc2.CodeNum FROM procedurecode pc2 WHERE pc2.ProcCode IN (${list}))
-        OR b.CodeGroupNum IN (SELECT cg.CodeGroupNum FROM codegroup cg WHERE ${inGroup}))`;
-        return `SELECT ps.PatNum, p.LName, p.FName, '${cat}' AS Category,
-  (SELECT GROUP_CONCAT(DISTINCT DATE(pl.ProcDate) ORDER BY pl.ProcDate DESC SEPARATOR ',') FROM procedurelog pl JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum
-    WHERE pl.PatNum = ps.PatNum AND pl.ProcStatus IN (2, 3, 4) AND pc.ProcCode IN (${list}) AND pl.ProcDate >= DATE_SUB(CURDATE(), INTERVAL 10 YEAR)) AS Dates,
-  ca.CarrierName AS Carrier, ip.MonthRenew,
-  ${benefitPick(FREQ_VALUE, freqWhere, "bf")} AS Frequency,
-  CURDATE() AS AsOf
-FROM ${who} ps
-JOIN patient p ON p.PatNum = ps.PatNum
-LEFT JOIN patplan pp ON pp.PatNum = ps.PatNum AND pp.Ordinal = 1
-LEFT JOIN inssub isub ON isub.InsSubNum = pp.InsSubNum
-LEFT JOIN insplan ip ON ip.PlanNum = isub.PlanNum
-LEFT JOIN carrier ca ON ca.CarrierNum = ip.CarrierNum
-${benefitOverrides(FREQ_VALUE, freqWhere, "bf")}`;
-      });
-      return `SELECT * FROM (\n${blocks.join("\nUNION ALL\n")}\n) x ORDER BY x.LName, x.FName, x.PatNum, FIELD(x.Category, ${Object.keys(XRAY_CATEGORIES).map((c) => `'${c}'`).join(", ")}) LIMIT ${cap(p.limit)}`;
-    },
+    sql: (p) => historySql(p, XRAY_CATEGORIES),
     post: (rows) => rows.map(xrayRow),
   },
 
@@ -1292,9 +1378,9 @@ FROM insplan ip WHERE ip.PlanNum IN (${p.plans}) ORDER BY ip.PlanNum`,
   insurance_remaining: {
     category: "patients",
     description:
-      "ESTIMATE of each patient's primary dental plan for the current benefit year: annual maximum, insurance used so far (paid plus pending estimates) and remaining. Based on what's recorded in Open Dental, not a live check with the insurer.",
+      "ESTIMATE of each patient's primary dental plan for the current benefit year: annual maximum, insurance used so far (paid plus pending estimates) and remaining. Based on what's recorded in Open Dental, not a live check with the insurer. CoverageChanged: when the primary coverage was last added or changed (plan link, subscriber coverage or plan); newer than LastVerified = changed since verified.",
     params: { patients: { type: "ids" }, carrier: { type: "id" }, min_remaining: { type: "money" }, limit: { type: "int", default: 2000 } },
-    columns: ["PatNum", "LName", "FName", "Carrier", "BenefitYearStart", "AnnualMax", "Used", "Remaining", "IsEstimate", "LastVerified", "AsOf"],
+    columns: ["PatNum", "LName", "FName", "Carrier", "BenefitYearStart", "AnnualMax", "Used", "Remaining", "IsEstimate", "LastVerified", "CoverageChanged", "AsOf"],
     sql: (p) => `${insuranceRemainingBase(p)}
 ORDER BY t.LName, t.FName, t.PatNum LIMIT ${cap(p.limit)}`,
     post(rows, p) {
@@ -1310,6 +1396,8 @@ ORDER BY t.LName, t.FName, t.PatNum LIMIT ${cap(p.limit)}`,
             Remaining: max === null ? null : Math.max(0, round2(max - used)),
             IsEstimate: true,
             LastVerified: dateOnly(r.LastVerified),
+            // Date and time; newer than LastVerified means "plan changed since it was verified".
+            CoverageChanged: r.CoverageChanged ? String(r.CoverageChanged).replace("T", " ").slice(0, 19) : null,
             AsOf: dateOnly(r.AsOf),
           };
         })
@@ -2019,6 +2107,7 @@ module.exports = {
   describeReports,
   DEFAULT_HYGIENE_CODES,
   XRAY_CATEGORIES,
+  FREQ_CATEGORIES,
   APT_STATUS,
   dateOnly,
   xrayRow,

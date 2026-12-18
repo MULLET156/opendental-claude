@@ -13,6 +13,19 @@
 
 
 
+
+## 0.52.0 (2026-12-18)
+
+- **`frequency_history`** (#157, Insurance "Eligible now?"): like `xray_history` for BWX, FMX, PANO, PROPHY (D1110, D1120, D4910), EXAM (D0120, D0150, D0180, D0140), FLUORIDE (D1206, D1208), SRP (D4341, D4342) and CBCT (D0367).
+  - Pick them with `categories`. Each row has `Dates` (newest first) and the plan's limit and next-covered date; SRP rows also have `ByQuadrant`, the last date per quadrant.
+  - `xray_history` now shares its query, so the two can't drift apart. It also gains `Dates`.
+  - Insurance and Daysheet keys.
+- **`insurance_remaining` gains `CoverageChanged`** (#157): when the primary coverage was last added or changed (plan link, subscriber coverage or plan).
+  - At TDC: 1,465 of 2,566 insured active patients were never verified; 213 changed on a later day than their last verification; 199 changed on the same day (the verifying itself), so compare by day.
+- **`implants_to_restore`** (#153, Treatment Finder): implants placed 3 years to 3 months ago (D6010/D6013) with no restoration done on that tooth since, nor a hybrid or overdenture on the patient.
+  - Shows whether a restoration is planned and its fee. At TDC: 15 implants, 11 with the crown planned ($32,978).
+  - Finder key.
+- **`unscheduled_treatment` gains `Dx`** (#155): the procedure's diagnosis name; empty when none.
 ## 0.51.0 (2026-12-17)
 
 - **`autonotes_install` can update** (dental-office-suite#449). With `update: true` it also replaces the text of TDC prompts and TDC Auto Notes already in Open Dental whose text differs from the set Smart Notes sends.

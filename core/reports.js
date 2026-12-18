@@ -187,6 +187,13 @@ function benefitYearStart(today, monthRenew, calendar) {
  * Turn one xray_history query row into the report row: last date, limit text,
  * next covered date and whether it's covered today (insurance frequency only).
  */
+// Open Dental's claim.CorrectionType and "no date" (0001-01-01) (#158).
+const CORRECTION = { 0: "Original", 1: "Replacement", 2: "Void" };
+const realDate = (d) => {
+  const x = dateOnly(d);
+  return x && x > "1880-01-01" ? x : null;
+};
+
 /** Per patient and category: dates done, carrier, renew month, frequency benefit (xray_history, frequency_history). */
 function historySql(p, cats) {
   const who = p.patients
@@ -674,6 +681,78 @@ JOIN insplan ip ON ip.PlanNum = c.PlanNum
 JOIN carrier ca ON ca.CarrierNum = ip.CarrierNum
 WHERE c.ClaimStatus = 'S' AND c.ClaimType IN ('P', 'S') AND DATEDIFF(CURDATE(), c.DateSent) >= ${p.min_days}
 ORDER BY DaysOut DESC LIMIT ${Math.min(Math.max(Number(p.limit), 1), 5000)}`,
+  },
+
+  // #158 (Insurance; Ryan 2026-12-17: denied or unpaid claims, why, and a suggested fix).
+  claims_followup: {
+    category: "billing",
+    description:
+      "Claims to follow up (#158), one row per claim. Kind \"unpaid\": sent and not received for at least unpaid_days (default 30). Kind \"zero\" / \"short\": received in the last received_days (default 60) and paid $0, or less than estimated. With the claim note, the reason underpaid, correction type, attachment flags and count, and how many procedures have EOB remarks. Open Dental's API has no ERA/835 data; at TDC no ERAs reach Open Dental.",
+    params: { unpaid_days: { type: "int", default: 30 }, received_days: { type: "int", default: 60 }, patients: { type: "ids" }, limit: { type: "int", default: 1000 } },
+    columns: ["Kind", "ClaimNum", "PatNum", "LName", "FName", "CarrierName", "ClaimType", "DateService", "DateSent", "DateReceived", "DaysOut", "ClaimFee", "InsPayEst", "InsPayAmt", "Short", "ClaimNote", "ReasonUnderPaid", "CorrectionType", "AttachedFlags", "Attachments", "ProcsWithRemarks", "AsOf"],
+    sql: (p) => `SELECT CASE WHEN c.ClaimStatus = 'S' THEN 'unpaid' WHEN c.InsPayAmt <= 0 THEN 'zero' ELSE 'short' END AS Kind,
+  c.ClaimNum, c.PatNum, p.LName, p.FName, ca.CarrierName, c.ClaimType, c.DateService, c.DateSent, c.DateReceived,
+  DATEDIFF(CURDATE(), c.DateSent) AS DaysOut, c.ClaimFee, c.InsPayEst, c.InsPayAmt, ROUND(c.InsPayEst - c.InsPayAmt, 2) AS Short,
+  LEFT(c.ClaimNote, 1000) AS ClaimNote, LEFT(c.ReasonUnderPaid, 1000) AS ReasonUnderPaid, c.CorrectionType, c.AttachedFlags,
+  (SELECT COUNT(*) FROM claimattach a WHERE a.ClaimNum = c.ClaimNum) AS Attachments,
+  (SELECT COUNT(*) FROM claimproc cp WHERE cp.ClaimNum = c.ClaimNum AND cp.Remarks <> '') AS ProcsWithRemarks,
+  CURDATE() AS AsOf
+FROM claim c
+JOIN patient p ON p.PatNum = c.PatNum
+LEFT JOIN insplan ip ON ip.PlanNum = c.PlanNum
+LEFT JOIN carrier ca ON ca.CarrierNum = ip.CarrierNum
+WHERE c.ClaimType IN ('P', 'S')${and(p.patients && `c.PatNum IN (${p.patients})`)}
+  AND ((c.ClaimStatus = 'S' AND DATEDIFF(CURDATE(), c.DateSent) >= ${p.unpaid_days})
+    OR (c.ClaimStatus = 'R' AND c.DateReceived >= DATE_SUB(CURDATE(), INTERVAL ${p.received_days} DAY) AND c.InsPayAmt < c.InsPayEst))
+ORDER BY FIELD(Kind, 'zero', 'short', 'unpaid'), c.DateService, c.ClaimNum LIMIT ${cap(p.limit)}`,
+    post: (rows) => rows.map((r) => ({ ...r, DateService: dateOnly(r.DateService), DateSent: realDate(r.DateSent), DateReceived: realDate(r.DateReceived), DaysOut: r.Kind === "unpaid" ? Number(r.DaysOut) : null, ClaimFee: round2(r.ClaimFee), InsPayEst: round2(r.InsPayEst), InsPayAmt: round2(r.InsPayAmt), Short: round2(r.Short), CorrectionType: CORRECTION[Number(r.CorrectionType)] || String(r.CorrectionType ?? ""), Attachments: Number(r.Attachments), ProcsWithRemarks: Number(r.ProcsWithRemarks), AsOf: dateOnly(r.AsOf) })),
+  },
+
+  claim_detail: {
+    category: "billing",
+    description:
+      "One claim in detail (#158), checked against the patient: one row per procedure with code, tooth, surface, fee billed, estimate, paid, write-off, the EOB remarks Open Dental stored, the procedure's latest note and the latest group note covering it (at TDC the visit note is a group note; for a narrative), the last time the same code was done before, and the patient's last perio chart and BWX/FMX/PANO dates before the service date. Claim-level fields (status, carrier, dates, claim note, reason underpaid, correction type, attachments) are on every row. No ERA/835 denial codes: Open Dental's API doesn't have them.",
+    params: { claim: { type: "id", required: true }, patient: { type: "id", required: true } },
+    columns: ["ClaimNum", "PatNum", "ClaimStatus", "ClaimType", "CarrierName", "DateService", "DateSent", "DateReceived", "ClaimNote", "ReasonUnderPaid", "CorrectionType", "AttachedFlags", "Attachments", "ProcNum", "ProcCode", "Descript", "ToothNum", "Surf", "FeeBilled", "InsPayEst", "InsPayAmt", "WriteOff", "Remarks", "ProcNote", "GroupNote", "PrevSameCode", "LastPerioChart", "LastBWX", "LastFMX", "LastPANO"],
+    sql: (p) => {
+      const last = (codes) => `(SELECT MAX(DATE(x.ProcDate)) FROM procedurelog x JOIN procedurecode xc ON xc.CodeNum = x.CodeNum
+    WHERE x.PatNum = c.PatNum AND x.ProcStatus IN (2, 3, 4) AND x.ProcDate <= c.DateService AND xc.ProcCode IN (${codes.map((k) => `'${k}'`).join(",")}))`;
+      return `SELECT c.ClaimNum, c.PatNum, c.ClaimStatus, c.ClaimType, ca.CarrierName, c.DateService, c.DateSent, c.DateReceived,
+  LEFT(c.ClaimNote, 2000) AS ClaimNote, LEFT(c.ReasonUnderPaid, 2000) AS ReasonUnderPaid, c.CorrectionType, c.AttachedFlags,
+  (SELECT COUNT(*) FROM claimattach a WHERE a.ClaimNum = c.ClaimNum) AS Attachments,
+  cp.ProcNum, pc.ProcCode, pc.Descript, pl.ToothNum, pl.Surf, cp.FeeBilled, cp.InsPayEst, cp.InsPayAmt, cp.WriteOff, LEFT(cp.Remarks, 1000) AS Remarks,
+  (SELECT LEFT(n.Note, 2000) FROM procnote n WHERE n.ProcNum = cp.ProcNum ORDER BY n.ProcNoteNum DESC LIMIT 1) AS ProcNote,
+  (SELECT LEFT(n.Note, 4000) FROM procgroupitem g JOIN procnote n ON n.ProcNum = g.GroupNum WHERE g.ProcNum = cp.ProcNum ORDER BY n.ProcNoteNum DESC LIMIT 1) AS GroupNote,
+  (SELECT MAX(DATE(x.ProcDate)) FROM procedurelog x WHERE x.PatNum = c.PatNum AND x.CodeNum = pl.CodeNum AND x.ProcStatus IN (2, 3, 4) AND x.ProcDate < pl.ProcDate) AS PrevSameCode,
+  (SELECT MAX(pe.ExamDate) FROM perioexam pe WHERE pe.PatNum = c.PatNum AND pe.ExamDate <= c.DateService) AS LastPerioChart,
+  ${last(XRAY_CATEGORIES.BWX)} AS LastBWX, ${last(XRAY_CATEGORIES.FMX)} AS LastFMX, ${last(XRAY_CATEGORIES.PANO)} AS LastPANO
+FROM claim c
+JOIN claimproc cp ON cp.ClaimNum = c.ClaimNum AND cp.ProcNum > 0
+JOIN procedurelog pl ON pl.ProcNum = cp.ProcNum
+JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum
+LEFT JOIN insplan ip ON ip.PlanNum = c.PlanNum
+LEFT JOIN carrier ca ON ca.CarrierNum = ip.CarrierNum
+WHERE c.ClaimNum = ${p.claim} AND c.PatNum = ${p.patient}
+ORDER BY cp.LineNumber, cp.ClaimProcNum LIMIT 100`;
+    },
+    post: (rows) => rows.map((r) => ({ ...r, DateService: dateOnly(r.DateService), DateSent: realDate(r.DateSent), DateReceived: realDate(r.DateReceived), CorrectionType: CORRECTION[Number(r.CorrectionType)] || String(r.CorrectionType ?? ""), Attachments: Number(r.Attachments), FeeBilled: round2(r.FeeBilled), InsPayEst: round2(r.InsPayEst), InsPayAmt: round2(r.InsPayAmt), WriteOff: round2(r.WriteOff), PrevSameCode: dateOnly(r.PrevSameCode), LastPerioChart: realDate(r.LastPerioChart), LastBWX: dateOnly(r.LastBWX), LastFMX: dateOnly(r.LastFMX), LastPANO: dateOnly(r.LastPANO) })),
+  },
+
+  preauths: {
+    category: "billing",
+    description: "Pre-authorizations (#158): claims of type PreAuth since from (default a year ago), with status, dates, fee, the estimate the insurer sent back, and the codes.",
+    params: { from: { type: "date" }, patients: { type: "ids" }, limit: { type: "int", default: 1000 } },
+    columns: ["ClaimNum", "PatNum", "LName", "FName", "CarrierName", "ClaimStatus", "DateService", "DateSent", "DateReceived", "ClaimFee", "InsPayEst", "Codes", "AsOf"],
+    sql: (p) => `SELECT c.ClaimNum, c.PatNum, p.LName, p.FName, ca.CarrierName, c.ClaimStatus, c.DateService, c.DateSent, c.DateReceived, c.ClaimFee, c.InsPayEst,
+  (SELECT GROUP_CONCAT(pc.ProcCode ORDER BY cp.LineNumber SEPARATOR ',') FROM claimproc cp JOIN procedurelog pl ON pl.ProcNum = cp.ProcNum JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum WHERE cp.ClaimNum = c.ClaimNum) AS Codes,
+  CURDATE() AS AsOf
+FROM claim c
+JOIN patient p ON p.PatNum = c.PatNum
+LEFT JOIN insplan ip ON ip.PlanNum = c.PlanNum
+LEFT JOIN carrier ca ON ca.CarrierNum = ip.CarrierNum
+WHERE c.ClaimType = 'PreAuth' AND c.DateService >= ${p.from || "DATE_SUB(CURDATE(), INTERVAL 1 YEAR)"}${and(p.patients && `c.PatNum IN (${p.patients})`)}
+ORDER BY c.DateService DESC, c.ClaimNum LIMIT ${cap(p.limit)}`,
+    post: (rows) => rows.map((r) => ({ ...r, DateService: dateOnly(r.DateService), DateSent: realDate(r.DateSent), DateReceived: realDate(r.DateReceived), ClaimFee: round2(r.ClaimFee), InsPayEst: round2(r.InsPayEst), Codes: r.Codes ? String(r.Codes).split(",") : [], AsOf: dateOnly(r.AsOf) })),
   },
 
   unsent_claims: {

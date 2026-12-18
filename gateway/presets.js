@@ -68,14 +68,15 @@ const PRESETS = {
   },
 
   insurance: {
-    description: "Insurance: read patients' coverage, plans, carriers and benefits; add and update carriers, plans, subscribers, coverage and benefits, and add commlogs; read a patient's Imaging documents, such as a scanned insurance card (read-only, #147). Never deletes; no claims, payments or ledger (issue #54).",
+    description: "Insurance: read patients' coverage, plans, carriers and benefits; add and update carriers, plans, subscribers, coverage and benefits, and add commlogs; read a patient's Imaging documents, such as a scanned insurance card (read-only, #147). follow up claims: read them, change a claim's note, put a sent claim back to Unsent (#158). Never deletes; never sends claims; no payments or ledger (issue #54).",
     // Writes: INSURANCE_WRITES below, tested live on test patient 8133 with the write tools (2026-12-01, #56).
     allow: [
       { methods: ["GET"], paths: [...READ_PATIENT, "/carriers", "/carriers/*", "/covcats", "/procedurecodes", "/commlogs", "/insplans", "/insplans/*", "/inssubs", "/inssubs/*", "/patplans", "/benefits", "/benefits/*", "/codegroups", "/definitions"] },
     ],
-    reports: ["insurance_coverage", "insurance_benefits", "insurance_verified", "insurance_verify_dates", "insurance_plan_usage", "insurance_remaining", "xray_history", "frequency_history", "patient_treatment_plan", "daysheet"],
+    reports: ["insurance_coverage", "insurance_benefits", "insurance_verified", "insurance_verify_dates", "insurance_plan_usage", "insurance_remaining", "xray_history", "frequency_history", "patient_treatment_plan", "daysheet", "claims_followup", "claim_detail", "preauths"],
     // Read a patient's scanned insurance card from Imaging (#147): list, then one file. Read-only.
-    actions: ["documents_list", "document_file"],
+    // The claim note, and a sent claim back to Unsent (#158). Never sends, never money.
+    actions: ["documents_list", "document_file", "claim_set_note", "claim_mark_resend"],
     maxBodyBytes: 64 * 1024,
   },
   lab: {

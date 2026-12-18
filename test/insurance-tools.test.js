@@ -23,7 +23,7 @@ const rejectsCode = (p, code, re) => assert.rejects(p, (e) => e.code === code &&
 test("insurance tools: the list, schemas refuse unknown fields, and writes need allowWrites", async (t) => {
   const { run } = await setup(t, { allowWrites: false });
   const names = buildInsuranceTools({}).map((x) => x.name);
-  assert.deepEqual(names, ["od_ins_find_plans", "od_ins_create_plan", "od_ins_update_plan", "od_ins_add_coverage", "od_ins_update_coverage", "od_ins_set_benefits", "od_add_commlog", "od_ins_mark_verified"]);
+  assert.deepEqual(names, ["od_ins_find_plans", "od_ins_create_plan", "od_ins_update_plan", "od_ins_add_coverage", "od_ins_update_coverage", "od_ins_set_benefits", "od_add_commlog", "od_claim_set_note", "od_claim_mark_resend", "od_ins_mark_verified"]);
   for (const x of buildInsuranceTools({})) {
     assert.equal(x.inputSchema.additionalProperties, false, x.name);
     assert.equal(x.annotations.readOnlyHint, x.name === "od_ins_find_plans", x.name);

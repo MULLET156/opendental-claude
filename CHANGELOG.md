@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.53.0 — 2026-12-18
+
+Insurance claims follow-up (#158), for the Insurance module (the insurance key):
+
+- New reports: `claims_followup` (sent with no answer after 30 days; received at $0 or short in the last 60 days, with the claim note, reason underpaid, corrected-claim type, attachments and how many procedures have insurer remarks), `claim_detail` (one claim of one patient: each procedure with insurer remarks, its note and the visit's group note, the last time the same code was done, and the last perio chart, BWX, FMX and pano before the visit) and `preauths` (pre-authorizations, last year by default).
+- New gateway actions `claim_set_note` (replace a claim's note only if it still says what was read; warns past 80 characters, since e-claims send only that much) and `claim_mark_resend` (a Sent claim with nothing paid goes back to Unsent, so it shows in Send Claims). Neither sends anything or touches money. A received or denied claim is refused: Open Dental's API can't make a corrected (replacement) claim, so that's done in Open Dental.
+- Demo Open Dental: GET and PUT /claims/{n}, and demo answers for the three reports.
+
 
 
 

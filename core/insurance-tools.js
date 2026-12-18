@@ -146,6 +146,20 @@ function buildInsuranceTools(od, { allowWrites = false, today = localToday } = {
   // Every page: Open Dental lists 100 at a time (#71).
   const list = (path, params) => listAll(od, path, params);
 
+  /** One claim, checked against the patient (#158). */
+  async function claimOf(patNum, claimNum) {
+    let c;
+    try {
+      c = await get(`/claims/${claimNum}`);
+    } catch (e) {
+      if (e && (e.status === 404 || e.code === "not_found")) c = null;
+      else throw e;
+    }
+    if (!c || Number(c.ClaimNum) !== claimNum) throw new ODError(`Claim ${claimNum} was not found. Nothing was changed.`, { code: "not_found" });
+    if (Number(c.PatNum) !== patNum) throw new ODError(`Claim ${claimNum} belongs to a different patient. Nothing was changed.`, { code: "forbidden" });
+    return c;
+  }
+
   async function patient(patNum) {
     let p;
     try {
@@ -588,6 +602,56 @@ function buildInsuranceTools(od, { allowWrites = false, today = localToday } = {
         const back = (await list("/commlogs", { PatNum: patNum })).find((c) => Number(c.CommlogNum) === num);
         if (!num || !back || back.Note !== a.note) throw notApplied(`patient ${patNum}'s communication log`);
         return { results: { CommlogNum: num, CommType: t ? t.ItemName : null, CommDateTime: back.CommDateTime || null }, verified: "Read back from Open Dental after saving." };
+      },
+    },
+    {
+      // #158 (Ryan 2026-12-17): update the claim note / narrative for a denied or underpaid claim.
+      name: "od_claim_set_note",
+      annotations: WRITE,
+      description:
+        "CHANGE. Replace an insurance claim's note (the note sent to the insurer, e.g. a narrative) for one claim of one patient. expect must be the note as it is now (\"\" for none): if it changed since it was read, nothing is saved. Never sends the claim and never touches payments, write-offs or the ledger. E-claims send only the first 80 characters of the note in the claim's NTE segment; longer narratives go as an attachment.",
+      inputSchema: obj({ pat_num: int("PatNum"), claim_num: int("ClaimNum"), note: str("The new claim note (at most 2,000 characters)."), expect: str("The claim note as it is now; \"\" when empty.") }, ["pat_num", "claim_num", "note", "expect"]),
+      run: async (a) => {
+        needWrites();
+        onlyKeys("input", a, ["pat_num", "claim_num", "note", "expect"]);
+        const patNum = recordId("pat_num", a.pat_num);
+        const claimNum = recordId("claim_num", a.claim_num);
+        if (typeof a.note !== "string" || a.note.length > 2000) throw bad("note must be text of at most 2,000 characters.");
+        if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(a.note)) throw bad("note has a control character.");
+        if (typeof a.expect !== "string") throw bad('expect must be the note as it is now ("" when empty).');
+        const norm = (t) => String(t ?? "").replace(/\r\n/g, "\n").trim();
+        const c = await claimOf(patNum, claimNum);
+        if (norm(c.ClaimNote) !== norm(a.expect)) throw new ODError(`The note on claim ${claimNum} changed since it was read. Read it again. Nothing was changed.`, { code: "exists" });
+        if (norm(c.ClaimNote) === norm(a.note)) throw bad("The new note is the same as the current one.");
+        await od.request("PUT", `/claims/${claimNum}`, { body: { ClaimNote: a.note } });
+        const back = await get(`/claims/${claimNum}`);
+        if (norm(back.ClaimNote) !== norm(a.note)) throw notApplied("the claim's note");
+        const out = { ClaimNum: claimNum, PatNum: patNum, ClaimStatus: back.ClaimStatus, ClaimNote: back.ClaimNote };
+        if (norm(a.note).length > 80) out.warning = "E-claims send only the first 80 characters of the claim note; send the full narrative as an attachment.";
+        return { results: out, verified: "Read back from Open Dental after saving." };
+      },
+    },
+    {
+      // #158: a sent claim that never came back goes back to Unsent, so it shows in Send Claims.
+      name: "od_claim_mark_resend",
+      annotations: WRITE,
+      description:
+        "CHANGE. Put one sent insurance claim that has had no answer (status Sent, nothing paid) back to Unsent, so it shows in Open Dental's Send Claims to be sent again. Never sends anything and never touches payments, write-offs or the ledger. A received or denied claim can't be resent this way: Open Dental's API can't make a corrected (replacement) claim; do that in Open Dental (the claim's Corrected/Replacement option).",
+      inputSchema: obj({ pat_num: int("PatNum"), claim_num: int("ClaimNum") }, ["pat_num", "claim_num"]),
+      run: async (a) => {
+        needWrites();
+        onlyKeys("input", a, ["pat_num", "claim_num"]);
+        const patNum = recordId("pat_num", a.pat_num);
+        const claimNum = recordId("claim_num", a.claim_num);
+        const c = await claimOf(patNum, claimNum);
+        const st = String(c.ClaimStatus || "");
+        if (st === "R") throw new ODError(`Claim ${claimNum} was received. Open Dental's API can't make a corrected (replacement) claim: open the claim in Open Dental and use its Corrected/Replacement option. Nothing was changed.`, { code: "forbidden" });
+        if (st !== "S") throw new ODError(`Claim ${claimNum} is ${({ U: "Unsent", W: "Waiting to send", H: "On hold", I: "In process" })[st] || st}, not Sent: it's already waiting to be sent. Nothing was changed.`, { code: "forbidden" });
+        if (Number(c.InsPayAmt) > 0) throw new ODError(`Claim ${claimNum} has a payment on it. Nothing was changed.`, { code: "forbidden" });
+        await od.request("PUT", `/claims/${claimNum}`, { body: { ClaimStatus: "U" } });
+        const back = await get(`/claims/${claimNum}`);
+        if (String(back.ClaimStatus) !== "U") throw notApplied("the claim's status");
+        return { results: { ClaimNum: claimNum, PatNum: patNum, ClaimStatus: "U", was: "S" }, verified: "Read back from Open Dental after saving. It now shows in Open Dental's Send Claims." };
       },
     },
     {

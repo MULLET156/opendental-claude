@@ -126,7 +126,7 @@ test("client: paces cloud-style requests", async () => {
 });
 
 test("reports: every report builds valid read-only SQL", () => {
-  const sample = { from: "2026-01-01", to: "2026-01-31", codes: ["D2740", "D2950"], patient: 5, since: "2026-11-15", date: "2026-11-16", patplans: [1, 2], plans: [1, 2], patients: [5, 6] };
+  const sample = { claim: 7, from: "2026-01-01", to: "2026-01-31", codes: ["D2740", "D2950"], patient: 5, since: "2026-11-15", date: "2026-11-16", patplans: [1, 2], plans: [1, 2], patients: [5, 6] };
   for (const [name, def] of Object.entries(REPORTS)) {
     const params = {};
     for (const [k, s] of Object.entries(def.params)) if (s.required) params[k] = sample[k];
@@ -146,7 +146,7 @@ test("reports: the longest date range a report takes stays under the 20,000-char
   for (const [name, def] of Object.entries(REPORTS)) {
     if (!def.params.from || !def.params.to) continue;
     const params = {};
-    for (const [k, s] of Object.entries(def.params)) if (s.required) params[k] = { from: "2024-01-01", to: "2026-12-31", since: "2024-01-01", date: "2026-11-16", patient: 5, codes: ["D2740", "D2950"] }[k];
+    for (const [k, s] of Object.entries(def.params)) if (s.required) params[k] = { from: "2024-01-01", to: "2026-12-31", since: "2024-01-01", date: "2026-11-16", patient: 5, claim: 7, codes: ["D2740", "D2950"] }[k];
     if (def.check) continue;
     const sql = buildReport(name, params);
     assert.ok(sql.length < 20000, `${name}: ${sql.length} characters for 3 years`);
@@ -192,7 +192,7 @@ test("pacing follows the Open Dental plan for the cloud, none for local", () => 
 });
 
 test("reports: every declared column is selected by the SQL (or made by its post step)", () => {
-  const sample = { from: "2026-01-01", to: "2026-01-31", codes: ["D2740"], patient: 5, since: "2026-11-15", date: "2026-11-16", patplans: [1, 2], plans: [1, 2], patients: [5, 6] };
+  const sample = { claim: 7, from: "2026-01-01", to: "2026-01-31", codes: ["D2740"], patient: 5, since: "2026-11-15", date: "2026-11-16", patplans: [1, 2], plans: [1, 2], patients: [5, 6] };
   for (const [name, def] of Object.entries(REPORTS)) {
     if (!def.columns || def.columnsFor) continue;
     const params = {};

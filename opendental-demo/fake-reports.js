@@ -10,7 +10,7 @@
  */
 
 const { ODError } = require("../core/odclient");
-const { XRAY_CATEGORIES } = require("../core/reports");
+const { XRAY_CATEGORIES, FREQ_CATEGORIES } = require("../core/reports");
 const { addDays, addMonths } = require("./fake-office");
 
 const day = (dt) => String(dt || "").slice(0, 10);
@@ -106,7 +106,7 @@ const FAKES = {
         const c = ix.code.get(pl.CodeNum);
         const pr = ix.prov.get(pl.ProvNum);
         const d = ix.def.get(pl.Priority);
-        return { PatNum: pl.PatNum, LName: pt.LName, FName: pt.FName, ProcNum: pl.ProcNum, ProcCode: c.ProcCode, Descript: c.Descript, ToothNum: pl.ToothNum, Surf: pl.Surf, Fee: fee(pl), ProvNum: pl.ProvNum, Provider: pr ? pr.Abbr : null, DateTP: pl.DateTP, Priority: d ? d.ItemName : "", AptNum: pl.AptNum, AsOf: today };
+        return { PatNum: pl.PatNum, LName: pt.LName, FName: pt.FName, ProcNum: pl.ProcNum, ProcCode: c.ProcCode, Descript: c.Descript, ToothNum: pl.ToothNum, Surf: pl.Surf, Fee: fee(pl), ProvNum: pl.ProvNum, Provider: pr ? pr.Abbr : null, DateTP: pl.DateTP, Priority: d ? d.ItemName : "", AptNum: pl.AptNum, Dx: pl.Dx && ix.def.get(pl.Dx) ? ix.def.get(pl.Dx).ItemName : "", AsOf: today };
       })
       .sort(cmp("LName", "FName", "PatNum", "DateTP", "ProcNum"))
       .slice(0, p.limit);
@@ -266,35 +266,34 @@ const FAKES = {
   },
 
   xray_history(o, ix, p, today) {
-    const who = p.patients
-      ? p.patients.filter((n) => ix.pat.has(n))
-      : [...new Set(o.appointment.filter((a) => day(a.AptDateTime) === p.date && [1, 2].includes(aptStatus(a))).map((a) => a.PatNum))];
-    const tenYears = addMonths(today, -120);
-    const rows = [];
-    for (const patNum of who) {
-      const pt = ix.pat.get(patNum);
-      const ins = primaryPlan(o, ix, patNum);
-      for (const [cat, codes] of Object.entries(XRAY_CATEGORIES)) {
-        const set = new Set(codes);
-        const dates = [
-          ...new Set(
-            o.procedurelog
-              .filter((pl) => pl.PatNum === patNum && [2, 3, 4].includes(pl.ProcStatus) && set.has(ix.code.get(pl.CodeNum).ProcCode) && pl.ProcDate >= tenYears)
-              .map((pl) => pl.ProcDate)
-          ),
-        ].sort().reverse();
-        let frequency = null;
-        if (ins) {
-          const b = o.benefit
-            .filter((x) => x.BenefitType === 5 && (x.PlanNum === ins.plan.PlanNum || x.PatPlanNum === ins.pp.PatPlanNum) && [1, 4, 5].includes(x.QuantityQualifier) && x.CodeNum && set.has(ix.code.get(x.CodeNum).ProcCode))
-            .sort((a, c) => c.PatPlanNum - a.PatPlanNum || a.BenefitNum - c.BenefitNum)[0];
-          if (b) frequency = `${b.Quantity}|${b.QuantityQualifier}|${b.TimePeriod}`;
-        }
-        rows.push({ PatNum: patNum, LName: pt.LName, FName: pt.FName, Category: cat, Dates: dates.join(",") || null, Carrier: ins ? ins.carrier.CarrierName : null, MonthRenew: ins ? ins.plan.MonthRenew : null, Frequency: frequency, AsOf: today });
-      }
-    }
-    const order = Object.keys(XRAY_CATEGORIES);
-    return rows.sort((a, b) => cmp("LName", "FName", "PatNum")(a, b) || order.indexOf(a.Category) - order.indexOf(b.Category)).slice(0, p.limit);
+    return history(o, ix, p, today, XRAY_CATEGORIES);
+  },
+
+  // #157: same as xray_history, more categories; SRP dates carry their quadrant (Surf).
+  frequency_history(o, ix, p, today) {
+    const want = (p.categories || Object.keys(FREQ_CATEGORIES)).map((c) => String(c).toUpperCase());
+    return history(o, ix, p, today, Object.fromEntries(want.map((c) => [c, FREQ_CATEGORIES[c]])));
+  },
+
+  // #153: implants placed (D6010/D6013 completed), no restoration done on that tooth since.
+  implants_to_restore(o, ix, p, today) {
+    const body = new Set(p.body_codes || ["D6010", "D6013"]);
+    const rest = new Set(p.restoration_codes || ["D6056", "D6057", "D6058", "D6059", "D6060", "D6061", "D6062", "D6063", "D6064", "D6065", "D6066", "D6067", "D6082", "D6083", "D6084", "D6085", "D6086", "D6087", "D6088", "D6094", "D6097", "D6194"]);
+    const arch = new Set(p.arch_codes || ["D6110", "D6111", "D6112", "D6113", "D6114", "D6115", "D6116", "D6117", "D6118", "D6119"]);
+    const from = p.placed_from || addMonths(today, -36);
+    const to = p.placed_to || addMonths(today, -3);
+    const pats = p.patients ? new Set(p.patients) : null;
+    const code = (pl) => ix.code.get(pl.CodeNum).ProcCode;
+    return o.procedurelog
+      .filter((pl) => pl.ProcStatus === 2 && body.has(code(pl)) && pl.ProcDate >= from && pl.ProcDate <= to && ix.pat.get(pl.PatNum) && ix.pat.get(pl.PatNum).PatStatus === 0 && (!pats || pats.has(pl.PatNum)))
+      .filter((pl) => !o.procedurelog.some((r) => r.PatNum === pl.PatNum && [2, 3, 4].includes(r.ProcStatus) && r.ProcDate >= pl.ProcDate && ((rest.has(code(r)) && r.ToothNum === pl.ToothNum) || arch.has(code(r)))))
+      .map((pl) => {
+        const planned = o.procedurelog.filter((t) => t.PatNum === pl.PatNum && t.ProcStatus === 1 && t.ToothNum === pl.ToothNum && rest.has(code(t)));
+        const pt = ix.pat.get(pl.PatNum);
+        return { PatNum: pl.PatNum, LName: pt.LName, FName: pt.FName, ProcNum: pl.ProcNum, ToothNum: pl.ToothNum, PlacedDate: pl.ProcDate, PlannedCount: planned.length, PlannedFee: sum(planned.map(fee)), AsOf: today };
+      })
+      .sort((a, b) => (a.PlacedDate < b.PlacedDate ? -1 : a.PlacedDate > b.PlacedDate ? 1 : 0) || cmp("LName", "FName", "PatNum")(a, b))
+      .slice(0, p.limit || 5000);
   },
 
   insurance_coverage(o, ix, p, today) {
@@ -455,7 +454,8 @@ const FAKES = {
           .filter((v) => v.DateLastVerified > "1880-01-01" && ((v.VerifyType === 1 && v.FKey === plan.PlanNum) || (v.VerifyType === 2 && v.FKey === pp.PatPlanNum)))
           .map((v) => v.DateLastVerified)
           .sort();
-        return { PatNum: pt.PatNum, LName: pt.LName, FName: pt.FName, Carrier: carrier.CarrierName, GroupName: plan.GroupName, BenefitYearStart: start, AnnualMax: maxRow ? maxRow.MonetaryAmt : null, Used: used, LastVerified: ver.length ? ver[ver.length - 1] : null, AsOf: today };
+        const changed = [pp.SecDateTEntry, pp.SecDateTEdit, ix.sub.get(pp.InsSubNum).DateEffective, ix.sub.get(pp.InsSubNum).SecDateTEdit, plan.SecDateTEdit].filter((d) => d && d > "0001-01-01").sort();
+        return { PatNum: pt.PatNum, LName: pt.LName, FName: pt.FName, Carrier: carrier.CarrierName, GroupName: plan.GroupName, BenefitYearStart: start, AnnualMax: maxRow ? maxRow.MonetaryAmt : null, Used: used, LastVerified: ver.length ? ver[ver.length - 1] : null, CoverageChanged: changed.length ? changed[changed.length - 1] : null, AsOf: today };
       })
       .sort(cmp("LName", "FName", "PatNum"))
       .slice(0, p.limit);
@@ -1355,5 +1355,37 @@ function fakeReportRows(office, name, params, { limit } = {}) {
   if (limit) rows = rows.slice(0, limit);
   return { rows: JSON.parse(JSON.stringify(rows)), truncated };
 }
+
+function history(o, ix, p, today, CATS) {
+    const who = p.patients
+      ? p.patients.filter((n) => ix.pat.has(n))
+      : [...new Set(o.appointment.filter((a) => day(a.AptDateTime) === p.date && [1, 2].includes(aptStatus(a))).map((a) => a.PatNum))];
+    const tenYears = addMonths(today, -120);
+    const rows = [];
+    for (const patNum of who) {
+      const pt = ix.pat.get(patNum);
+      const ins = primaryPlan(o, ix, patNum);
+      for (const [cat, codes] of Object.entries(CATS)) {
+        const set = new Set(codes);
+        const dates = [
+          ...new Set(
+            o.procedurelog
+              .filter((pl) => pl.PatNum === patNum && [2, 3, 4].includes(pl.ProcStatus) && set.has(ix.code.get(pl.CodeNum).ProcCode) && pl.ProcDate >= tenYears)
+              .map((pl) => ["D4341", "D4342"].includes(ix.code.get(pl.CodeNum).ProcCode) && pl.Surf ? `${pl.ProcDate}@${pl.Surf}` : pl.ProcDate)
+          ),
+        ].sort().reverse();
+        let frequency = null;
+        if (ins) {
+          const b = o.benefit
+            .filter((x) => x.BenefitType === 5 && (x.PlanNum === ins.plan.PlanNum || x.PatPlanNum === ins.pp.PatPlanNum) && [1, 4, 5].includes(x.QuantityQualifier) && x.CodeNum && set.has(ix.code.get(x.CodeNum).ProcCode))
+            .sort((a, c) => c.PatPlanNum - a.PatPlanNum || a.BenefitNum - c.BenefitNum)[0];
+          if (b) frequency = `${b.Quantity}|${b.QuantityQualifier}|${b.TimePeriod}`;
+        }
+        rows.push({ PatNum: patNum, LName: pt.LName, FName: pt.FName, Category: cat, Dates: dates.join(",") || null, Carrier: ins ? ins.carrier.CarrierName : null, MonthRenew: ins ? ins.plan.MonthRenew : null, Frequency: frequency, AsOf: today });
+      }
+    }
+    const order = Object.keys(CATS);
+    return rows.sort((a, b) => cmp("LName", "FName", "PatNum")(a, b) || order.indexOf(a.Category) - order.indexOf(b.Category)).slice(0, p.limit);
+  }
 
 module.exports = { fakeReportRows, FAKE_REPORTS: Object.keys(FAKES), DEMO_DATABASE_ONLY };

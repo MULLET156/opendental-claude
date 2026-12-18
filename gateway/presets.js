@@ -18,7 +18,7 @@ const PRESETS = {
     description: "Dental Daysheet: read today's schedule, x-rays, unscheduled treatment and lab cases; one write: plan an x-ray on a patient's upcoming appointment (action plan_xray, #78).",
     actions: ["plan_xray"],
     allow: [{ methods: ["GET"], paths: [...READ_PATIENT, "/appointments", "/appointments/*", "/providers", "/operatories", "/definitions", "/procedurelogs", "/labcases", "/labcases/*", "/laboratories"] }],
-    reports: ["daysheet", "daysheet_goals", "goals_by_day", "production_by_day", "production_by_provider", "plan_status", "daily_wins", "next_openings", "xray_history", "unscheduled_treatment", "unscheduled_by_patient", "unscheduled_totals", "insurance_remaining", "lab_cases_open", "patient_treatment_plan", "operatories", "recall_for_patients"],
+    reports: ["daysheet", "daysheet_goals", "goals_by_day", "production_by_day", "production_by_provider", "plan_status", "daily_wins", "next_openings", "xray_history", "unscheduled_treatment", "unscheduled_by_patient", "unscheduled_totals", "insurance_remaining", "lab_cases_open", "patient_treatment_plan", "operatories", "recall_for_patients", "frequency_history"],
   },
   finder: {
     description: "Treatment Finder: read-only patient filters and lists; adds call notes as commlogs (never edits or deletes).",
@@ -28,7 +28,7 @@ const PRESETS = {
       { methods: ["GET"], paths: [...READ_PATIENT, "/appointments", "/providers", "/carriers", "/definitions", "/commlogs"] },
       { methods: ["POST"], paths: ["/commlogs"] },
     ],
-    reports: ["unscheduled_treatment", "unscheduled_by_patient", "unscheduled_totals", "finder_counts", "no_future_appointment", "finder_patients", "insurance_remaining", "xray_history", "recall_overdue", "patient_treatment_plan", "patient_recall", "hygiene_lapsed", "booked_by_patient"],
+    reports: ["unscheduled_treatment", "unscheduled_by_patient", "unscheduled_totals", "finder_counts", "no_future_appointment", "finder_patients", "insurance_remaining", "xray_history", "recall_overdue", "patient_treatment_plan", "patient_recall", "hygiene_lapsed", "booked_by_patient", "implants_to_restore"],
   },
   voice: {
     description: "Treatment Planner (was Voice Charting): read the chart, procedure default notes, Auto Notes and the tooth-numbering setting; plan procedures, set priorities and status, add notes and group notes, write the Treatment Notes box (never signs).",
@@ -73,7 +73,7 @@ const PRESETS = {
     allow: [
       { methods: ["GET"], paths: [...READ_PATIENT, "/carriers", "/carriers/*", "/covcats", "/procedurecodes", "/commlogs", "/insplans", "/insplans/*", "/inssubs", "/inssubs/*", "/patplans", "/benefits", "/benefits/*", "/codegroups", "/definitions"] },
     ],
-    reports: ["insurance_coverage", "insurance_benefits", "insurance_verified", "insurance_verify_dates", "insurance_plan_usage", "insurance_remaining", "xray_history", "patient_treatment_plan", "daysheet"],
+    reports: ["insurance_coverage", "insurance_benefits", "insurance_verified", "insurance_verify_dates", "insurance_plan_usage", "insurance_remaining", "xray_history", "frequency_history", "patient_treatment_plan", "daysheet"],
     // Read a patient's scanned insurance card from Imaging (#147): list, then one file. Read-only.
     actions: ["documents_list", "document_file"],
     maxBodyBytes: 64 * 1024,

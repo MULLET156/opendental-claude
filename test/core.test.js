@@ -204,7 +204,7 @@ test("reports: every declared column is selected by the SQL (or made by its post
     for (const c of def.columns) if (!madeByPost.includes(c)) assert.match(sql, new RegExp(`\\b${c}\\b`), `${name}.${c}`);
   }
   // The outer SELECT of insurance_remaining passes LastVerified through (#60).
-  assert.match(buildReport("insurance_remaining", {}), /t\.LastVerified, t\.AsOf/);
+  assert.match(buildReport("insurance_remaining", {}), /t\.LastVerified, t\.CoverageChanged, t\.AsOf/);
 });
 
 test("odclient: up to 4 requests at once on a local Open Dental; one at a time when spaced (issue #66)", async () => {

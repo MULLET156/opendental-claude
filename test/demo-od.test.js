@@ -1042,3 +1042,48 @@ test("od_remove_duplicate_fees: dry run first; deletes only older copies of code
   const again = await tools.od_remove_duplicate_fees.run({ fee_sched: 1 });
   assert.equal(again.older_copies, 0);
 });
+
+test("frequency_history (#157), implants_to_restore (#153), Dx (#155), CoverageChanged (#157)", async (t) => {
+  const { startDemoStack, TEST_KEYS } = require("../opendental-demo/stack");
+  const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
+  t.after(() => s.close());
+  const o = s.office();
+  const code = (c) => (o.procedurecode.find((x) => x.ProcCode === c) || o.procedurecode[o.procedurecode.push({ CodeNum: 9000 + o.procedurecode.length, ProcCode: c, Descript: c, AbbrDesc: c, ProcCat: 0, TreatArea: "Tooth", Fee: 1000 }) - 1]).CodeNum;
+  const pat = o.patient.find((p) => p.PatStatus === 0).PatNum;
+  let n = Math.max(...o.procedurelog.map((p) => p.ProcNum));
+  const add = (x) => o.procedurelog.push({ ProcNum: ++n, PatNum: pat, ProvNum: 1, AptNum: 0, Priority: 0, ToothNum: "", Surf: "", ProcFee: 100, UnitQty: 1, BaseUnits: 0, DateTP: x.ProcDate, ...x });
+  add({ CodeNum: code("D4341"), ProcStatus: 2, ProcDate: "2026-05-01", Surf: "UR" });
+  add({ CodeNum: code("D4341"), ProcStatus: 2, ProcDate: "2026-05-08", Surf: "LL" });
+  add({ CodeNum: code("D1110"), ProcStatus: 2, ProcDate: "2026-06-01" });
+  // Implants: #19 placed, crown planned; #30 placed and restored; #3 placed last month (healing).
+  add({ CodeNum: code("D6010"), ProcStatus: 2, ProcDate: "2026-03-02", ToothNum: "19" });
+  add({ CodeNum: code("D6065"), ProcStatus: 1, ProcDate: "2026-11-01", ToothNum: "19", ProcFee: 1800 });
+  add({ CodeNum: code("D6010"), ProcStatus: 2, ProcDate: "2026-02-02", ToothNum: "30" });
+  add({ CodeNum: code("D6065"), ProcStatus: 2, ProcDate: "2026-07-02", ToothNum: "30" });
+  add({ CodeNum: code("D6010"), ProcStatus: 2, ProcDate: new Date(Date.parse(TODAY) - 20 * 864e5).toISOString().slice(0, 10), ToothNum: "3" });
+
+  const ins = createGatewayClient({ url: s.url, key: TEST_KEYS.insurance });
+  const { rows: fh } = await ins.runReport("frequency_history", { patients: [pat], categories: ["SRP", "PROPHY"] });
+  const srp = fh.find((r) => r.Category === "SRP");
+  assert.equal(srp.ByQuadrant.UR, "2026-05-01");
+  assert.equal(srp.ByQuadrant.LL, "2026-05-08");
+  assert.equal(srp.LastDate, "2026-05-08");
+  assert.deepEqual(srp.Dates.slice(0, 2), ["2026-05-08", "2026-05-01"], "newest first");
+  assert.ok(fh.find((r) => r.Category === "PROPHY").Dates.includes("2026-06-01"));
+  assert.deepEqual(fh.map((r) => r.Category).sort(), ["PROPHY", "SRP"]);
+  await assert.rejects(ins.runReport("frequency_history", { patients: [pat], categories: ["ORTHO"] }), (e) => e.status === 400);
+  const { rows: xr } = await ins.runReport("xray_history", { patients: [pat] });
+  assert.deepEqual(xr.map((r) => r.Category), ["BWX", "FMX", "PANO"], "xray_history unchanged");
+
+  const finder = createGatewayClient({ url: s.url, key: TEST_KEYS.finder });
+  const { rows: imp } = await finder.runReport("implants_to_restore", { patients: [pat] });
+  const t19 = imp.find((r) => r.ToothNum === "19");
+  assert.deepEqual([t19.RestorationPlanned, t19.PlannedFee, t19.PlacedDate], [1, 1800, "2026-03-02"]);
+  assert.ok(!imp.some((r) => r.ToothNum === "30"), "restored after placement");
+  assert.ok(!imp.some((r) => r.ToothNum === "3"), "still healing (placed less than 3 months ago)");
+  const { rows: uns } = await finder.runReport("unscheduled_treatment", { patients: [pat], include_hygiene: "true" });
+  assert.ok(uns.every((r) => typeof r.Dx === "string"));
+
+  const { rows: rem } = await ins.runReport("insurance_remaining", {});
+  assert.ok(rem.length && rem.every((r) => "CoverageChanged" in r));
+});

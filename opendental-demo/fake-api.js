@@ -455,6 +455,17 @@ function createFakeApi(office) {
       o.fee.splice(i, 1);
       return ok(null);
     }
+    // Claims (#158): one claim, and PUT for the note and status (like Open Dental 21.4+).
+    if ((m = p.match(/^\/claims\/(\d+)$/))) {
+      const c = o.claim.find((x) => x.ClaimNum === Number(m[1]));
+      if (!c) return notFound("Claim");
+      if (M === "GET") return ok({ ClaimNote: "", ReasonUnderPaid: "", CorrectionType: "Original", OrigRefNum: "", ...c });
+      if (M === "PUT") {
+        if (b.ClaimStatus !== undefined && !["U", "H", "W", "S", "R"].includes(b.ClaimStatus)) return bad("ClaimStatus is invalid.");
+        for (const k of ["ClaimNote", "ReasonUnderPaid", "ClaimStatus"]) if (b[k] !== undefined) c[k] = String(b[k]);
+        return ok({ ClaimNote: "", ...c });
+      }
+    }
     if (p === "/fees" && M === "GET") return page(o.fee.filter((f) => (!q.FeeSched || String(f.FeeSched) === q.FeeSched) && (!q.CodeNum || String(f.CodeNum) === q.CodeNum)), q);
     if (p === "/claimprocs" && M === "GET") return page(o.claimproc.filter((c) => (!q.ProcNum || String(c.ProcNum) === q.ProcNum) && (!q.PatNum || String(c.PatNum) === q.PatNum)), q);
     if (p === "/adjustments" && M === "GET") return page(o.adjustment.filter((a) => !q.PatNum || String(a.PatNum) === q.PatNum), q);

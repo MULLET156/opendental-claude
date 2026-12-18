@@ -1162,6 +1162,54 @@ Object.assign(FAKES, {
       .slice(0, Math.min(Math.max(p.limit, 1), 5000));
   },
 
+  // #158: claims to follow up (sent, no answer; received $0 or short).
+  claims_followup(o, ix, p, today) {
+    const pats = p.patients ? new Set(p.patients) : null;
+    const remarks = (n) => o.claimproc.filter((cp) => cp.ClaimNum === n && cp.Remarks).length;
+    const kindOrder = { zero: 0, short: 1, unpaid: 2 };
+    return (o.claim || [])
+      .filter((c) => ["P", "S"].includes(c.ClaimType) && (!pats || pats.has(c.PatNum)))
+      .filter((c) => (c.ClaimStatus === "S" && daysBetween(c.DateSent, today) >= p.unpaid_days) || (c.ClaimStatus === "R" && c.DateReceived >= addDays(today, -p.received_days) && c.InsPayAmt < c.InsPayEst))
+      .map((c) => {
+        const { pt, carrier } = claimRow(o, ix, c);
+        const Kind = c.ClaimStatus === "S" ? "unpaid" : c.InsPayAmt <= 0 ? "zero" : "short";
+        return { Kind, ClaimNum: c.ClaimNum, PatNum: c.PatNum, LName: pt.LName, FName: pt.FName, CarrierName: carrier, ClaimType: c.ClaimType, DateService: c.DateService, DateSent: c.DateSent, DateReceived: c.DateReceived, DaysOut: daysBetween(c.DateSent, today), ClaimFee: c.ClaimFee, InsPayEst: c.InsPayEst, InsPayAmt: c.InsPayAmt, Short: c.InsPayEst - c.InsPayAmt, ClaimNote: c.ClaimNote || "", ReasonUnderPaid: c.ReasonUnderPaid || "", CorrectionType: 0, AttachedFlags: "", Attachments: 0, ProcsWithRemarks: remarks(c.ClaimNum), AsOf: today };
+      })
+      .sort((a, b) => kindOrder[a.Kind] - kindOrder[b.Kind] || (a.DateService < b.DateService ? -1 : a.DateService > b.DateService ? 1 : a.ClaimNum - b.ClaimNum))
+      .slice(0, p.limit);
+  },
+
+  claim_detail(o, ix, p) {
+    const c = (o.claim || []).find((x) => x.ClaimNum === p.claim && x.PatNum === p.patient);
+    if (!c) return [];
+    const { carrier } = claimRow(o, ix, c);
+    const lastNote = (procNum) => (o.procnote.filter((n) => n.ProcNum === procNum).sort((a, b) => b.ProcNoteNum - a.ProcNoteNum)[0] || {}).Note || null;
+    const lastOf = (codes, before) => o.procedurelog.filter((x) => x.PatNum === c.PatNum && [2, 3, 4].includes(x.ProcStatus) && x.ProcDate <= before && codes.includes(ix.code.get(x.CodeNum).ProcCode)).map((x) => x.ProcDate).sort().pop() || null;
+    return o.claimproc
+      .filter((cp) => cp.ClaimNum === c.ClaimNum && cp.ProcNum > 0)
+      .map((cp) => {
+        const pl = o.procedurelog.find((x) => x.ProcNum === cp.ProcNum);
+        const code = ix.code.get(pl.CodeNum);
+        const group = (o.procgroupitem || []).find((g) => g.ProcNum === cp.ProcNum);
+        const prev = o.procedurelog.filter((x) => x.PatNum === c.PatNum && x.CodeNum === pl.CodeNum && [2, 3, 4].includes(x.ProcStatus) && x.ProcDate < pl.ProcDate).map((x) => x.ProcDate).sort().pop() || null;
+        return { ClaimNum: c.ClaimNum, PatNum: c.PatNum, ClaimStatus: c.ClaimStatus, ClaimType: c.ClaimType, CarrierName: carrier, DateService: c.DateService, DateSent: c.DateSent, DateReceived: c.DateReceived, ClaimNote: c.ClaimNote || "", ReasonUnderPaid: c.ReasonUnderPaid || "", CorrectionType: 0, AttachedFlags: "", Attachments: 0, ProcNum: cp.ProcNum, ProcCode: code.ProcCode, Descript: code.Descript, ToothNum: pl.ToothNum, Surf: pl.Surf, FeeBilled: pl.ProcFee, InsPayEst: cp.InsPayEst, InsPayAmt: cp.InsPayAmt, WriteOff: cp.WriteOff, Remarks: cp.Remarks || "", ProcNote: lastNote(cp.ProcNum), GroupNote: group ? lastNote(group.GroupNum) : null, PrevSameCode: prev, LastPerioChart: null, LastBWX: lastOf(XRAY_CATEGORIES.BWX, c.DateService), LastFMX: lastOf(XRAY_CATEGORIES.FMX, c.DateService), LastPANO: lastOf(XRAY_CATEGORIES.PANO, c.DateService) };
+      });
+  },
+
+  preauths(o, ix, p, today) {
+    const from = p.from || addMonths(today, -12);
+    const pats = p.patients ? new Set(p.patients) : null;
+    return (o.claim || [])
+      .filter((c) => c.ClaimType === "PreAuth" && c.DateService >= from && (!pats || pats.has(c.PatNum)))
+      .map((c) => {
+        const { pt, carrier } = claimRow(o, ix, c);
+        const codes = o.claimproc.filter((cp) => cp.ClaimNum === c.ClaimNum).map((cp) => ix.code.get(o.procedurelog.find((x) => x.ProcNum === cp.ProcNum).CodeNum).ProcCode);
+        return { ClaimNum: c.ClaimNum, PatNum: c.PatNum, LName: pt.LName, FName: pt.FName, CarrierName: carrier, ClaimStatus: c.ClaimStatus, DateService: c.DateService, DateSent: c.DateSent, DateReceived: c.DateReceived, ClaimFee: c.ClaimFee, InsPayEst: c.InsPayEst, Codes: codes.join(","), AsOf: today };
+      })
+      .sort((a, b) => (a.DateService < b.DateService ? 1 : a.DateService > b.DateService ? -1 : a.ClaimNum - b.ClaimNum))
+      .slice(0, p.limit);
+  },
+
   unsent_claims(o, ix) {
     return (o.claim || [])
       .filter((c) => ["U", "W", "H"].includes(c.ClaimStatus))

@@ -42,7 +42,7 @@ async function stack(t, { dataDir = null, today = TODAY } = {}) {
   return { demo, od, gw, close };
 }
 
-const SAMPLE = { from: "2026-01-01", to: "2026-11-30", codes: ["D2740", "D2391"], since: "2026-01-01", date: TODAY, patplans: [80001, 80002], plans: [1, 2], patients: [1003, 1004, 1005] };
+const SAMPLE = { claim: 1, from: "2026-01-01", to: "2026-11-30", codes: ["D2740", "D2391"], since: "2026-01-01", date: TODAY, patplans: [80001, 80002], plans: [1, 2], patients: [1003, 1004, 1005] };
 
 test("demo Open Dental: identifies itself, any keys work, no keys don't; plain SQL is refused", async (t) => {
   const { demo, od, gw } = await stack(t);
@@ -1086,4 +1086,43 @@ test("frequency_history (#157), implants_to_restore (#153), Dx (#155), CoverageC
 
   const { rows: rem } = await ins.runReport("insurance_remaining", {});
   assert.ok(rem.length && rem.every((r) => "CoverageChanged" in r));
+});
+
+test("claims follow-up (#158): the reports answer; the insurance key changes a claim note and puts a sent claim back to Unsent, nothing more", async (t) => {
+  const { startDemoStack, TEST_KEYS } = require("../opendental-demo/stack");
+  const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
+  t.after(() => s.close());
+  const ins = createGatewayClient({ url: s.url, key: TEST_KEYS.insurance });
+  const P = require("../gateway/presets").PRESETS.insurance.reports;
+  for (const r of ["claims_followup", "claim_detail", "preauths"]) assert.ok(P.includes(r), r);
+  const fu = (await ins.runReport("claims_followup", {})).rows;
+  assert.ok(fu.length >= 1);
+  assert.ok(fu.every((r) => ["unpaid", "zero", "short"].includes(r.Kind)));
+  const sent = fu.find((r) => r.Kind === "unpaid");
+  assert.ok(sent, "the demo has a sent claim with no answer");
+  const det = (await ins.runReport("claim_detail", { claim: sent.ClaimNum, patient: sent.PatNum })).rows;
+  assert.ok(det.length >= 1 && det.every((r) => r.ClaimNum === sent.ClaimNum && "GroupNote" in r && "LastBWX" in r));
+  assert.deepEqual((await ins.runReport("claim_detail", { claim: sent.ClaimNum, patient: sent.PatNum + 1 })).rows, []);
+  assert.ok(Array.isArray((await ins.runReport("preauths", {})).rows));
+
+  // Note: only when it still says what was read.
+  const body = { PatNum: sent.PatNum, ClaimNum: sent.ClaimNum };
+  const long = "Narrative: tooth fractured below the gumline; crown needed to restore function. X-ray and photo attached.";
+  const n1 = (await ins.action("claim_set_note", { ...body, note: long, expect: "" })).claim;
+  assert.equal(n1.ClaimNote, long);
+  assert.match(n1.warning, /80 characters/);
+  await assert.rejects(ins.action("claim_set_note", { ...body, note: "Other", expect: "" }), (e) => e.status === 409 && /changed since/.test(e.message));
+  await assert.rejects(ins.action("claim_set_note", { ...body, PatNum: sent.PatNum + 1, note: "x", expect: long }), (e) => e.status === 403);
+  assert.equal((await ins.action("claim_set_note", { ...body, note: "Short note", expect: long })).claim.warning, undefined);
+
+  // Resend: a sent claim goes back to Unsent; then it's no longer Sent, so a second try is refused.
+  assert.equal((await ins.action("claim_mark_resend", body)).claim.ClaimStatus, "U");
+  await assert.rejects(ins.action("claim_mark_resend", body), (e) => e.status === 403 && /not Sent/.test(e.message));
+  assert.ok(!(await ins.runReport("claims_followup", {})).rows.some((r) => r.ClaimNum === sent.ClaimNum && r.Kind === "unpaid"));
+  // A received claim is refused, pointing to Open Dental's corrected claim.
+  const recv = (await ins.runReport("claims_followup", {})).rows.find((r) => r.Kind !== "unpaid");
+  if (recv) await assert.rejects(ins.action("claim_mark_resend", { PatNum: recv.PatNum, ClaimNum: recv.ClaimNum }), (e) => e.status === 403 && /Corrected/.test(e.message));
+  // Other keys can't.
+  const notes = createGatewayClient({ url: s.url, key: TEST_KEYS.notes });
+  await assert.rejects(notes.action("claim_mark_resend", body), (e) => e.status === 403);
 });

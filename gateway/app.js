@@ -30,6 +30,7 @@ const { signNote, editNote, asksToSign } = require("../core/sign-note");
 const { installAutoNotes } = require("../core/autonotes-install");
 const { planChange } = require("../core/plan-change");
 const { documentsList, documentFile } = require("../core/documents");
+const { buildInsuranceTools } = require("../core/insurance-tools");
 
 // The most rows any key may ask for in one call (#101).
 const MAX_ROWS_LIMIT = 20000;
@@ -67,6 +68,16 @@ const ACTIONS = {
   // opendental-claude#147 (Ryan, 2026-12-15/16): Insurance reads a scanned insurance card.
   // Read-only. The list comes from Open Dental's API; the file from the office's images folder
   // (OD_IMAGES_DIR, read-only), only the named patient's own document.
+  // #158 (Insurance; Ryan 2026-12-17): the claim note, and a sent claim back to Unsent. Same
+  // checks as the connector's od_claim_set_note / od_claim_mark_resend; never sends, never money.
+  claim_set_note: async (od, b) => {
+    const t = buildInsuranceTools(od, { allowWrites: true }).find((x) => x.name === "od_claim_set_note");
+    return { claim: (await t.run({ pat_num: b.PatNum, claim_num: b.ClaimNum, note: b.note, expect: b.expect })).results };
+  },
+  claim_mark_resend: async (od, b) => {
+    const t = buildInsuranceTools(od, { allowWrites: true }).find((x) => x.name === "od_claim_mark_resend");
+    return { claim: (await t.run({ pat_num: b.PatNum, claim_num: b.ClaimNum })).results };
+  },
   documents_list: async (od, b, config) => documentsList(od, b, { imagesDir: config.imagesDir }),
   document_file: async (od, b, config) => ({ document: await documentFile(od, b, { imagesDir: config.imagesDir }) }),
   lab_ready_note: async (od, b) => ({ note: await labReadyNote(od, { patNum: b.PatNum, aptNum: b.AptNum, labCaseNum: b.LabCaseNum }) }),

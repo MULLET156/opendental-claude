@@ -79,6 +79,23 @@ function npSource(o, pt) {
 }
 
 const FAKES = {
+  dx_by_code(o, ix, p, today) {
+    const months = Math.min(Math.max(Number(p.months) || 24, 1), 120);
+    const min = Math.min(Math.max(Number(p.min) || 3, 1), 1000);
+    const from = addMonths(today, -months);
+    const m = new Map();
+    for (const pl of o.procedurelog) {
+      if (!(pl.Dx > 0) || !ix.def.get(pl.Dx)) continue;
+      if (!((pl.ProcStatus === 2 && pl.ProcDate >= from) || (pl.ProcStatus === 1 && pl.DateTP >= from))) continue;
+      const code = ix.code.get(pl.CodeNum).ProcCode;
+      const k = `${code}|${pl.Dx}`;
+      const r = m.get(k) || { ProcCode: code, DxDefNum: pl.Dx, DxName: ix.def.get(pl.Dx).ItemName, Count: 0 };
+      r.Count++;
+      m.set(k, r);
+    }
+    return [...m.values()].filter((r) => r.Count >= min).sort((a, b) => (a.ProcCode < b.ProcCode ? -1 : a.ProcCode > b.ProcCode ? 1 : b.Count - a.Count || a.DxDefNum - b.DxDefNum));
+  },
+
   unscheduled_treatment(o, ix, p, today) {
     const hyg = new Set(p.include_hygiene === "true" ? [] : p.hygiene_codes || []);
     const codes = p.codes ? new Set(p.codes) : null;

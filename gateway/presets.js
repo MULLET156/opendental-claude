@@ -31,11 +31,13 @@ const PRESETS = {
     reports: ["unscheduled_treatment", "unscheduled_by_patient", "unscheduled_totals", "finder_counts", "no_future_appointment", "finder_patients", "insurance_remaining", "xray_history", "recall_overdue", "patient_treatment_plan", "patient_recall", "hygiene_lapsed", "booked_by_patient", "implants_to_restore"],
   },
   voice: {
-    description: "Treatment Planner (was Voice Charting): read the chart, procedure default notes, Auto Notes and the tooth-numbering setting; plan procedures, set priorities and status, add notes and group notes, write the Treatment Notes box (never signs).",
+    description: "Treatment Planner (was Voice Charting): read the chart, procedure default notes, Auto Notes, the tooth-numbering setting, fees (#162) and the office's diagnosis habits (dx_by_code); plan procedures, set priorities and status, add notes and group notes, write the Treatment Notes box (never signs).",
     allow: [
       {
         methods: ["GET"],
-        paths: [...READ_PATIENT, "/procedurelogs", "/procedurelogs/*", "/procedurecodes", "/definitions", "/treatplans", "/treatplanattaches", "/proctps", "/procnotes", "/chartmodules/**", "/providers", "/toothinitials", "/patientnotes/*", "/appointments", "/appointments/*", "/autonotes", "/autonotecontrols"],
+        paths: [...READ_PATIENT, "/procedurelogs", "/procedurelogs/*", "/procedurecodes", "/definitions", "/treatplans", "/treatplanattaches", "/proctps", "/procnotes", "/chartmodules/**", "/providers", "/toothinitials", "/patientnotes/*", "/appointments", "/appointments/*", "/autonotes", "/autonotecontrols",
+          // Fees on the draft (#162): the fee schedule Open Dental uses (patient's, primary plan's, provider's) and its fees.
+          "/fees", "/patplans", "/inssubs/*", "/insplans/*", "/providers/*"],
       },
       { methods: ["POST"], paths: ["/procedurelogs", "/procedurelogs/GroupNote", "/procnotes", "/treatplans", "/treatplans/Saved", "/treatplanattaches", "/toothinitials"] },
       { methods: ["PUT"], paths: ["/procedurelogs/*", "/treatplans/*", "/treatplanattaches/*", "/patientnotes/*"] },
@@ -43,7 +45,7 @@ const PRESETS = {
       // or an empty Inactive plan the draft made (core od_delete_treatment_plan checks both).
       { methods: ["DELETE"], paths: ["/procedurelogs/*", "/toothinitials/*", "/treatplans/*"] },
     ],
-    reports: ["patient_treatment_plan", "unsigned_notes", "daysheet", "tooth_numbering", "procedure_buttons"],
+    reports: ["patient_treatment_plan", "unsigned_notes", "daysheet", "tooth_numbering", "procedure_buttons", "dx_by_code"],
     maxBodyBytes: 256 * 1024,
   },
   // Smart Notes (dental-office-suite, Ryan 2026-12-12): every visit's note. Reads the chart like

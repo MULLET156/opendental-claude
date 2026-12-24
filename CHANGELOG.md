@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.54.0 — 2026-12-24
+
+For Treatment Planner (the `voice` key):
+
+- Fees on the draft (#162): the key can now read `/fees`, `/patplans`, `/inssubs/*`, `/insplans/*` and `/providers/*` (GET only), so the planner can show the fee Open Dental will use before Confirm.
+- New report `dx_by_code` (#163): how often each diagnosis is used with each procedure code (planned or completed in the last `months`, default 24; pairs used at least `min` times, default 3). Counts only, no patients or dates. At TDC: 39 code/diagnosis pairs across 12 codes.
+
 ## 0.53.0 — 2026-12-18
 
 Insurance claims follow-up (#158), for the Insurance module (the insurance key):

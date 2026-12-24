@@ -1126,3 +1126,32 @@ test("claims follow-up (#158): the reports answer; the insurance key changes a c
   const notes = createGatewayClient({ url: s.url, key: TEST_KEYS.notes });
   await assert.rejects(notes.action("claim_mark_resend", body), (e) => e.status === 403);
 });
+
+test("Treatment Planner (#162, #163): reads fees for the draft, and dx_by_code counts the office's diagnoses per code", async (t) => {
+  const { startDemoStack, TEST_KEYS } = require("../opendental-demo/stack");
+  const s = await startDemoStack({ port: 0, odPort: 0, today: TODAY });
+  t.after(() => s.close());
+  const o = s.office();
+  o.definition.push({ DefNum: 1601, Category: 16, ItemName: "Caries", ItemOrder: 0 }, { DefNum: 1602, Category: 16, ItemName: "Fractured tooth", ItemOrder: 1 });
+  const crown = o.procedurecode.find((c) => c.ProcCode === "D2740") || o.procedurecode[0];
+  const pat = o.patient.find((p) => p.PatStatus === 0).PatNum;
+  let n = Math.max(...o.procedurelog.map((p) => p.ProcNum));
+  const add = (x) => o.procedurelog.push({ ProcNum: ++n, PatNum: pat, ProvNum: 1, AptNum: 0, Priority: 0, ToothNum: "3", Surf: "", ProcFee: 100, UnitQty: 1, BaseUnits: 0, CodeNum: crown.CodeNum, ...x });
+  for (let i = 0; i < 4; i++) add({ ProcStatus: 2, ProcDate: "2026-06-0" + (i + 1), DateTP: "2026-05-01", Dx: 1602 });
+  for (let i = 0; i < 3; i++) add({ ProcStatus: 1, ProcDate: "2026-11-01", DateTP: "2026-11-01", Dx: 1601 });
+  add({ ProcStatus: 2, ProcDate: "2020-01-01", DateTP: "2020-01-01", Dx: 1601 }); // too old
+  add({ ProcStatus: 6, ProcDate: "2026-06-01", DateTP: "2026-06-01", Dx: 1602 }); // deleted: not counted
+  const voice = createGatewayClient({ url: s.url, key: TEST_KEYS.voice });
+  const rows = (await voice.runReport("dx_by_code", {})).rows.filter((r) => r.ProcCode === crown.ProcCode);
+  assert.deepEqual(rows, [
+    { ProcCode: crown.ProcCode, DxDefNum: 1602, DxName: "Fractured tooth", Count: 4 },
+    { ProcCode: crown.ProcCode, DxDefNum: 1601, DxName: "Caries", Count: 3 },
+  ]);
+  assert.equal((await voice.runReport("dx_by_code", { min: 4 })).rows.filter((r) => r.ProcCode === crown.ProcCode).length, 1);
+  assert.ok(!Object.keys(rows[0]).some((k) => /Pat|Date|Name$/.test(k) && k !== "DxName"));
+  // #162: the fee lookups are readable with the voice key, read-only.
+  for (const p of ["/fees", "/patplans"]) assert.ok(Array.isArray(await voice.request("GET", p, { query: p === "/patplans" ? { PatNum: pat } : { FeeSched: 1 } })), p);
+  assert.ok(await voice.request("GET", "/providers/1"));
+  await assert.rejects(voice.request("DELETE", "/fees/1"), (e) => e.status === 403);
+  await assert.rejects(voice.request("PUT", "/fees/1", { body: { Amount: 1 } }), (e) => e.status === 403);
+});

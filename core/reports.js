@@ -556,6 +556,23 @@ WHERE pl.ProcStatus = 2 AND pl.ProcDate BETWEEN ${p.from} AND ${p.to}${and(p.pro
 GROUP BY DATE_FORMAT(pl.ProcDate, '%Y-%m'), pl.ProvNum ORDER BY Month, pl.ProvNum`,
   },
 
+  // Treatment Planner (#163): the office's own diagnosis habits per code, counts only.
+  dx_by_code: {
+    category: "treatment",
+    columns: ["ProcCode", "DxDefNum", "DxName", "Count"],
+    description:
+      "How often each diagnosis (Open Dental's Diagnosis list) was used with each procedure code: planned (by date planned) or completed (by date done) in the last `months` months (default 24), only pairs used at least `min` times (default 3). Counts only: no patients, no dates. Most-used first within each code.",
+    params: { months: { type: "int", default: 24 }, min: { type: "int", default: 3 } },
+    sql: (p) => {
+      const months = Math.min(Math.max(Number(p.months) || 24, 1), 120);
+      const min = Math.min(Math.max(Number(p.min) || 3, 1), 1000);
+      return `SELECT pc.ProcCode, pl.Dx AS DxDefNum, d.ItemName AS DxName, COUNT(*) AS Count
+FROM procedurelog pl JOIN procedurecode pc ON pc.CodeNum = pl.CodeNum JOIN definition d ON d.DefNum = pl.Dx
+WHERE pl.Dx > 0 AND ((pl.ProcStatus = 2 AND pl.ProcDate >= DATE_SUB(CURDATE(), INTERVAL ${months} MONTH)) OR (pl.ProcStatus = 1 AND pl.DateTP >= DATE_SUB(CURDATE(), INTERVAL ${months} MONTH)))
+GROUP BY pc.ProcCode, pl.Dx, d.ItemName HAVING COUNT(*) >= ${min} ORDER BY pc.ProcCode, Count DESC, pl.Dx`;
+    },
+  },
+
   procedure_counts: {
     category: "production",
     columns: ["ProcDate", "ProcCode", "Descript", "Qty"],

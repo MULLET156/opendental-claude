@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.54.1 — 2026-12-24
+
+- **Fix (#165): front-tooth surfaces.** Since 0.49.0 every facial or incisal surface on a front tooth was sent as B/O, which Open Dental refuses there. Open Dental checks surfaces per tooth, so they are now sent in its letters for that tooth: front teeth (6–11, 22–27; primary C–H, M–R) F and I (B→F, O→I), back teeth B and O (F→B, I→O); class V (5) as V on both. Applies to planning, charting and changing planned procedures (and so the gateway's `plan_change`). The demo now checks surfaces per tooth the same way.
+
 ## 0.54.0 — 2026-12-24
 
 For Treatment Planner (the `voice` key):

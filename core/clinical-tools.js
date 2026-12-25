@@ -76,13 +76,19 @@ function checkTooth(v) {
   return t;
 }
 
-function checkSurf(v) {
+// Front teeth (permanent 6–11 and 22–27, primary C–H and M–R) in Universal numbering.
+const FRONT_TEETH = new Set(["6", "7", "8", "9", "10", "11", "22", "23", "24", "25", "26", "27", "C", "D", "E", "F", "G", "H", "M", "N", "O", "P", "Q", "R"]);
+const isFront = (tooth) => FRONT_TEETH.has(String(tooth ?? "").trim().toUpperCase());
+
+function checkSurf(v, tooth) {
   if (v === undefined || v === null || v === "") return undefined;
   const s = String(v).trim().toUpperCase();
   if (!/^[MODBLIFV5]{1,6}$/.test(s)) throw new ODError(`"${v}" is not a surface list (letters M, O, D, B, L, I, F, V, 5).`, { code: "bad_input" });
-  // #151: Open Dental's API takes B, O and V; the chart shows F (facial), I (incisal) and 5 (class V)
-  // on front teeth, but POST /procedurelogs answers 400 for them. Same surfaces, the API's letters.
-  return [...new Set([...s].map((c) => ({ F: "B", I: "O", 5: "V" })[c] || c))].join("");
+  // Open Dental checks surfaces per tooth (#165): front teeth take F (facial) and I (incisal),
+  // back teeth B (buccal) and O (occlusal); class V is stored as V on both. So the same surface
+  // is sent in the letter Open Dental wants for that tooth. Without a tooth: back-tooth letters.
+  const map = isFront(tooth) ? { B: "F", O: "I", 5: "V" } : { F: "B", I: "O", 5: "V" };
+  return [...new Set([...s].map((c) => map[c] || c))].join("");
 }
 
 // #151: codes charted by arch, quadrant or sextant take those in Surf, not tooth surfaces.
@@ -255,7 +261,7 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
    * The Surf to send for a code (#151): arch/quadrant/sextant for codes charted that way, else
    * tooth surfaces in the API's letters. The code's treatment area comes from Open Dental.
    */
-  async function surfFor(v, procCode) {
+  async function surfFor(v, procCode, tooth) {
     const empty = v === undefined || v === null || v === "";
     let area = "";
     if (procCode) {
@@ -269,7 +275,7 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
     const a = areaSurf(v, area, procCode);
     if (a !== undefined) return a;
     if (empty) return undefined;
-    return checkSurf(v);
+    return checkSurf(v, tooth);
   }
 
   function expectedFrom(body) {
@@ -723,7 +729,7 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
           pat_num: int("PatNum"),
           proc_code: str("Procedure code, e.g. D2740."),
           tooth: str("Tooth number 1-32 or A-T, when the code needs one."),
-          surfaces: str("Surfaces, e.g. MOD, when the code needs them (F, I, 5 are sent as B, O, V). For a code charted by arch: U or L (or upper/lower, max/mand); by quadrant: UR, UL, LR, LL; by sextant: 1-6."),
+          surfaces: str("Surfaces, e.g. MOD, when the code needs them (sent in the letters Open Dental takes for that tooth: F and I on front teeth, B and O on back teeth; 5 as V). For a code charted by arch: U or L (or upper/lower, max/mand); by quadrant: UR, UL, LR, LL; by sextant: 1-6."),
           tooth_range: str("Comma-separated teeth for range codes (bridges, partials), e.g. '3,4,5'."),
           priority: str("Treatment priority name from od_list_treatment_priorities."),
           diagnosis: str("Diagnosis name from od_list_treatment_priorities."),
@@ -739,7 +745,7 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
         const patNum = recordId("pat_num", a.pat_num);
         const body = { PatNum: patNum, ProcDate: today(), ProcStatus: "TP", procCode: checkCode(a.proc_code) };
         const tooth = checkTooth(a.tooth);
-        const surf = await surfFor(a.surfaces, body.procCode);
+        const surf = await surfFor(a.surfaces, body.procCode, tooth);
         const range = checkToothRange(a.tooth_range);
         if (tooth) body.ToothNum = tooth;
         if (surf) body.Surf = surf;
@@ -811,7 +817,7 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
         const body = {};
         if (a.proc_code) body.procCode = checkCode(a.proc_code);
         const tooth = checkTooth(a.tooth);
-        const surf = a.surfaces === undefined || a.surfaces === null || a.surfaces === "" ? undefined : await surfFor(a.surfaces, body.procCode || p.procCode || p.ProcCode);
+        const surf = a.surfaces === undefined || a.surfaces === null || a.surfaces === "" ? undefined : await surfFor(a.surfaces, body.procCode || p.procCode || p.ProcCode, tooth || p.ToothNum);
         const range = checkToothRange(a.tooth_range);
         if (tooth) body.ToothNum = tooth;
         if (surf) body.Surf = surf;
@@ -1169,7 +1175,7 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
           proc_code: str("Procedure or condition code, e.g. D2740."),
           status: { type: "string", enum: ["complete", "existing_current_provider", "existing_other_provider", "referred", "condition"], description: "Status to chart." },
           tooth: str("Tooth 1-32 or A-T, when the code needs one."),
-          surfaces: str("Surfaces, e.g. MOD (F, I, 5 are sent as B, O, V). For a code charted by arch: U or L; by quadrant: UR, UL, LR, LL; by sextant: 1-6."),
+          surfaces: str("Surfaces, e.g. MOD (sent in the letters Open Dental takes for that tooth: F and I on front teeth, B and O on back teeth; 5 as V). For a code charted by arch: U or L; by quadrant: UR, UL, LR, LL; by sextant: 1-6."),
           tooth_range: str("Comma-separated teeth for range codes."),
           date: str("Procedure date yyyy-MM-dd. Default today."),
           diagnosis: str("Diagnosis name."),
@@ -1187,7 +1193,7 @@ function buildClinicalTools(od, { allowChartChanges = false } = {}) {
         checkDate("date", a.date);
         const body = { PatNum: patNum, ProcDate: a.date || today(), ProcStatus: code, procCode: checkCode(a.proc_code) };
         const tooth = checkTooth(a.tooth);
-        const surf = await surfFor(a.surfaces, body.procCode);
+        const surf = await surfFor(a.surfaces, body.procCode, tooth);
         const range = checkToothRange(a.tooth_range);
         if (tooth) body.ToothNum = tooth;
         if (surf) body.Surf = surf;

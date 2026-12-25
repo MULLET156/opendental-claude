@@ -4,10 +4,13 @@ const { seedDocuments } = require("./fake-documents");
 // Open Dental saves surfaces in its own order: "DO" becomes "OD" (dental-office-suite#6).
 const surfOrder = (v) => (/^(U|L|UR|UL|LR|LL|[1-6])$/.test(String(v || "").toUpperCase()) ? String(v).toUpperCase() : [...String(v || "").toUpperCase()].sort((x, y) => "MOIDBFVL".indexOf(x) - "MOIDBFVL".indexOf(y)).join(""));
 /** Open Dental's Surf rules by treatment area (live, 2026-12-16, opendental-claude#151). */
-const surfRule = (c, surf) => {
+// Like Open Dental (#165): surfaces are checked per tooth: front teeth take F and I, back teeth B and O.
+const FRONT = new Set(["6", "7", "8", "9", "10", "11", "22", "23", "24", "25", "26", "27", "C", "D", "E", "F", "G", "H", "M", "N", "O", "P", "Q", "R"]);
+const surfRule = (c, surf, tooth) => {
   const s = String(surf || "").toUpperCase();
   const area = c && c.TreatArea;
-  if (area === "Surf" && !/^[MODBLV]+$/.test(s)) return "The treatment area for this procedure code requires a Surf with at least one of the following: B/F, V, M, O/I, D, L";
+  const front = FRONT.has(String(tooth || "").toUpperCase());
+  if (area === "Surf" && !(front ? /^[MIDFLV]+$/ : /^[MODBLV]+$/).test(s)) return "The treatment area for this procedure code requires a Surf with at least one of the following: B/F, V, M, O/I, D, L";
   if (area === "Arch" && !/^(U|L)$/.test(s)) return "The treatment area for this procedure code requires a Surf of U or L.";
   if (area === "Quad" && !/^(UR|UL|LR|LL)$/.test(s)) return "The treatment area for this procedure code requires a Surf of UR, UL, LR or LL.";
   if (area === "Sextant" && !/^[1-6]$/.test(s)) return "The treatment area for this procedure code requires a Surf of 1-6.";
@@ -410,7 +413,7 @@ function createFakeApi(office) {
       if (!c) return bad(`procCode "${b.procCode}" was not found.`);
       const st = status(b.ProcStatus);
       if (!st) return bad("ProcStatus is invalid.");
-      if (["Surf", "Arch", "Quad", "Sextant"].includes(c.TreatArea) && surfRule(c, b.Surf)) return bad(surfRule(c, b.Surf));
+      if (["Surf", "Arch", "Quad", "Sextant"].includes(c.TreatArea) && surfRule(c, b.Surf, b.ToothNum)) return bad(surfRule(c, b.Surf, b.ToothNum));
       const pl = {
         ProcNum: next("procedurelog", "ProcNum"),
         PatNum: Number(b.PatNum),
@@ -541,7 +544,7 @@ function createFakeApi(office) {
           if (!c) return bad(`procCode "${b.procCode}" was not found.`);
           pl.CodeNum = c.CodeNum; // like Open Dental: the fee stays (live, 2026-12-14, #142)
         }
-        if (b.Surf !== undefined && surfRule(code(pl.CodeNum), b.Surf)) return bad(surfRule(code(pl.CodeNum), b.Surf));
+        if (b.Surf !== undefined && surfRule(code(pl.CodeNum), b.Surf, b.ToothNum ?? pl.ToothNum)) return bad(surfRule(code(pl.CodeNum), b.Surf, b.ToothNum ?? pl.ToothNum));
         for (const k of ["ProcDate", "ToothNum", "Surf"]) if (b[k] !== undefined) pl[k] = k === "Surf" ? surfOrder(b[k]) : b[k];
         for (const k of ["Priority", "ProvNum", "AptNum"]) if (b[k] !== undefined) pl[k] = Number(b[k]) || 0;
         return ok(procOut(pl));

@@ -963,7 +963,7 @@ test("od_append_procedure_note on a group note: through PUT GroupNote (Open Dent
   assert.equal(o.procnote.length, n, "nothing written");
 });
 
-test("surfaces (#151): front-tooth F/I/5 go as B/O/V; arch, quadrant and sextant codes take U/L, UR/UL/LR/LL, 1-6", async (t) => {
+test("surfaces (#151, #165): front teeth F/I, back teeth B/O, 5 as V; arch, quadrant and sextant codes take U/L, UR/UL/LR/LL, 1-6", async (t) => {
   const { startDemoStack } = require("../opendental-demo/stack");
   const { DEMO_KEYS } = require("../gateway/detect");
   const { createClient } = require("../core/odclient");
@@ -977,11 +977,21 @@ test("surfaces (#151): front-tooth F/I/5 go as B/O/V; arch, quadrant and sextant
   const plan = async (a) => (await tools.od_plan_procedure.run({ pat_num: pat, ...a })).results;
   const surfOf = (r) => (r.procedure || r).Surf;
 
-  // Open Dental itself refuses F on a surface code (the demo too), so the tool sends B.
-  await assert.rejects(od.request("POST", "/procedurelogs", { body: { PatNum: pat, ProcStatus: "TP", procCode: "D2330", ToothNum: "8", Surf: "F" } }), /B\/F, V, M, O\/I, D, L/);
-  assert.equal(surfOf(await plan({ proc_code: "D2330", tooth: "8", surfaces: "F" })), "B");
-  assert.equal(surfOf(await plan({ proc_code: "D2392", tooth: "8", surfaces: "MI" })), "MO");
+  // #165: Open Dental checks surfaces per tooth (the demo too): front teeth F/I, back teeth B/O.
+  await assert.rejects(od.request("POST", "/procedurelogs", { body: { PatNum: pat, ProcStatus: "TP", procCode: "D2330", ToothNum: "8", Surf: "B" } }), /B\/F, V, M, O\/I, D, L/);
+  await assert.rejects(od.request("POST", "/procedurelogs", { body: { PatNum: pat, ProcStatus: "TP", procCode: "D2392", ToothNum: "3", Surf: "F" } }), /B\/F, V, M, O\/I, D, L/);
+  assert.equal(surfOf(await plan({ proc_code: "D2330", tooth: "8", surfaces: "F" })), "F");
+  assert.equal(surfOf(await plan({ proc_code: "D2330", tooth: "8", surfaces: "B" })), "F");
+  assert.equal(surfOf(await plan({ proc_code: "D2392", tooth: "8", surfaces: "MO" })), "MI");
   assert.equal(surfOf(await plan({ proc_code: "D2330", tooth: "8", surfaces: "5" })), "V");
+  assert.equal(surfOf(await plan({ proc_code: "D2330", tooth: "E", surfaces: "B" })), "F");
+  assert.equal(surfOf(await plan({ proc_code: "D2392", tooth: "3", surfaces: "MI" })), "MO");
+  assert.equal(surfOf(await plan({ proc_code: "D2392", tooth: "28", surfaces: "F" })), "B");
+  assert.equal(surfOf(await plan({ proc_code: "D2392", tooth: "3", surfaces: "5" })), "V");
+  // Changing a planned front tooth's surfaces uses its own tooth.
+  const front = await plan({ proc_code: "D2392", tooth: "9", surfaces: "M" });
+  const changed = (await tools.od_update_planned_procedure.run({ pat_num: pat, proc_num: (front.procedure || front).ProcNum, surfaces: "MO" })).results;
+  assert.equal((changed.procedure || changed).Surf, "MI");
 
   // Arch, quadrant, sextant.
   assert.equal(surfOf(await plan({ proc_code: "D5225", surfaces: "max" })), "U");
